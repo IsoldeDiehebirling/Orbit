@@ -1,0 +1,43 @@
+/* A fixed-size readout stays next to the crosshair, clear of its sample. */
+#chart:not([aria-disabled=true]){cursor:crosshair;touch-action:manipulation}
+#plot:has(#chart:focus-visible){outline:2px solid color-mix(in srgb,var(--cyan) 70%,var(--surface));outline-offset:5px;border-radius:5px}
+#chart:focus-visible{outline:none}
+#plot[data-inspect=pinned] #chart{cursor:pointer}
+#plot[data-inspect=gap] #chart{cursor:default}
+#plot #plotTip{
+  --gap:15px;
+  top:8px;transform:translateX(var(--gap));
+  width:min(178px,calc(50% - var(--gap) - 2px));padding:8px 12px;
+  font-size:12px;line-height:1.62;white-space:nowrap;color:var(--ink);
+  border:1px solid color-mix(in srgb,var(--cyan) 24%,var(--surface));
+  background:color-mix(in srgb,var(--raised) 96%,transparent);
+  box-shadow:0 4px 12px #01060a1f;
+}
+#plot #plotTip.on-left{transform:translateX(calc(-100% - var(--gap)))}
+#plotTip>div{display:flex;align-items:center;justify-content:space-between;gap:4px}
+#plotTip>div:first-child{font-weight:550;margin-bottom:3px}
+#plotTip>div:first-child span{font-weight:400;color:var(--muted);font-size:11.5px}
+#plotTip>div+div span{display:flex;align-items:center;gap:6px}
+#plotTip>div:nth-child(2) span{color:var(--cyan)}
+#plotTip>div:nth-child(3) span{color:var(--purple)}
+#plotTip>div+div span:before{content:"";background:currentColor;width:6px;height:6px;border-radius:50%}
+#plotTip>div+div strong{font-weight:550}
+#plot[data-inspect=pinned] #plotTip{border-color:color-mix(in srgb,var(--cyan) 63%,var(--surface))}
+#plot[data-inspect=pinned] #plotTip>div:first-child span{
+  border-radius:4px;padding:0 5px;color:var(--cyan);background:var(--chosen)
+}
+#plot[data-inspect=gap] #plotTip>div+div :is(span,strong){color:var(--muted)}
+#plot.compact-tip #plotTip{top:4px;padding-block:4px;line-height:1.42}
+#plot.slim-tip #plotTip{top:0;padding-block:2px;line-height:1.3}
+#plot.slim-tip #plotTip>div:first-child{margin-bottom:0}
+/* No animation is restarted by the live data stream. */
+@media(prefers-reduced-motion:no-preference){
+  html:not([data-motion=reduce]) #shell:not(.no-motion,.paused,.low-memory) #plotTip:not([hidden]){
+    animation:traffic-read-in .12s ease-out
+  }
+  html:not([data-motion=reduce]) #shell:not(.no-motion,.paused,.low-memory) #plot[data-inspect=pinned] #plotTip>div:first-child span{
+    animation:traffic-pin-in .17s ease-out
+  }
+}
+@keyframes traffic-read-in{from{opacity:.35}}
+@keyframes traffic-pin-in{from{opacity:.55;transform:scale(.92)}}

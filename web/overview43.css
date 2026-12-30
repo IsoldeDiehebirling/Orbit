@@ -1,0 +1,193 @@
+/* Native overview. Keep the idle, sample, atlas and read-only pages independent. */
+#hero .map-actions #ownedStarMap{
+  width:auto;gap:7px;padding:0 12px;font-size:13px;font-weight:540;
+  color:var(--cyan);background:color-mix(in srgb,var(--cyan) 7%,var(--glass));
+  border-color:color-mix(in srgb,var(--cyan) 32%,var(--surface))
+}
+#hero .map-actions #ownedStarMap:hover{background:var(--hover);border-color:var(--cyan)}
+#hero[data-native-overview]{
+  --o43-col:clamp(308px,34vw,640px);
+  --o43-indent:clamp(11px,1.2vw,25px);
+  --o43-gap:clamp(7px,.72vw,15px);
+  --o43-map-inset:3.2%;
+}
+#hero[data-native-overview] .hero-info{
+  width:var(--o43-col);top:49.1%;gap:clamp(10px,1.55vh,18px)
+}
+/* Resize the actual viewport to reserve room for both the clock and pin.
+   The planet observes this box, so picking and route projection stay aligned. */
+#hero[data-native-overview] #sky{background:var(--top)}
+#hero[data-native-overview] #sky>#earth{
+  left:var(--o43-map-inset);width:calc(100% - var(--o43-map-inset))
+}
+#hero[data-native-overview] #sky:after{
+  background:
+    linear-gradient(90deg,var(--top) var(--o43-map-inset),color-mix(in srgb,var(--top) 95%,transparent) 18%,color-mix(in srgb,var(--top) 70%,transparent) 32%,transparent 48%),
+    linear-gradient(0deg,var(--bg),color-mix(in srgb,var(--bg) 14%,transparent) 17%,transparent 36%),
+    linear-gradient(180deg,var(--top),transparent 13%)
+}
+#hero[data-native-overview] :is(.heading,.route-info){max-width:100%}
+#hero[data-native-overview] .heading{min-width:0;gap:clamp(8px,1vw,20px)}
+#hero[data-native-overview] #nodeTitle{font-weight:655;letter-spacing:-.025em}
+#hero[data-native-overview] #nodeTitle[data-overview-short]{
+  font-size:clamp(28px,min(3.65vw,5.65vh),66px)!important
+}
+#hero[data-native-overview] #nodeTitle:has(.overview-name){
+  display:flex;gap:clamp(8px,.85vw,17px);align-items:baseline;overflow:visible;
+  font-size:clamp(30px,min(3.5vw,5.4vh),64px)!important;min-width:0
+}
+#nodeTitle .overview-name{flex-shrink:0;max-width:88%}
+#nodeTitle :is(.overview-name,.overview-note){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#nodeTitle .overview-note{
+  letter-spacing:normal;color:var(--sub);font-weight:500;font-size:clamp(12px,1.02vw,16px);min-width:0
+}
+#hero[data-native-overview] #nodeTier{flex:none}
+#hero[data-native-overview] .hero-stats{
+  width:100%;display:grid;grid-template-columns:23fr 25fr 24fr 28fr;
+  margin-block:clamp(1px,.3vh,5px);
+}
+#hero[data-native-overview] .hero-stats>div{
+  min-width:0;padding-left:var(--o43-indent);font-size:clamp(19px,min(2.04vw,3.46vh),36px);
+  border-color:color-mix(in srgb,var(--muted) 28%,transparent)
+}
+#hero[data-native-overview] .hero-stats>div:first-child{padding-left:0}
+#hero[data-native-overview] .hero-stats strong{
+  font-weight:590;letter-spacing:-.021em;line-height:1.2;font-variant-numeric:tabular-nums
+}
+#hero[data-native-overview] .hero-stats>div>div>span{font-weight:500;color:var(--sub);font-size:.67em}
+#hero[data-native-overview] .hero-stats :is(label,#overviewConnections>span){
+  display:flex;align-items:center;font-size:clamp(12px,1vw,16px);margin-top:clamp(5px,.8vh,10px);
+  color:var(--sub);line-height:1.26
+}
+#hero[data-native-overview] #uptime{font-size:.92em}
+#overviewConnections{flex-direction:column;align-items:flex-start;gap:0;border-radius:4px;color:var(--ink);max-width:100%}
+#overviewConnections>span{gap:2px}
+#hero #overviewConnections svg{width:1em;height:1em;stroke-width:2;color:var(--cyan)}
+#overviewConnections:is(:hover,:focus-visible) strong{color:var(--cyan)}
+#overviewCount[data-wide]{font-size:.84em;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+#hero[data-native-overview] .hero-actions{width:100%;gap:var(--o43-gap);margin-top:clamp(2px,.5vh,7px)}
+#hero[data-native-overview] .hero-actions button{
+  flex:1 1 auto;padding:0 clamp(9px,.85vw,18px);gap:clamp(6px,.6vw,10px);
+  font-size:clamp(13px,1.04vw,17px);letter-spacing:.01em
+}
+#hero[data-native-overview] #pickNode{flex-grow:1.8}
+#hero[data-native-overview] #openCompare{flex:0 0 auto;width:auto;padding-inline:clamp(10px,.96vw,20px)}
+#hero[data-native-overview] #overviewCheck{
+  --o43-status:var(--cyan);background:color-mix(in srgb,var(--o43-status) 9%,var(--glass));
+  border-color:color-mix(in srgb,var(--o43-status) 33%,var(--surface))
+}
+#hero[data-native-overview] #overviewCheck:is([data-state=attention],[data-state=stale]){--o43-status:var(--yellow)}
+#hero[data-native-overview] #overviewCheck[data-state=ok]{--o43-status:var(--mint)}
+#hero[data-native-overview] #overviewCheck:is(:hover,:focus-visible){
+  background:color-mix(in srgb,var(--o43-status) 17%,var(--surface));border-color:var(--o43-status)
+}
+#overviewCheck>svg{color:var(--o43-status)}
+#overviewDetails{
+  display:flex;align-items:center;gap:clamp(8px,.86vw,18px);font-size:clamp(12px,.94vw,15px);
+  font-variant-numeric:tabular-nums;color:var(--sub);white-space:nowrap;
+  margin-top:clamp(0px,.3vh,5px);width:max-content;
+}
+#overviewDetails>span{display:flex;gap:6px;align-items:center}
+#overviewDetails>span::before{
+  content:"";width:5px;height:5px;flex:none;border-radius:50%;
+  background:color-mix(in srgb,var(--sub) 60%,transparent)
+}
+#overviewDetails [data-tone=on]::before{background:var(--mint)}
+#overviewDetails [data-tone=warn]{color:var(--yellow)}
+#overviewDetails [data-tone=warn]::before{background:currentColor}
+#overviewDetails .overview-summary::before{width:1px;height:1em;background:var(--stroke);border-radius:0}
+@media(max-width:1390px){#overviewDetails .overview-summary{display:none}}
+#hero[data-native-overview]+#launchStatusBar+#dataPanels .panel{
+  border-color:color-mix(in srgb,var(--cyan) 16%,var(--surface));
+  background:linear-gradient(132deg,color-mix(in srgb,var(--surface) 96%,var(--cyan)),var(--surface) 62%,color-mix(in srgb,var(--surface) 77%,var(--bg)));
+}
+#hero[data-native-overview]~#dataPanels .panel:focus-within{border-color:color-mix(in srgb,var(--cyan) 48%,var(--surface))}
+#hero[data-native-overview]~#dataPanels .rate{--o43-speed:var(--cyan)}
+#hero[data-native-overview]~#dataPanels .rate.up{--o43-speed:var(--purple)}
+#hero[data-native-overview]~#dataPanels .rate label{
+  font-size:clamp(13px,1.06vw,18px);color:var(--o43-speed);font-weight:560;gap:5px
+}
+#hero[data-native-overview]~#dataPanels .rate label svg{
+  width:1.45em;height:1.45em;stroke-width:2;padding:.12em;border-radius:45%;
+  background:color-mix(in srgb,var(--o43-speed) 9%,transparent)
+}
+#hero[data-native-overview]~#dataPanels .rate strong{font-weight:610;letter-spacing:-.025em}
+#hero[data-native-overview]~#dataPanels #regionRows .region-row.current:not(:hover){
+  background:linear-gradient(90deg,color-mix(in srgb,var(--blue) 15%,var(--surface)),color-mix(in srgb,var(--blue) 7%,var(--surface)))
+}
+#hero[data-native-overview]~#dataPanels #regionRows .region-row.current .code{color:var(--cyan)}
+#hero[data-native-overview]~#dataPanels #regionRows .ms:not(.na){font-variant-numeric:tabular-nums;font-weight:620}
+@media(prefers-reduced-motion:no-preference){
+  :root[data-motion=full]:not([data-suspended]){
+    & #hero[data-native-overview] .hero-actions button{transition:translate .16s var(--swift),scale .16s var(--swift),border-color .16s,background-color .16s,box-shadow .16s}
+    & #hero[data-native-overview] .hero-actions button:enabled:is(:hover,:focus-visible){translate:0 -1px}
+    & #hero[data-native-overview] .hero-actions button:enabled:active{translate:0 0;scale:.976;transition-duration:.075s}
+    & #hero[data-native-overview] #pickNode:enabled:hover{box-shadow:0 5px 20px color-mix(in srgb,var(--cyan) 17%,transparent)}
+    & #overviewConnections :is(svg,strong){transition:translate .18s var(--swift),color .16s}
+    & #overviewConnections:is(:hover,:focus-visible) svg{translate:2px 0}
+    & #overviewConnections:active strong{translate:0 1px}
+    & #hero[data-native-overview]~#dataPanels .range select{transition:background-color .16s}
+    & #hero[data-native-overview]~#dataPanels .range select:is(:hover,:focus-visible){background-color:var(--hover)}
+    & #hero[data-native-overview]~#dataPanels .range select{border-radius:6px}
+  }
+}
+@media(max-width:1220px){
+  #hero[data-native-overview]{--o43-col:clamp(308px,36.2vw,438px);--o43-map-inset:7%}
+  #hero[data-native-overview] #openCompare span{display:none}
+  #hero[data-native-overview] #openCompare{padding:0;width:clamp(34px,4vw,42px)}
+}
+@media(max-width:1040px){
+  #hero[data-native-overview]{--o43-map-inset:9%}
+  #hero[data-native-overview] .heading:has(#nodeTier:not([hidden])) .overview-name{max-width:100%}
+  #hero[data-native-overview] .heading:has(#nodeTier:not([hidden])) .overview-note{
+    position:absolute;clip-path:inset(50%);width:1px;height:1px
+  }
+  #hero[data-native-overview] .hero-actions #pickOrigin{font-size:0;gap:0;flex:none;width:clamp(34px,4vw,42px);padding:0}
+  #hero[data-native-overview] .hero-actions button{font-size:14px;padding-inline:8px}
+  #hero[data-native-overview] #overviewDetails{gap:9px;font-size:12px}
+}
+@media(max-width:900px){
+  #hero[data-native-overview]{--o43-col:clamp(300px,38.7vw,345px);--o43-indent:8px;--o43-gap:6px;--o43-map-inset:13%}
+  #hero[data-native-overview] .hero-stats{grid-template-columns:24fr 25fr 24fr 27fr}
+  #hero[data-native-overview] .hero-stats>div{font-size:19px}
+  #hero[data-native-overview] .hero-stats :is(label,#overviewConnections>span){font-size:12px}
+  #hero .map-actions #ownedStarMap{gap:4px;padding-inline:7px}
+  #hero .map-actions #ownedStarMap svg{display:none}
+  #hero[data-native-overview] .hero-actions button{gap:5px}
+  #hero[data-native-overview] #sky:after{
+    background:
+      linear-gradient(90deg,var(--top) var(--o43-map-inset),color-mix(in srgb,var(--top) 93%,transparent) 24%,color-mix(in srgb,var(--top) 64%,transparent) 38%,transparent 51%),
+      linear-gradient(0deg,var(--bg),transparent 31%),
+      linear-gradient(180deg,var(--top),transparent 11%)
+  }
+}
+@media(max-width:800px){
+  #hero .map-actions #ownedStarMap span{display:none}
+  #hero .map-actions #ownedStarMap svg{display:block}
+}
+@media(max-height:760px){
+  #hero[data-native-overview] .hero-info{gap:clamp(7px,1.22vh,10px)}
+  #hero[data-native-overview] .hero-stats{margin:1px 0}
+  #hero[data-native-overview] .hero-stats :is(label,#overviewConnections>span){margin-top:5px}
+}
+@media(max-height:680px){
+  #hero[data-native-overview] .hero-info{gap:clamp(5px,1.2vh,8px)}
+  #hero[data-native-overview] #overviewDetails{display:none}
+  #hero[data-native-overview] .hero-stats>div{font-size:clamp(19px,3.65vh,23px)}
+  #hero[data-native-overview] .hero-stats :is(label,#overviewConnections>span){margin-top:3px;font-size:12px}
+  #hero[data-native-overview] .hero-actions{margin-top:1px}
+}
+@media(max-height:535px){
+  #hero[data-native-overview] .hero-info{gap:4px;top:50%}
+  #hero[data-native-overview] .hero-actions button{height:32px}
+  #hero[data-native-overview] .hero-stats>div{font-size:18px}
+  #hero[data-native-overview] .hero-stats{margin-block:0}
+  #hero[data-native-overview] .hero-stats :is(label,#overviewConnections>span){margin-top:2px}
+}
+@media(max-width:940px) {
+  #hero[data-native-overview] .hero-stats>div{font-size:clamp(18px,2.15vw,20px)}
+}
+@media(forced-colors:active){
+  #overviewDetails>span::before{background:CanvasText}
+  #hero #overviewCheck,#hero #ownedStarMap{border:1px solid ButtonText}
+}

@@ -1,0 +1,27 @@
+/* The sparkline shares the metadata row, never the node name or map. */
+.wm-card>.wm-meta{container:opulse / inline-size}
+.wm-card .wm-meta>.opulse{
+  flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;
+  margin-inline-start:auto;max-width:54%;font-size:12px;line-height:1.3;
+  pointer-events:none;font-variant-numeric:tabular-nums;white-space:nowrap
+}
+.wm-card .wm-meta .opulse svg{
+  display:block;width:clamp(56px,24cqi,110px);height:16px;
+  fill:none;stroke:var(--route);stroke-linejoin:round;stroke-linecap:round;
+  stroke-width:1.45;filter:none
+}
+.opulse .opulse-dots{stroke-width:3.4}
+.opulse .opulse-miss{stroke:var(--red);stroke-width:1.8}
+.wm-card .opulse-count{color:var(--route)}
+.wm-card .opulse-count:empty{display:none}
+.wm-card>.wm-meta:has(.opulse[data-failed]:not([hidden])) strong{color:var(--red)}
+body[data-theme=glacier] .wm-card .wm-meta{--red:#a5303c}
+@container opulse (width < 315px){
+  .wm-card .opulse-count{display:none}
+}
+@container opulse (width < 242px){
+  .wm-card .wm-meta .opulse svg{display:none}
+}
+@container opulse (width < 181px){
+  .wm-card .wm-meta>.opulse{display:none}
+}

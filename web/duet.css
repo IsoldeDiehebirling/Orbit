@@ -1,0 +1,102 @@
+/* One planet in the node picker. Solid circles are the active path.
+   The comparison path is dashed and its endpoint is a diamond. */
+#earth[data-duet] {
+  --duet-from:#f3f8ff;
+  --duet-to:#7deaca;
+  --duet-next:#92dfff;
+  --duet-bed:#061729e8;
+  pointer-events:none;
+  cursor:default;
+  isolation:isolate;
+}
+body[data-theme=space] #earth[data-duet]{--duet-bed:#10132ce8;--duet-next:#a6ddff}
+body[data-theme=aurora] #earth[data-duet]{--duet-bed:#041c27e8}
+body[data-theme=tactical] #earth[data-duet]{--duet-bed:#0d201feb}
+body[data-theme=glacier] #earth[data-duet]{--duet-bed:#071d35eb}
+#earth[data-duet][data-health=down]{--duet-to:#ff9c9d}
+#earth[data-duet] :is(#atlasMarkers,#atlasTip,#atlasBranches,.crosshair,.earth-places,.earth-town-focus,.pin span) {display:none!important}
+#earth[data-duet] .filament{
+  stroke:var(--duet-to)!important;
+  stroke-width:1.8;
+  stroke-dasharray:none;
+  opacity:1;
+}
+#earth[data-duet] .halo{
+  display:inline;
+  stroke:var(--duet-to)!important;
+  stroke-width:5;
+  filter:none;
+  opacity:.17;
+}
+#earth[data-duet] .pin{z-index:2}
+#earth[data-duet] .start-mark{--mark:var(--duet-from)}
+#earth[data-duet] .end-mark{--mark:var(--duet-to)}
+#earth[data-duet] .pin i{
+  width:10px;height:10px;
+  background:var(--mark);
+  border:1px solid #091d36;
+  box-shadow:0 0 8px 1px color-mix(in srgb,var(--mark) 60%,transparent);
+}
+#earth[data-duet] .pin i:before{width:19px;height:19px;border-width:1px;background:transparent}
+#earth[data-duet] .start-mark i{display:block;border:2px solid var(--mark);background:#0c1e34}
+#earth[data-duet] .pin[data-compact] i{width:8px;height:8px;box-shadow:0 0 4px var(--mark)}
+#earth[data-duet] .pin[data-compact] i:before{display:none}
+#earth[data-duet] .pin[data-joined] i{
+  width:18px;height:18px;
+  border:2px solid var(--mark);
+  background:#0c1e34;
+}
+#earth[data-duet] .start-mark[data-joined] i{width:23px;height:23px;border-width:1px}
+#earth[data-duet] .duet-layer{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+#earth[data-duet] .duet-paths{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke-linecap:round}
+#earth[data-duet] .duet-track,#earth[data-duet] .duet-shadow{
+  stroke:var(--duet-next);
+  stroke-width:2;
+  stroke-dasharray:5 5;
+}
+#earth[data-duet] .duet-shadow{stroke:#00101c99;stroke-width:4}
+#earth[data-duet] .duet-links{stroke:#d0ebff99;stroke-width:1}
+#earth[data-duet] .duet-mark{
+  position:absolute;top:0;left:0;
+  width:14px;height:14px;margin:-7px 0 0 -7px;z-index:3;
+}
+#earth[data-duet] .duet-diamond{
+  display:block;position:absolute;left:50%;top:50%;
+  width:11px;height:11px;
+  background:var(--duet-next);
+  box-shadow:0 0 0 1px #04182d,0 0 12px 1px #58b8ffb3;
+  border:1px solid #e5f9ff;border-radius:2px;
+  transform:translate(-50%,-50%) rotate(45deg);
+}
+#earth[data-duet] .duet-diamond:before{
+  content:"";position:absolute;inset:-5px;
+  border:1px solid var(--duet-next);
+  border-radius:4px;
+}
+#earth[data-duet] .duet-mark[data-compact] i{width:8px;height:8px;box-shadow:0 0 0 1px #04182d}
+#earth[data-duet] .duet-mark[data-compact] i:before{display:none}
+#earth[data-duet] .duet-tag{
+  position:absolute;left:0;top:0;
+  z-index:4;visibility:hidden;
+  display:flex;align-items:center;gap:7px;
+  width:max-content;max-width:min(148px,calc(49% - 8px));height:25px;
+  color:#f1f8ff;font:550 12px/1.25 "Segoe UI","Microsoft YaHei UI",sans-serif;
+  letter-spacing:.02em;
+  white-space:nowrap;
+  padding:0 9px;
+  background:var(--duet-bed);border:1px solid #c9e5ff40;
+  border-radius:7px;box-shadow:0 2px 7px #02132351;
+  box-sizing:border-box;
+}
+#earth[data-duet] .duet-name{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;unicode-bidi:isolate}
+#earth[data-duet] .duet-tag:before{content:"";flex:none;width:6px;height:6px;border-radius:50%;box-sizing:border-box}
+#earth[data-duet] .duet-tag[data-role=origin]:before{border:1px solid var(--duet-from)}
+#earth[data-duet] .duet-tag[data-role=active]{border-color:color-mix(in srgb,var(--duet-to) 48%,transparent)}
+#earth[data-duet] .duet-tag[data-role=active]:before{background:var(--duet-to)}
+#earth[data-duet] .duet-tag[data-role=target]{border-color:color-mix(in srgb,var(--duet-next) 68%,transparent)}
+#earth[data-duet] .duet-tag[data-role=target]:before{border-radius:1px;transform:rotate(45deg);background:var(--duet-next)}
+#earth[data-duet] .duet-layer[data-small] .duet-tag{font-size:11px;letter-spacing:0;height:20px;padding:0 6px;gap:5px;border-radius:6px}
+#earth[data-duet] .duet-layer[data-small] .duet-tag:before{width:5px;height:5px}
+#earth[data-duet] .duet-layer[data-small] .duet-track,
+#earth[data-duet] .duet-layer[data-small] .duet-shadow{stroke-dasharray:3 4}
+#earth[data-duet] .earth-fallback{filter:brightness(1.42) saturate(.97);box-shadow:0 0 0 1px #b4dbff29,0 0 28px #02132366}

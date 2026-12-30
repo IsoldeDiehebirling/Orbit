@@ -1,0 +1,220 @@
+/* 澄境 · 监控星图
+   The integrated workspace temporarily adopts #top and #earth. Reuse the
+   original window buttons and the map's own theme, layers and coordinates. */
+body.prism-ready:not(.compact) #shell[data-monitor] {
+  --pp-rail:0px;
+  padding-inline-start:0;
+}
+body.prism-ready #shell #observerDialog {
+  --ink:var(--pp-ink);--sub:var(--pp-sub);--muted:var(--pp-sub);--dim:var(--pp-sub);
+  --cyan:var(--pp-blue);--blue:var(--pp-blue);--mint:var(--pp-green);
+  --yellow:var(--pp-amber);--red:var(--pp-red);--purple:light-dark(#007c71,#5be2ce);
+  --stroke:var(--pp-stroke);--line:var(--pp-line);--soft:var(--pp-field);
+  --chosen:var(--pp-selected);--hover:var(--pp-hover);--veil:var(--pp-selected);
+  --surface:light-dark(#fbfdff,#252e40);--raised:light-dark(#fff,#364158);
+  --bg:light-dark(#eff5ff,#182034);--top:var(--bg);--ob-panel:var(--pp-panel);
+  --field:var(--pp-field);--accent-ink:light-dark(#fff,#0d1f33);
+  --st-track:light-dark(#23436610,#070e2452);
+  --st-active:light-dark(#fff,#414c61);--st-solid:light-dark(#f5f9ff,#20293b);
+  --st-button:linear-gradient(165deg,#0872e8,#005fcf);
+  font-family:var(--pp-font);font-variant-numeric:tabular-nums;color:var(--ink);
+  & :is(button,select,input) { font-family:inherit }
+  & :is(button,input,summary,select,[tabindex]):focus-visible { outline-color:var(--cyan) }
+  & :is(.ob-actions .primary,.ow-open,.ow-apply,.st-into,.ow-retry):enabled {
+    background:var(--st-button);color:#fff;border-color:transparent;border-radius:12px;
+    box-shadow:inset 0 1px 0 #ffffff40,0 3px 9px #006ce21c;
+    &:hover { background:linear-gradient(165deg,#0369da,#0055bc);filter:none }
+  }
+  &.st-main {
+    --pad:var(--pp-gap);
+    --st-inset:clamp(6px,1.4vh,16px);
+    background:transparent;
+  }
+  /* As in the original monitor, the only available window actions are close,
+     minimize to tray and maximize / restore. No second navigation rail. */
+  &.st-main #top {
+    padding:0 var(--pad);gap:3px;border:0;box-shadow:none;
+    & :is(.pp-rail,.pp-bottom,.pp-controls) { display:contents;position:static }
+    & :is(.brand,.pp-caption,.title-buttons,#options,#overview,#ppSidebar,#ppDismissRail,#compactToggle) { display:none }
+    & [data-win=close] { order:-3;--dot:#ff5f57 }
+    & [data-win=minimize] { order:-2;--dot:#ffbc2e }
+    & [data-win=maximize] { order:-1;--dot:#27c940 }
+    & button[data-win] {
+      display:grid;position:relative;place-items:center;justify-content:center;flex:none;
+      width:19px;height:22px;border:0;padding:0;background:none;box-shadow:none;
+      border-radius:8px;app-region:no-drag;-webkit-app-region:no-drag;
+      &::before {
+        content:"";position:absolute;width:13px;height:13px;border-radius:50%;
+        background:var(--dot);box-shadow:inset 0 0 0 .6px #0001,inset 0 .5px .6px #ffffff4a
+      }
+      & svg { width:10px;height:10px;color:#291811c9;opacity:0;z-index:1;stroke-width:3 }
+      &:active::before { filter:brightness(.86) }
+    }
+    &:has([data-win]:is(:hover,:focus-visible)) [data-win] svg { opacity:1 }
+    & .ob-head {
+      flex:1;gap:10px;margin-left:clamp(9px,1vw,18px);min-width:0;
+      & time { font-variant-numeric:tabular-nums }
+      & .ob-tag { font-weight:560;letter-spacing:0 }
+      & .ob-stop {
+        color:var(--cyan);border:1px solid var(--pp-edge);background:var(--pp-card);
+        border-radius:12px;box-shadow:var(--pp-lift);font-weight:560;
+        &:enabled:hover { background:var(--raised);color:var(--cyan) }
+      }
+      & .ob-refresh {
+        border-radius:50%;background:var(--pp-field);color:var(--sub);
+        &:enabled:hover { background:var(--pp-card);color:var(--cyan) }
+      }
+      & .st-nav {
+        left:calc(50% - 38px);height:clamp(34px,4.9vh,42px);
+        gap:2px;padding:3px;background:var(--st-track);border-radius:14px;
+        box-shadow:inset 0 1px 2px light-dark(#0e29490a,#03071640);
+        & button {
+          padding-inline:clamp(13px,1.25vw,24px);height:100%;color:var(--sub);
+          border-radius:11px;letter-spacing:0;
+          &:enabled:hover { background:var(--hover);color:var(--ink) }
+          &[aria-current] {
+            background:var(--st-active);color:var(--cyan);font-weight:620;
+            box-shadow:var(--pp-lift)
+          }
+          &[aria-current]::after { content:none }
+          &:focus-visible { outline:2px solid var(--cyan);outline-offset:-2px }
+        }
+      }
+    }
+  }
+  &.st-main:not([data-owned]) #top .ob-stop:enabled:hover { color:var(--red) }
+  &.st-main[data-owned][data-unverified] #top .ob-tag { color:var(--yellow) }
+  @media(max-width:945px) {
+    &.st-main #top .ob-head { gap:7px }
+  }
+  @media(max-width:720px) {
+    &.st-main #top .ob-head {
+      gap:4px;
+      & .st-nav { position:static;transform:none;margin-inline:auto }
+      & .st-nav button { padding-inline:7px }
+      & .ob-tag { margin:0 }
+    }
+  }
+  /* A single hero with an opaque text side; the planet's own lighting,
+     renderer, markers and transparent interaction target remain in place. */
+  &.st-main .ob-hero {
+    --ob-space:light-dark(#f8fbff,#162035);
+    margin:0 var(--pad) var(--st-inset);background:var(--ob-space);
+    border-radius:var(--pp-round);box-shadow:var(--pp-shadow);
+    &::after {
+      background:linear-gradient(90deg,var(--ob-space) 15%,
+        color-mix(in srgb,var(--ob-space) 98%,transparent) 29%,
+        color-mix(in srgb,var(--ob-space) 86%,transparent) 37%,transparent 53%)
+    }
+    & .ob-summary { padding-left:clamp(19px,2.45vw,42px) }
+    & .ob-summary h3 { font-weight:675;letter-spacing:-.025em;color:var(--ink) }
+    & .ob-stats b { font-weight:620;letter-spacing:-.02em }
+    & .ob-stats>div { border-color:var(--pp-stroke) }
+    & .st-fit { color:var(--ink);background:var(--pp-field);border-radius:12px }
+    & .st-fit:enabled:hover { background:var(--pp-selected);color:var(--cyan) }
+    & .ob-sky #earth .pin span {
+      background:var(--pp-card);color:var(--ink);text-shadow:none;
+      border-radius:10px;box-shadow:var(--pp-lift);font-weight:570
+    }
+    & .ob-overlay { background:var(--st-solid) }
+    & .ob-fold { border-radius:10px;background:var(--chosen) }
+    & .st-globe { color:var(--cyan) }
+  }
+  &.st-main .ob-panel {
+    border-color:var(--pp-edge);border-radius:var(--pp-round);
+    box-shadow:var(--pp-shadow);background:var(--pp-panel);
+    & .ob-caption h3 { font-weight:640;letter-spacing:0 }
+    & .ob-code { border-radius:7px;font-weight:610 }
+    & .ob-rate b { font-weight:625 }
+    & .ob-field {
+      background:linear-gradient(0deg,var(--line) 1px,transparent 1px) 0 0 / 100% 33.333%;
+      border-color:var(--pp-line);border-right:0
+    }
+    & .ob-peak { text-shadow:none }
+  }
+  &.st-main > .oc-rail {
+    --oc-base:var(--pp-panel);border-radius:15px;box-shadow:var(--pp-shadow);
+    &:not([data-replay]) { border-color:var(--pp-edge) }
+    & .oc-fold { font-weight:580 }
+  }
+  &.st-main .st-lesson button { border-radius:9px }
+  &.st-main .st-lesson button[aria-pressed=true] { background:var(--st-active);box-shadow:var(--pp-lift);border-color:transparent }
+
+
+  /* Keep the map's local sky separate from the inspector. In cinema mode
+     use a solid drawer so projected pins never shine through the text. */
+  &.st-main .wm-view:not([data-full]) {
+    background:var(--ob-panel);border-color:var(--pp-edge);
+    border-radius:var(--pp-round);box-shadow:var(--pp-shadow)
+  }
+  & .wm-list {
+    background:linear-gradient(147deg,var(--pp-field),transparent 48%),var(--pp-panel);
+    & :is(.wm-log,.wm-point) { background-color:var(--st-solid) }
+    & .obl-field,& .obl-region {
+      background-color:var(--pp-card);border-radius:12px;border-color:var(--stroke);
+      box-shadow:0 1px 3px light-dark(#04285908,#02061e20)
+    }
+    & .obl-field:focus-within,& .obl-region:focus {
+      border-color:var(--cyan);box-shadow:0 0 0 3px var(--pp-selected)
+    }
+    & .obl-region:is(:hover,[data-filtered=true]) { color:var(--cyan);background:var(--chosen) }
+    & .obl-key { background:var(--st-track);border-color:transparent;border-radius:6px }
+    & .obl-info button { border-radius:9px }
+    & .obl-node { border-radius:13px }
+    & .obl-node:focus-visible { outline:2px solid var(--cyan);outline-offset:-2px }
+    & .obl-node .obl-code { border-radius:11px }
+    & .obl-node:not([data-current],[aria-pressed=true]) .obl-code {
+      color:var(--cyan);background:var(--ob-tint);border-color:transparent
+    }
+    & .obl-node .obl-title { font-weight:550 }
+    & .obl-node[aria-pressed=true] {
+      box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--cyan) 24%,transparent);
+      background:var(--chosen)
+    }
+    & .obl-node[aria-pressed=true] .obl-title { font-weight:630 }
+    & .obl-node[aria-pressed=true]::before { left:3px;border-radius:4px }
+    & .obl-star { border-radius:50% }
+    & :is(.wm-city,.wm-return-live,.wm-cancel,.wm-save,.ow-open) { border-radius:11px }
+  }
+  & .wm-view[data-full] .wm-list {
+    border-color:var(--pp-edge);border-radius:var(--pp-round);
+    background:linear-gradient(146deg,var(--pp-field),transparent 48%),var(--st-solid);
+    box-shadow:0 3px 7px #040c2821,0 22px 55px #02091c45
+  }
+  & .wm-map {
+    & :is(.wm-mode,.wm-recent,.wm-from,.wm-tool) { border-radius:10px }
+    & .wm-card { border-radius:clamp(12px,1.2vw,20px) }
+    & .wm-card b { font-weight:625 }
+    & .wm-tool:is([aria-expanded=true],[aria-pressed=true]) {
+      box-shadow:inset 0 1px 0 #fff1,0 1px 3px #02122510
+    }
+  }
+
+  /* Permission prompt and the explicit, second-step switch confirmation. */
+  &:is(dialog), & .ow-sheet {
+    background:linear-gradient(149deg,var(--ob-tint),transparent 54%),var(--st-solid);
+    border-radius:var(--pp-round);border:1px solid var(--pp-edge);
+    box-shadow:inset 0 1px 0 var(--pp-edge),0 5px 12px #040c2817,0 24px 70px #0b1a4247;
+    &::backdrop { background:light-dark(#1528413d,#030b1d88);backdrop-filter:blur(10px) saturate(115%) }
+    & :is(.ob-note,.ow-routes) {
+      background:var(--pp-card);border-color:var(--pp-stroke);border-radius:17px
+    }
+    & :is(.ob-actions .secondary,.ow-cancel) {
+      color:var(--ink);background:var(--pp-card);border-radius:12px;box-shadow:var(--pp-lift)
+    }
+  }
+  & .ob-channels {
+    background:var(--st-track);border:1px solid transparent;border-radius:14px;
+    & button[aria-pressed=true] {
+      font-weight:620;background:var(--st-active);color:var(--cyan);
+      border-color:transparent;box-shadow:var(--pp-lift)
+    }
+  }
+  @media (forced-colors:active) {
+    &.st-main #top button[data-win] svg { opacity:1;color:ButtonText }
+    &.st-main #top button[data-win]::before { border:1px solid ButtonText }
+    &.st-main #top .ob-head .st-nav button[aria-current],& .obl-node[aria-pressed=true] {
+      outline:2px solid Highlight;outline-offset:-2px
+    }
+  }
+}

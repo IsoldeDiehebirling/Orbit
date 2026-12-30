@@ -1,0 +1,276 @@
+/* 星轨 5.0 · 澄境 — globe, route and location labels. */
+.prism5 .pm-world,
+#o5prism.prism5 .pm-world {
+ --pm-line:light-dark(#0064f6,#70e0ff);
+ --pm-start:light-dark(#007aff,#4dc6ff);
+ --pm-end:light-dark(#ff453a,#ff6a61);
+ --pm-route-halo:light-dark(#ffffffdf,#05162a9e);
+ --pm-route-streak:light-dark(#83f4ff,#ecfeff);
+ --pm-plane:light-dark(#086aff,#fff);
+ --pm-tip:light-dark(#56d6ff,#f7ffff);
+ --pm-underside:light-dark(#234fe9,#c7e1ff);
+ --pm-glow:light-dark(#fff,#1876eb);
+ --pg5-fg:light-dark(#14181e,#f7f8ff);
+ --pg5-bg:light-dark(#fff,#303c5c);
+ --pg5-ease:cubic-bezier(.22,.67,.22,1);
+ --pg5-edge:inset 0 1.5px 1.35px light-dark(#ffffffea,#ffffff40),inset 1px 0 .8px light-dark(#fff9,#fff1),inset 0 -1.2px .8px light-dark(#ffffff9e,#ffffff14),inset -1px 0 1px light-dark(#ffffffc2,#ffffff10);
+ --pg5-chip-shadow:0 1px 4px light-dark(#22477c0e,#09091f38),0 7px 24px -5px light-dark(#244d923e,#00031473),var(--pg5-edge);
+ --pg5-chip:linear-gradient(145deg,light-dark(#fffffff4,#35415df7),light-dark(#ffffffc2,#222d48fa));
+ position:relative;
+ isolation:isolate;
+ display:flex;
+ align-items:center;
+ justify-content:center;
+ min-width:0;
+ min-height:0;
+ user-select:none;
+
+& [hidden] {display:none!important}
+& .pm-aura {
+ position:absolute;
+ inset:-7% 0 -8%;
+ pointer-events:none;
+ z-index:-2;
+ background:radial-gradient(ellipse 49% 54% at 50% 50%,light-dark(#bcdaffb8,#1846b64f) 0%,light-dark(#b1d7ff42,#27417121) 54%,transparent 90%);
+}
+& .pm-shadow {
+ position:absolute;
+ top:calc(50% + var(--pm-sphere) * .472);
+ left:50%;
+ transform:translateX(-50%);
+ width:calc(var(--pm-sphere) * .83);
+ height:calc(var(--pm-sphere) * .108);
+ z-index:-1;
+ pointer-events:none;
+ filter:blur(8px);
+ border-radius:50%;
+ background:radial-gradient(closest-side,light-dark(#1c51a36b,#050215dc),light-dark(#4071c236,#2133a745) 45%,transparent);
+}
+& .pm-orb {
+ position:relative;
+ flex:none;
+ width:var(--pm-sphere);
+ height:var(--pm-sphere);
+ touch-action:none;
+ cursor:grab;
+ border-radius:50%;
+ box-shadow:0 22px 40px -8px light-dark(#286fd627,#083be72d),0 -3px 40px light-dark(#b8dbff74,#4174fc2a);
+}
+&:not([data-ready="1"]) .pm-orb {
+ background:radial-gradient(ellipse at 20% 26%,light-dark(#eefcff,#5b7cb3),light-dark(#71caff,#293f84) 54%,light-dark(#5278ee,#1a2c65) 82%,light-dark(#cbeaff,#7495ed));
+}
+& .pm-orb:active {cursor:grabbing}
+& .pm-orb canvas {display:block;width:100%;height:100%;border-radius:50%;cursor:inherit}
+& .pm-oldscene {position:absolute;inset:0;pointer-events:none}
+& .pm-lens {
+ position:absolute;
+ border-radius:50%;
+ inset:0;
+ pointer-events:none;
+ box-shadow:inset 1.4px 1.4px 1.65px light-dark(#ffffffde,#ffffff97),inset -.65px -.65px 1.45px light-dark(#ffffffaf,#a7c7ff7e),inset 0 0 6px light-dark(#ffffff4a,#b2e5ff3c);
+ background:linear-gradient(151deg,light-dark(#ffffff22,#edf7ff14),transparent 27%,transparent 75%,light-dark(#c4e4ff0b,#345cff16));
+}
+& svg.pm-track {
+ display:block;
+ position:absolute;
+ inset:0;
+ width:100%;
+ height:100%;
+ z-index:1;
+ pointer-events:none;
+ fill:none;
+ stroke:none;
+ stroke-width:1;
+ stroke-linejoin:round;
+ stroke-linecap:round;
+ overflow:visible;
+}
+& .pm-stem {stroke:light-dark(#38558187,#ccdeffa3);stroke-width:1.15}
+& .pm-plane {filter:drop-shadow(0 1.5px 1.1px light-dark(#02336c75,#02071a88))}
+& .pm-path {filter:drop-shadow(0 1.4px 1.8px light-dark(#0056b34d,#02061394))}
+& .pm-streak {stroke-dashoffset:-111}
+& .pm-start {--pm-dot:var(--pm-start)}
+& .pm-end {--pm-dot:var(--pm-end)}
+& .pm-pin {
+ box-sizing:border-box;
+ position:absolute;
+ left:0;
+ top:0;
+ width:19px;
+ height:19px;
+ transform:translate(-50%,-50%);
+ border-radius:50%;
+ z-index:3;
+ pointer-events:none;
+ background:var(--pm-dot);
+ border:3.2px solid white;
+ box-shadow:0 1.5px 5px #04195450,0 0 0 6px color-mix(in srgb,var(--pm-dot) 19%,transparent);
+}
+& .pm-pin.pm-shared {
+ background:linear-gradient(120deg,var(--pm-start) 48%,var(--pm-end) 52%);
+}
+& .pm-pin::before {
+ content:"";
+ position:absolute;
+ inset:-4px;
+ border-radius:50%;
+ box-shadow:0 0 0 1px var(--pm-dot);
+ opacity:0;
+}
+& .pm-place,
+& .pm-center,
+& .pm-map-error {
+ box-sizing:border-box;
+ position:absolute;
+ display:inline-flex;
+ align-items:center;
+ justify-content:center;
+ border:0;
+ outline-offset:3px;
+ border-radius:34px;
+ font-family:inherit;
+ color:var(--pg5-fg);
+ box-shadow:var(--pg5-chip-shadow);
+ background:var(--pg5-chip);
+ backdrop-filter:saturate(1.5) blur(19px);
+ transition:transform .24s var(--pg5-ease),box-shadow .25s;
+ cursor:pointer;
+}
+& .pm-place {
+ top:0;
+ left:0;
+ min-width:0;
+ width:max-content;
+ max-width:min(193px,43%);
+ min-height:55px;
+ padding:6px 16px 6px 8px;
+ gap:9px;
+ white-space:nowrap;
+ line-height:20px;
+ font-size:14px;
+ z-index:2;
+}
+& .pm-tag-copy {
+ min-width:0;
+ overflow:hidden;
+ display:flex;
+ align-items:flex-start;
+ flex-direction:column;
+ gap:1px;
+}
+& .pm-tag-copy b {
+ display:block;
+ max-width:100%;
+ white-space:nowrap;
+ text-overflow:ellipsis;
+ overflow:hidden;
+ font-weight:600;
+ letter-spacing:.1px;
+}
+& .pm-tag-copy small {
+ display:flex;
+ gap:3px;
+ align-items:center;
+ font-size:12px;
+ color:light-dark(#49566a,#c4cbe1);
+ line-height:17px;
+ font-variant-numeric:tabular-nums;
+ font-weight:500;
+ letter-spacing:.15px;
+}
+& svg.pm-globe-icon {
+ display:block;
+ fill:none;
+ stroke:currentColor;
+ stroke-linecap:round;
+ stroke-linejoin:round;
+ stroke-width:1.85;
+ width:16px;
+ height:16px;
+}
+& .pm-tag-copy svg.pm-globe-icon {width:13px;height:13px}
+& .pm-tag-copy svg.pm-globe-sun {color:light-dark(#ba6600,#ffcb6b);stroke-width:2.2}
+& .pm-tag-copy svg.pm-globe-moon {color:light-dark(#48609c,#adbbff)}
+& .pm-tag-sign {order:-1;color:var(--pm-dot);padding-left:4px}
+& .pm-place-badge,
+& .pm-with-badge .pm-tag-sign {display:none}
+& .pm-with-badge .pm-place-badge {
+ display:block;
+ position:relative;
+ flex:none;
+ width:38px;
+ height:38px;
+}
+& .pm-place-badge > * {
+ display:block;
+ width:100%!important;
+ height:100%!important;
+ border-radius:50%;
+ overflow:hidden;
+}
+& .pm-place-badge::after {
+ box-sizing:border-box;
+ content:"";
+ position:absolute;
+ bottom:0;
+ right:-1px;
+ width:10px;
+ height:10px;
+ border:1.5px solid var(--pg5-bg);
+ border-radius:50%;
+ background:var(--pm-dot);
+ box-shadow:0 .7px 3px #00214435;
+}
+&[data-tags="medium"] .pm-place {min-height:49px;padding:4px 11px 4px 6px;gap:6px}
+&[data-tags="medium"] .pm-place-badge {width:32px;height:32px}
+&:not([data-tags="full"]) .pm-place {font-size:13px}
+&[data-tags="small"] .pm-place {min-height:39px;max-width:min(151px,43%);padding:4px 12px 4px 5px;gap:6px}
+&[data-tags="small"] .pm-tag-copy small {display:none}
+&[data-tags="small"] .pm-place-badge {width:25px;height:25px}
+&[data-tags="small"] .pm-place-badge::after {right:-1px;bottom:-.5px;width:8px;height:8px;border-width:1.3px}
+&[data-tags="small"] .pm-place b {letter-spacing:0}
+&[data-globe-detail="true"] .pm-place {padding:0 14px 0 8px}
+&[data-globe-detail="true"] .pm-place-badge {display:none}
+&[data-globe-detail="true"] .pm-tag-sign {display:block}
+& .pm-place:disabled {cursor:default}
+& .pm-center {
+ right:clamp(14px,4%,32px);
+ bottom:14px;
+ width:39px;
+ height:39px;
+ padding:0;
+ color:var(--pm-line);
+ z-index:4;
+}
+& .pm-center svg.pm-globe-icon {width:20px;height:20px}
+& .pm-map-error {
+ padding:9px 17px;
+ font-size:13px;
+ bottom:6%;
+ z-index:4;
+ cursor:default;
+}
+& button.pm-place:enabled:hover,
+& button.pm-center:enabled:hover {
+ transform:translateY(-1.5px) scale(1.035);
+ color:var(--pg5-fg);
+ background:var(--pg5-bg);
+}
+& button.pm-center:enabled:hover {color:var(--pm-line)}
+& button.pm-place:enabled:active,
+& button.pm-center:enabled:active {transform:scale(.975)}
+& :is(button,canvas):focus-visible {outline:3px solid color-mix(in srgb,var(--pm-line) 80%,transparent);outline-offset:3px}
+&[data-globe-steady="1"] button {transition:none}
+&.pm-globe-flying[data-globe-steady="0"] .pm-streak {animation:pg5Streak 2.85s .58s var(--pg5-ease) 1 both}
+&.pm-globe-flying[data-globe-steady="0"] .pm-pin::before {animation:pg5Pulse 2.85s ease-out 2}
+&.pm-globe-flying[data-globe-steady="0"] .pm-pin.pm-end::before {animation-delay:.57s}
+}
+@keyframes pg5Pulse {
+ 0% {transform:scale(.82);opacity:.62}
+ 68%,100% {transform:scale(2.1);opacity:0}
+}
+@keyframes pg5Streak {
+ 0% {stroke-dashoffset:10}
+ 80%,100% {stroke-dashoffset:-111}
+}
+

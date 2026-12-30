@@ -1,0 +1,16 @@
+#clientDialog #ruleMerge {
+  margin:8px 0 14px;padding:0 12px;border:1px solid var(--stroke);border-radius:12px;
+  color:var(--sub);font-size:12px;line-height:1.6;min-width:0;
+}
+#clientDialog #ruleMerge summary {padding:9px 0;color:var(--cyan);cursor:pointer;font-weight:600}
+#clientDialog #ruleMerge summary span {float:right;color:var(--sub);font-weight:400}
+#clientDialog #ruleMerge p {margin:0 0 9px;line-height:1.62;overflow-wrap:anywhere;color:var(--sub)}
+#clientDialog #ruleMerge textarea {
+  display:block;width:100%;max-width:100%;min-height:72px;height:88px;resize:vertical;
+  margin:5px 0 9px;padding:9px 10px;line-height:1.5;font:12px/1.6 Consolas,"Microsoft YaHei UI",monospace;
+}
+#clientDialog #ruleMerge .merge-actions {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}
+#clientDialog #mergeApply {color:var(--cyan);font-weight:600}
+#clientDialog #mergeNote:empty {display:none}
+#clientDialog #mergeNote {color:var(--ink)}
+@media(max-width:700px){#clientDialog #ruleMerge summary span{display:none}}

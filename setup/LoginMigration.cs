@@ -1,0 +1,412 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
+
+namespace OrbitSetup
+{
+    internal enum LoginResult { Unchanged, Migrated, Skipped }
+
+    // Only data read from HKCU is held in this short-lived snapshot. Never log
+    // a user's path. Missing, disabled, malformed and unreadable are distinct.
+    internal sealed class LoginState
+    {
+        internal readonly string Command;
+        internal readonly int Approval;
+        internal LoginState(string command,int approval){Command=command;Approval=approval;}
+        internal bool Enabled {get{return !String.IsNullOrEmpty(Command)&&(Approval==0||Approval==2||Approval==6);}}
+        internal bool Matches(LoginState other)
+        {
+            return other!=null&&Approval==other.Approval&&String.Equals(Command,other.Command,StringComparison.Ordinal);
+        }
+    }
+
+    internal static class LoginMigration
+    {
+        // These are hashes of the published executable itself, cross-checked
+        // against each portable ZIP and its SHA256SUMS.txt. No trust in the
+        // source folder, a local sidecar, a display name, or version metadata
+        // alone. A rebuild with a different hash requires a separate review.
+        internal const string Portable500="5F86D6CB63A4CC78577562CBA53587D879859ABCC600F2F33CD67BA50A0902BA";
+        internal const string Release501="E4A2F11EFA3F09B8DAEE9013C3E52CC6D883B577E3B1CC0ACEA13C70BD75F64E";
+        internal const string Release510="882AA99572BF5022E90E38136BD65C9B8338E1DDAE855953B4784FF066BDA811";
+        internal const string Release520="41C0324B95C5241509783188DA3B5A136F6846FDB1AA5E0AEC8045856C82E509";
+        internal const string Release521="A80D8A7AE5C32D68193C3F53B996E38324073F3F301336F6B64482458CADBB62";
+        internal const string Release530="FBEC6FDE067114C385299C718637896AAFC66BE30151B032D16A068591F9947F";
+
+        internal static IEnumerable<string> PreviousInstallations()
+        {
+            foreach(string hash in new[]{Release530,Release521,Release520,Release510,Release501})yield return PriorVersion(hash);
+        }
+
+        // Share the same closed list between the pre-metadata digest check
+        // and the full identity check. No installed/portable path is trusted
+        // solely because its file or directory name contains an old version.
+        internal static string PriorVersion(string digest)
+        {
+            switch(digest){
+                case Portable500:return "5.0.0";
+                case Release501:return "5.0.1";
+                case Release510:return "5.1.0";
+                case Release520:return "5.2.0";
+                case Release521:return "5.2.1";
+                case Release530:return "5.3.0";
+                default:return null;
+            }
+        }
+
+        internal static bool Trusted(string path,string digest,string identity,string version,string fileVersion)
+        {
+            string release=PriorVersion(digest);
+            if(release==null||identity!="Orbit5"||version!=release+".0"||fileVersion!=version)return false;
+            string folder=Path.GetFileName(Path.GetDirectoryName(path));
+            // Never reinterpret the installation directory of a different
+            // release as a portable copy just because its file was replaced.
+            return !folder.StartsWith("Orbit5-",StringComparison.OrdinalIgnoreCase)||
+                String.Equals(folder,"Orbit5-"+release,StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static string PathFromCommand(string command)
+        {
+            const string suffix="\" --login";
+            if(String.IsNullOrEmpty(command)||command.Length>260||command[0]!='"'||
+                !command.EndsWith(suffix,StringComparison.Ordinal)||command.Length<=suffix.Length+1)return null;
+            string path=command.Substring(1,command.Length-1-suffix.Length);
+            if(path.Length<13||path[1]!=':'||path[2]!='\\'||path.IndexOf(':',2)>=0||
+                !((path[0]>='A'&&path[0]<='Z')||(path[0]>='a'&&path[0]<='z'))||
+                !path.EndsWith("\\"+Package.App,StringComparison.Ordinal))return null;
+            foreach(var part in path.Substring(3).Split('\\')){
+                if(part.Length==0||part.EndsWith(".",StringComparison.Ordinal)||part.EndsWith(" ",StringComparison.Ordinal)||
+                    part.IndexOfAny(Path.GetInvalidFileNameChars())>=0)return null;
+            }
+            try{return Path.GetFullPath(path)==path?path:null;}catch{return null;}
+        }
+
+        internal static LoginResult Upgrade(LoginState before,string directory,string verifiedAppHash,
+            Func<string,string,IDisposable> pin,Func<LoginState,string,bool> exchange)
+        {
+            if(before==null)return LoginResult.Skipped;
+            if(!before.Enabled)return LoginResult.Unchanged;
+            try{
+                string source=PathFromCommand(before.Command);
+                string target=Path.Combine(directory,Package.App);
+                string replacement="\""+target+"\" --login";
+                if(source==null||Path.GetFileName(directory)!=Package.FolderName||PathFromCommand(replacement)!=target||
+                    String.IsNullOrEmpty(verifiedAppHash)||verifiedAppHash.Length!=64)return LoginResult.Skipped;
+                if(String.Equals(source,target,StringComparison.OrdinalIgnoreCase))return LoginResult.Unchanged;
+                // The old and new files and their ancestors remain open with
+                // rename/replacement denied until after the conditional write.
+                using(var oldFile=pin(source,null)){
+                    if(oldFile==null)return LoginResult.Skipped;
+                    using(var newFile=pin(target,verifiedAppHash)){
+                        if(newFile==null)return LoginResult.Skipped;
+                        return exchange(before,replacement)?LoginResult.Migrated:LoginResult.Skipped;
+                    }
+                }
+            }catch{return LoginResult.Skipped;}
+        }
+
+        internal static bool RemoveOwned(LoginState before,string directory,Func<LoginState,string,bool> exchange)
+        {
+            if(before==null)return false;
+            if(!before.Enabled||Path.GetFileName(directory)!=Package.FolderName||
+               !Registration.IsLogin(before.Command,directory))return true;
+            try{return exchange(before,null);}catch{return false;}
+        }
+
+        internal static string Report(LoginResult result)
+        {
+            if(result==LoginResult.Migrated)return "\n下次登录 Windows 时将打开星轨 "+Package.Version+"。";
+            if(result==LoginResult.Skipped)return "\n未迁移登录启动项，请在星轨设置中确认。";
+            return "";
+        }
+    }
+
+    // Reject aliases, redirected ancestors, hard links and non-local files.
+    // Nothing in the old installation is executed, copied or changed.
+    internal sealed class LoginImage : IDisposable
+    {
+        private readonly List<SafeFileHandle> folders=new List<SafeFileHandle>();
+        private FileStream program;
+        [StructLayout(LayoutKind.Sequential)] private struct FileInfo
+        {
+            internal FileAttributes Attributes;
+            internal System.Runtime.InteropServices.ComTypes.FILETIME Created,Accessed,Written;
+            internal uint Serial,SizeHigh,SizeLow,Links,IndexHigh,IndexLow;
+        }
+
+        [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+        private static extern SafeFileHandle CreateFileW(string path,uint access,FileShare share,
+            IntPtr security,uint disposition,uint flags,IntPtr template);
+        [DllImport("kernel32.dll")]
+        private static extern bool GetFileInformationByHandle(SafeFileHandle handle,out FileInfo info);
+        [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+        private static extern uint GetFinalPathNameByHandleW(SafeFileHandle handle,StringBuilder path,uint length,uint flags);
+
+        private static SafeFileHandle Open(string path,bool directory,bool changeLink=false)
+        {
+            const uint existing=3,openLink=0x00200000,directoryHandle=0x02000000,rename=0x00010000;
+            uint access=directory?0x81U:(0x80000000U|(changeLink?rename:0U));
+            var handle=CreateFileW(path,access,directory?FileShare.ReadWrite:FileShare.Read,
+                IntPtr.Zero,existing,openLink|(directory?directoryHandle:0U),IntPtr.Zero);
+            try{
+                FileInfo info;
+                if(handle.IsInvalid||!GetFileInformationByHandle(handle,out info)||
+                    (info.Attributes&(FileAttributes.Offline|FileAttributes.Device|FileAttributes.ReparsePoint))!=0||
+                    ((info.Attributes&FileAttributes.Directory)!=0)!=directory||
+                    (changeLink&&((info.Attributes&(FileAttributes.ReadOnly|FileAttributes.Hidden|FileAttributes.System))!=0||
+                        info.SizeLow>65536))||
+                    (!directory&&(info.Links!=1||info.SizeHigh!=0||info.SizeLow==0||info.SizeLow>32*1024*1024)))
+                    throw new IOException();
+                var actual=new StringBuilder(1024);
+                uint length=GetFinalPathNameByHandleW(handle,actual,1024,0);
+                if(length==0||length>=1024||!String.Equals(actual.ToString(),@"\\?\"+path,StringComparison.OrdinalIgnoreCase))
+                    throw new IOException();
+                return handle;
+            }catch{handle.Dispose();throw;}
+        }
+
+        private LoginImage(string directory)
+        {
+            // Reject redirected drives before probing any directories.
+            if(String.IsNullOrEmpty(directory)||directory.Length<3||directory[1]!=':'||directory[2]!='\\'||
+                new DriveInfo(directory.Substring(0,3)).DriveType!=DriveType.Fixed)throw new IOException();
+            Package.Folder(directory,false);
+            try{
+                string part=directory.Substring(0,3);
+                foreach(string piece in directory.Substring(3).Split('\\')){
+                    if(piece.Length==0)continue;
+                    part=Path.Combine(part,piece);
+                    folders.Add(Open(part,true));
+                }
+            }catch{Dispose();throw;}
+        }
+
+        private static string ApplicationDirectory(string path)
+        {
+            if(LoginMigration.PathFromCommand("\""+path+"\" --login")!=path)throw new IOException();
+            return Path.GetDirectoryName(path);
+        }
+
+        private LoginImage(string path,string expected):this(ApplicationDirectory(path))
+        {
+            try{
+                var handle=Open(path,false);
+                try{program=new FileStream(handle,FileAccess.Read);}
+                catch{handle.Dispose();throw;}
+                string digest=Package.Hash(program);
+                // Inspect metadata only after matching an approved digest.
+                if(expected==null){
+                    if(LoginMigration.PriorVersion(digest)==null)throw new InvalidDataException();
+                }else if(digest!=expected)throw new InvalidDataException();
+                var assembly=AssemblyName.GetAssemblyName(path);
+                string version=assembly.Version.ToString();
+                string fileVersion=FileVersionInfo.GetVersionInfo(path).FileVersion;
+                if(expected==null){
+                    if(!LoginMigration.Trusted(path,digest,assembly.Name,version,fileVersion))throw new InvalidDataException();
+                }else if(assembly.Name!="Orbit5"||version!=Package.Version+".0"||fileVersion!=version)
+                    throw new InvalidDataException();
+            }catch{Dispose();throw;}
+        }
+
+        internal static IDisposable Pin(string path,string expected){return new LoginImage(path,expected);}
+        internal static IDisposable PinDirectory(string path){return new LoginImage(path);}
+        internal static FileStream PinShortcut(string path)
+        {
+            if(Path.GetExtension(path)!=".lnk")throw new IOException();
+            var handle=Open(path,false,true);
+            try{return new FileStream(handle,FileAccess.Read);}
+            catch{handle.Dispose();throw;}
+        }
+        // A replacement with identical visible fields is a distinct desktop
+        // choice. Bind a predecessor to the published file, not its name.
+        internal static string ShortcutId(FileStream link)
+        {
+            FileInfo info;
+            if(!GetFileInformationByHandle(link.SafeFileHandle,out info)||info.Links!=1||
+                (info.IndexHigh==0&&info.IndexLow==0))throw new IOException();
+            return info.Serial.ToString("X8")+info.IndexHigh.ToString("X8")+info.IndexLow.ToString("X8");
+        }
+        // The caller pins the desktop directory, generates a fresh leaf name
+        // and never reopens it by path. Only this handle can publish the link.
+        internal static FileStream CreateShortcut(string path)
+        {
+            if(Path.GetExtension(path)!=".lnk")throw new IOException();
+            const uint createNew=1,openLink=0x00200000,readWriteDelete=0xC0010000;
+            var handle=CreateFileW(path,readWriteDelete,FileShare.Read,IntPtr.Zero,createNew,openLink,IntPtr.Zero);
+            if(handle.IsInvalid){handle.Dispose();throw new IOException();}
+            try{return new FileStream(handle,FileAccess.ReadWrite);}
+            catch{handle.Dispose();throw;}
+        }
+        public void Dispose()
+        {
+            if(program!=null)program.Dispose();
+            for(int i=folders.Count-1;i>=0;i--)folders[i].Dispose();
+            folders.Clear();
+        }
+    }
+
+    // The only writable login value is HKCU\...\Run\Orbit5. No key is
+    // created. StartupApproved is always read-only. Transaction failure
+    // means we leave the original choice alone, never a blind fallback.
+    internal static class WindowsLogin
+    {
+        private const string ApprovalKey=@"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+        private static readonly IntPtr User=new IntPtr(unchecked((int)0x80000001));
+        private static readonly UnicodeEncoding Utf16=new UnicodeEncoding(false,false,true);
+        private const int Absent=2,PathAbsent=3;
+        private const uint Query=1,Set=2,NativeView=0x0100;
+
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [DllImport("KtmW32.dll",ExactSpelling=true)]
+        private static extern SafeFileHandle CreateTransaction(IntPtr security,IntPtr unit,uint options,
+            uint isolation,uint flags,uint timeout,IntPtr description);
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [DllImport("KtmW32.dll",ExactSpelling=true)]
+        private static extern bool CommitTransaction(SafeFileHandle transaction);
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [DllImport("KtmW32.dll",ExactSpelling=true)]
+        private static extern bool RollbackTransaction(SafeFileHandle transaction);
+
+        [DllImport("advapi32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+        private static extern int RegOpenKeyExW(IntPtr root,string key,uint options,uint flags,out SafeRegistryHandle result);
+        [DllImport("advapi32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+        private static extern int RegOpenKeyTransactedW(IntPtr root,string key,uint options,uint flags,
+            out SafeRegistryHandle result,SafeFileHandle transaction,IntPtr reserved);
+        [DllImport("advapi32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+        private static extern int RegQueryValueExW(SafeRegistryHandle key,string name,IntPtr reserved,
+            out uint kind,[Out] byte[] data,ref uint count);
+        [DllImport("advapi32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+        private static extern int RegSetValueExW(SafeRegistryHandle key,string name,uint reserved,
+            uint kind,byte[] data,uint count);
+        [DllImport("advapi32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+        private static extern int RegDeleteValueW(SafeRegistryHandle key,string name);
+        [DllImport("advapi32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+        private static extern int RegDeleteKeyTransactedW(IntPtr root,string path,uint view,uint reserved,
+            SafeFileHandle transaction,IntPtr extended);
+
+        private static SafeRegistryHandle Open(string path,uint rights,SafeFileHandle transaction)
+        {
+            SafeRegistryHandle handle;
+            int status=transaction==null?
+                RegOpenKeyExW(User,path,0,NativeView|rights,out handle):
+                RegOpenKeyTransactedW(User,path,0,NativeView|rights,out handle,transaction,IntPtr.Zero);
+            if(status==0&&!handle.IsInvalid)return handle;
+            if(handle!=null)handle.Dispose();
+            if(status==Absent||status==PathAbsent)return null;
+            throw new IOException();
+        }
+
+        private static byte[] ReadValue(SafeRegistryHandle key,out uint kind)
+        {
+            kind=0;
+            if(key==null)return null;
+            byte[] data=new byte[524];
+            uint length=(uint)data.Length;
+            int status=RegQueryValueExW(key,Registration.LoginName,IntPtr.Zero,out kind,data,ref length);
+            if(status==Absent)return null;
+            if(status!=0||length>data.Length)throw new IOException();
+            Array.Resize(ref data,(int)length);
+            return data;
+        }
+
+        internal static int DecodeApproval(uint kind,byte[] data)
+        {
+            if(data==null)return 0;
+            // Only explicit enabled markers are accepted. An unfamiliar
+            // policy or a disabled timestamp must not be converted to "on".
+            if(kind!=3||data.Length!=12||(data[0]!=2&&data[0]!=6))return -1;
+            for(int i=1;i<data.Length;i++)if(data[i]!=0)return -1;
+            return data[0];
+        }
+
+        internal static string DecodeCommand(uint kind,byte[] data)
+        {
+            if(data==null)return null;
+            if(kind!=1||data.Length<4||data.Length>522||(data.Length&1)!=0||
+               data[data.Length-1]!=0||data[data.Length-2]!=0)return "";
+            string value=Utf16.GetString(data,0,data.Length-2);
+            return value.IndexOf('\0')<0?value:"";
+        }
+
+        private static LoginState Read(SafeRegistryHandle run,SafeFileHandle transaction)
+        {
+            uint kind;
+            var data=ReadValue(run,out kind);
+            string command=DecodeCommand(kind,data);
+            using(var approval=Open(ApprovalKey,Query,transaction)){
+                var marker=ReadValue(approval,out kind);
+                return new LoginState(command,DecodeApproval(kind,marker));
+            }
+        }
+
+        internal static LoginState Capture()
+        {
+            try{using(var run=Open(Registration.LoginKey,Query,null))return Read(run,null);}
+            catch{return null;}
+        }
+
+        // A transaction is committed only if the captured command AND
+        // activation state are unchanged and the staged value reads back.
+        internal static bool ConditionalChange(LoginState before,string value,Func<LoginState> read,
+            Func<string,bool> stage,Func<bool> commit)
+        {
+            if(before==null||!before.Enabled||!before.Matches(read()))return false;
+            if(!stage(value))return false;
+            return new LoginState(value,before.Approval).Matches(read())&&commit();
+        }
+
+        private static bool Write(SafeRegistryHandle run,string value)
+        {
+            if(value==null)return RegDeleteValueW(run,Registration.LoginName)==0;
+            var data=Utf16.GetBytes(value+"\0");
+            return RegSetValueExW(run,Registration.LoginName,0,1,data,(uint)data.Length)==0;
+        }
+
+        private static bool Transaction(Func<SafeFileHandle,bool> operation)
+        {
+            using(var tx=CreateTransaction(IntPtr.Zero,IntPtr.Zero,0,0,0,5000,IntPtr.Zero)){
+                if(tx==null||tx.IsInvalid)return false;
+                bool committed=false;
+                try{
+                    committed=operation(tx);
+                    return committed;
+                }finally{if(!committed)RollbackTransaction(tx);}
+            }
+        }
+
+        internal static bool Exchange(LoginState before,string replacement)
+        {
+            if(before==null||!before.Enabled||!before.Matches(Capture()))return false;
+            if(replacement==null){
+                if(!Registration.IsLogin(before.Command,Package.Target))return false;
+            }else if(!Registration.IsLogin(replacement,Package.Target))return false;
+            return Transaction(tx=>{
+                using(var run=Open(Registration.LoginKey,Query|Set,tx)){
+                    return run!=null&&ConditionalChange(before,replacement,()=>Read(run,tx),
+                        value=>Write(run,value),()=>CommitTransaction(tx));
+                }
+            });
+        }
+
+        // The uninstaller never removes a record containing extra values
+        // or subkeys, and the ownership check and removal share one tx.
+        internal static bool RemoveRecord(Func<RegistryKey,bool> owns)
+        {
+            return Transaction(tx=>{
+                using(var handle=Open(Registration.Record,0x20019,tx)){
+                    if(handle==null)return CommitTransaction(tx);
+                    using(var key=RegistryKey.FromHandle(handle,RegistryView.Registry64))
+                        if(!owns(key))return false;
+                }
+                return RegDeleteKeyTransactedW(User,Registration.Record,NativeView,0,tx,IntPtr.Zero)==0&&
+                    CommitTransaction(tx);
+            });
+        }
+    }
+}

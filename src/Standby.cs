@@ -1,0 +1,659 @@
+#if ORBIT_TUN_NATIVE
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Map=System.Collections.Generic.Dictionary<string,object>;
+
+namespace Orbit
+{
+    // A standby is authority for one exact leaf, not a group, subscription
+    // template, probe URL, arbitrary profile change or future revision.
+    internal static class StandbyPolicy
+    {
+        internal const int DelayMs=1800, RetryMs=90000, CooldownMs=120000, Limit=3;
+        internal sealed class Choice
+        {
+            internal readonly string Id,Node;
+            internal readonly long Revision;
+            internal Choice(string id,string node,long revision){Id=id;Node=node;Revision=revision;}
+            internal bool Same(Choice other){return Id==other.Id&&Node==other.Node;}
+            internal bool Valid {get{return Text(Id,64)&&Text(Node,160)&&Revision>0;}}
+        }
+        // The native prompt must show the full label. Reject line breaks,
+        // hidden direction overrides and excessively long labels, never elide
+        // them into an ambiguous choice. Emoji, including flags, are allowed.
+        internal static bool Text(string value,int maximum)
+        {
+            return !String.IsNullOrWhiteSpace(value)&&value.Length<=maximum&&value.Trim()==value&&
+                !value.Any(c=>Char.IsControl(c)||c=='\u2028'||c=='\u2029'||c=='\u061c'||
+                    c=='\u200e'||c=='\u200f'||(c>='\u202a'&&c<='\u202e')||(c>='\u2066'&&c<='\u2069'));
+        }
+        internal static long Number(Map m,string key)
+        {
+            object v;
+            return m.TryGetValue(key,out v)&&(v is long||v is int)?Convert.ToInt64(v):-1;
+        }
+        internal static Choice[] Parse(Map m,Choice current)
+        {
+            object type,action,continuous;
+            if(m==null||current==null||!current.Valid||
+               !m.TryGetValue("type",out type)||!Object.Equals(type,"standby")||
+               !m.TryGetValue("action",out action)||!Object.Equals(action,"arm")||
+               Number(m,"epoch")<0)return null;
+            // Keep the original nine-field contract. A tenth field is
+            // permitted only for an explicit, native-confirmed opt-in.
+            bool repeat=m.TryGetValue("continuous",out continuous);
+            if(m.Count!=(repeat?10:9)||(repeat&&!Object.Equals(continuous,true)))return null;
+            var choices=new List<Choice>();
+            foreach(string prefix in new[]{"first","second"}){
+                object id,node;
+                if(!m.TryGetValue(prefix+"Profile",out id)||!(id is string)||
+                   !m.TryGetValue(prefix+"Node",out node)||!(node is string))return null;
+                var next=new Choice((string)id,(string)node,Number(m,prefix+"Revision"));
+                if(prefix=="second"&&next.Id==""&&next.Node==""&&next.Revision==0)continue;
+                if(!next.Valid||next.Same(current)||choices.Any(x=>x.Same(next)))return null;
+                choices.Add(next);
+            }
+            return choices.ToArray();
+        }
+        internal static bool CanChoose(NodeList list,string name)
+        {
+            if(list==null||String.IsNullOrEmpty(name)||PolicyGraph.IsBuiltin(name)||list.Groups.ContainsKey(name))return false;
+            int i=Array.IndexOf(list.Names,name);
+            return i>=0&&String.IsNullOrEmpty(list.Unavailable[i]);
+        }
+
+        // No probe is sent to any backup unless both primary targets fail
+        // twice. Partial reachability is inconclusive and preserves the route.
+        internal static async Task<bool> NeedsBackup(Func<Task<int>> probe,
+                Func<Task> delay,Action check)
+        {
+            check();
+            int first=await probe().ConfigureAwait(false);
+            check();
+            if(first!=0)return false;
+            await delay().ConfigureAwait(false);
+            check();
+            int second=await probe().ConfigureAwait(false);
+            check();
+            return second==0;
+        }
+    }
+
+    internal sealed partial class NativeEngine
+    {
+        internal long StandbyStamp(string selected)
+        {
+            lock(gate){
+                Choice root;
+                if(!Running||automatic||mode!="global"||pin!=null||NativeTunRoute.Active||
+                    String.IsNullOrEmpty(selected)||!groups.TryGetValue("GLOBAL",out root)||root.Type!="select"||
+                    root.Current!=selected||groups.ContainsKey(selected)||PolicyGraph.IsBuiltin(selected)||
+                    disabled.Contains(selected)||!CanEgress(selected))return -1;
+#if ORBIT_LAN
+                if(lan!=null)return -1;
+#endif
+#if ORBIT_COMPAT
+                if(uncertainWorkers||refreshingWorkers||interop==null||interop.Failed!=WorkerFamily.None)return -1;
+#endif
+                return revision;
+            }
+        }
+        // Both destinations are hardcoded in this assembly. The first uses
+        // an IP and a verified TLS name. The second exercises name routing.
+        // Measure is called only on a concrete proxy leaf, never DIRECT.
+        internal async Task<int> CheckStandbyPair(string selected,long stamp,CancellationToken token)
+        {
+            if(stamp<0||StandbyStamp(selected)!=stamp)throw new OperationCanceledException();
+            using(var cap=CancellationTokenSource.CreateLinkedTokenSource(stop,token)){
+                var ct=cap.Token;
+                cap.CancelAfter(8000);
+                Func<Task<bool>> cloud=async delegate{
+                    try{
+                        // Leave time for Verify to return a bounded failure
+                        // even when the current proxy silently drops packets.
+                        using(var limit=CancellationTokenSource.CreateLinkedTokenSource(ct)){
+                            limit.CancelAfter(6000);
+                            var current=await CheckProxyRoute("global",selected,limit.Token).ConfigureAwait(false);
+                            return !limit.IsCancellationRequested&&current();
+                        }
+                    }catch{return false;}
+                };
+                Func<Task<bool>> google=async delegate{
+                    try{return await Measure(selected,BaseTarget,false,ct).ConfigureAwait(false)>0;}
+                    catch{return false;}
+                };
+                var both=Task.WhenAll(cloud(),google());
+                var timeout=Task.Delay(Timeout.Infinite,ct);
+                await Task.WhenAny(both,timeout).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();stop.ThrowIfCancellationRequested();
+                if(StandbyStamp(selected)!=stamp)throw new OperationCanceledException();
+                // An unresolved probe cannot justify either switching away
+                // from a working route or adopting an unverified candidate.
+                if(!both.IsCompleted||ct.IsCancellationRequested)throw new TimeoutException();
+                var result=await both.ConfigureAwait(false);
+                cap.Cancel();
+                return (result[0]?1:0)+(result[1]?1:0);
+            }
+        }
+    }
+
+    internal sealed partial class StandaloneController
+    {
+        private sealed class StandbyPlan
+        {
+            internal Session Owner;
+            internal StandbyPolicy.Choice Primary;
+            internal StandbyPolicy.Choice[] Choices;
+            internal Func<bool> Lease;
+            internal string Prompt;
+            internal object Version;
+            internal long Stamp,Network,Since,Next,Cooldown;
+            internal int Attempts,Transfers,PreviousEpoch=-1;
+            internal bool Continuous;
+        }
+        private sealed class StandbyRun
+        {
+            internal StandbyPlan Plan;
+            internal StandbyPolicy.Choice Candidate;
+            internal long Started,Network,CandidateStamp;
+            internal string Uplink;
+            internal object CandidateVersion;
+            internal bool Manual,Committed;
+            internal CancellationTokenSource Source;
+            internal CancellationToken Token;
+            internal volatile bool Cancelled;
+            internal void Revoke()
+            {
+                Cancelled=true;
+                // Safe while holding standbySync; do not synchronously call
+                // into transport cancellation callbacks under that lock.
+                try{Source.CancelAfter(0);}catch(ObjectDisposedException){}
+            }
+        }
+        private readonly object standbySync=new object();
+        private StandbyPlan standby;
+        private StandbyRun standbyRun;
+        private long standbyAt;
+        private int standbyReads,standbySequence,standbyEpoch=-1;
+        private string standbyPhase="off",standbyDetail="";
+        private static long StandbyClock(){return (long)(Stopwatch.GetTimestamp()*1000.0/Stopwatch.Frequency);}
+
+#if STANDBY_QA
+        // Present only in the isolated offline test assembly.
+        internal Func<NativeEngine,string,CancellationToken,Task<int>> StandbyFixture;
+        internal long StandbyFixtureNetwork=1;
+        internal string StandbyFixtureUplink="isolated";
+        internal Func<bool> StandbyFixtureLease=()=>true;
+        private bool IsStandbyFixture {get{return test&&isolatedStore&&StandbyFixture!=null;}}
+#endif
+        private long StandbyNetwork(Session s)
+        {
+#if STANDBY_QA
+            if(IsStandbyFixture)return StandbyFixtureNetwork;
+#endif
+            return StableNetworkGeneration(s);
+        }
+        private string StandbyUplink()
+        {
+#if STANDBY_QA
+            if(IsStandbyFixture)return StandbyFixtureUplink;
+#endif
+            return UplinkKey();
+        }
+        private bool StandbyUnbound()
+        {
+#if STANDBY_QA
+            if(IsStandbyFixture)return true;
+#endif
+            try{return !TunAdapters.Inspect(null,false).Conflict;}
+            catch{return false;}
+        }
+        private Func<bool> StandbyLease(Session s)
+        {
+#if STANDBY_QA
+            if(IsStandbyFixture)return StandbyFixtureLease;
+#endif
+            if(lease==null)return null;
+            if(!touchedProxy&&proxy=="off"&&lease.Status=="off")
+                return ()=>!touchedProxy&&proxy=="off"&&lease.Status=="off";
+            if(touchedProxy&&proxy=="owned"){
+                var proof=lease.PreserveForTun(s.Port);
+                if(proof!=null)return ()=>touchedProxy&&proxy=="owned"&&proof();
+            }
+            return null;
+        }
+        private string StandbyReason(Session s)
+        {
+#if ORBIT_NATIVE
+            if(TimedHandoff)return "proxy";
+#endif
+            if(!ready||!LibraryAccessible||!Live(s))return "idle";
+#if STANDBY_QA
+            if(test&&!IsStandbyFixture)return "idle";
+#else
+            if(test)return "idle";
+#endif
+            if(s.Uncertain||NetworkPending(s,options))return "changed";
+            if(options.Mode!="global"||s.Automatic||!StandbyPolicy.CanChoose(s.Nodes,s.Selected))return "mode";
+            if(s.Applied.Dns!="alidns"&&s.Applied.Dns!="cloudflare")return "dns";
+            if(!((proxy=="owned"&&touchedProxy)||(proxy=="off"&&!touchedProxy)))return "proxy";
+            var link=CurrentTun(s,false);
+            if((link!=null&&link.Active)||NativeTunRoute.Active||work=="tun")return "tun";
+#if ORBIT_LAN
+            if(s.Native.CurrentLan!=null)return "lan";
+#endif
+            var panel=Volatile.Read(ref localPanel);
+            if(panel!=null&&panel.Open&&panel.Writable)return "busy";
+            return s.Native.StandbyStamp(s.Selected)<0?"busy":"ready";
+        }
+
+        private object StandbySnapshot(Session s)
+        {
+            string reason=StandbyReason(s);
+            lock(standbySync){
+                bool enabled=standby!=null&&s==standby.Owner;
+                bool current=s!=null&&s.Epoch==standbyEpoch;
+                var entries=enabled?standby.Choices.Select(c=>(object)new {profileId=c.Id,node=c.Node}).ToArray():new object[0];
+                return new{enabled,reason,phase=current?standbyPhase:"off",detail=current?standbyDetail:"",
+                    continuous=enabled&&standby.Continuous,transfers=enabled?standby.Transfers:0,
+                    cooling=enabled&&standby.Cooldown>0,
+                    remainingMs=enabled&&standby.Cooldown>0?Math.Max(0L,standby.Cooldown-StandbyClock()):0L,
+                    choices=entries,checkedAt=current?standbyAt:0L};
+            }
+        }
+        private void StandbyNote(int generation,string phase,string detail,long time=0)
+        {
+            standbyEpoch=generation;standbyPhase=phase;standbyDetail=detail;standbyAt=time;
+        }
+        private void CancelStandby(Session owner)
+        {
+            lock(standbySync){
+                if(standby==null||(owner!=null&&standby.Owner!=owner))return;
+                if(standbyRun!=null)standbyRun.Revoke();
+                StandbyNote(standby.Owner.Epoch,"off","备用线路已关闭。");
+                standby=null;
+                standbySequence++;
+            }
+        }
+        partial void CancelPendingStandby()
+        {
+            lock(standbySync){
+                if(standbyRun!=null)standbyRun.Revoke();
+                standbySequence++;
+            }
+        }
+        // A click on Stop can race with the route swap. Only a revocation
+        // can follow the immediately preceding epoch into its own cooldown.
+        // A subsequent fresh grant can never inherit that exception.
+        private void StopStandbyFromWindow(int generation)
+        {
+            lock(standbySync){
+                var s=active;
+                if(s==null||generation<0)return;
+                if(s.Epoch!=generation&&(standby==null||standby.Owner!=s||
+                    standby.PreviousEpoch!=generation||standby.Cooldown==0))return;
+                if(standby==null)CancelPendingStandby();
+                else CancelStandby(null);
+            }
+        }
+        private void StandbyBeforeCommand(string action)
+        {
+            CancelPendingStandby();
+            switch(action){
+                case "stop":case "mode":case "pick":case "policy":case "applyProfile":
+                case "start":case "network":case "tun":case "restore":case "recover":
+                case "takeover":case "retireLocal":case "remove":case "commitChanges":
+                case "edit":case "rename":case "revokeSources":case "backupApply":
+                    CancelStandby(null);break;
+            }
+        }
+
+        private bool StandbyProfilesCurrent(StandbyPlan plan)
+        {
+            try{
+                if(plan.Owner.Selected!=plan.Primary.Node||plan.Owner.ProfileId!=plan.Primary.Id||
+                   Need(plan.Primary.Id).Revision!=plan.Primary.Revision)return false;
+                return plan.Choices.All(p=>Need(p.Id).Revision==p.Revision);
+            }catch{return false;}
+        }
+        private bool StandbyCurrent(StandbyPlan plan,bool verifyLease=true)
+        {
+            var s=plan.Owner;
+            return StandbyReason(s)=="ready"&&s.Epoch==Volatile.Read(ref epoch)&&
+                s.Native.StandbyStamp(s.Selected)==plan.Stamp&&s.Native.UdpVersion==plan.Version&&
+                StandbyProfilesCurrent(plan)&&(!verifyLease||plan.Lease());
+        }
+        private StandbyPlan PrepareStandbyGrant(Session s,Map msg)
+        {
+            if(StandbyReason(s)!="ready"||Volatile.Read(ref busy)!=0||!StandbyUnbound()||
+               !s.Monitor.CanFreeze)return null; // Includes any older monitor failover.
+            var primary=Need(s.ProfileId);
+            var identity=new StandbyPolicy.Choice(primary.Id,s.Selected,primary.Revision);
+            var choices=StandbyPolicy.Parse(msg,identity);
+            var proof=StandbyLease(s);
+            if(choices==null||proof==null||!StandbyPolicy.Text(primary.Name,80)||
+                ContentDigest(primary.Content)!=s.StartupDigest)return null;
+            var plan=new StandbyPlan{Owner=s,Primary=identity,Choices=choices,Lease=proof,
+                Continuous=msg.ContainsKey("continuous"),
+                Stamp=s.Native.StandbyStamp(s.Selected),Version=s.Native.UdpVersion,Network=StandbyNetwork(s)};
+            if(plan.Stamp<0||plan.Network<=0)return null;
+            string names="主线路  "+primary.Name+"  /  "+s.Selected+"  ["+primary.Id.Substring(0,8)+"]";
+            int n=0;
+            foreach(var entry in choices){
+                var p=Need(entry.Id);
+                if(p.Revision!=entry.Revision||!StandbyPolicy.Text(p.Name,80)||
+                    !StandbyPolicy.CanChoose(p.Id==s.ProfileId?s.Nodes:new NodeList(p),entry.Node))return null;
+                names+="\n备用 "+(++n)+"  "+p.Name+"  /  "+entry.Node+"  ["+p.Id.Substring(0,8)+"]";
+            }
+            plan.Prompt=(plan.Continuous?"仅在本次会话中持续守护以下线路？":"仅授权本次会话按以下顺序切换一次？")+
+                "\n\n"+names+
+                "\n\n连续失败或手动检查时，经主线测试 Cloudflare 和 Google 的 HTTPS 服务。"+
+                "两轮检查均无目标可达，才逐条验证备用。目标会看到相应的代理出口。"+
+                "\n可能解析所选配置中其他 Hysteria 2 服务器的域名，不对它们测速。"+
+                (plan.Continuous?
+                    "\n\n验证通过即切换，原连接会断开。原主线排到末尾，不主动切回。冷却 2 分钟后可继续切换。连续三次自动检查均无可用备用时停止。":
+                    "\n\n首次验证通过即切换，原连接会断开，授权随即结束。")+
+                "\n不改订阅和下次启动线路。停用备用、手动换线或退出即撤销。";
+            if(plan.Prompt.Length>1000)return null;
+            return plan;
+        }
+
+        private async Task ListStandbyNodes(Map msg,Session s,int generation,Func<bool> present)
+        {
+            string id=S(msg,"id");
+            int requestId=Get(msg,"requestId",0);
+            long revision=Revision(msg);
+            if(msg.Count!=6||requestId<=0||!StandbyPolicy.Text(id,64)||revision<1)return;
+            object[] nodes=new object[0];
+            string error="配置状态已变化，请重新选择。";
+            int count=Interlocked.Increment(ref standbyReads);
+            try{
+                if(count<=2&&StandbyReason(s)=="ready"){
+                    var found=await Task.Run(delegate{
+                        var p=Need(id);
+                        if(p.Revision!=revision)return null;
+                        return (s.ProfileId==id?s.Nodes:new NodeList(p)).Labels;
+                    });
+                    if(present()&&found!=null&&Live(s)&&s.Epoch==generation&&Need(id).Revision==revision){
+                        nodes=found;error="";
+                    }
+                }else if(count>2)error="正在加载节点，请稍后重试。";
+            }catch{}
+            finally{Interlocked.Decrement(ref standbyReads);}
+            if(!ended&&!exiting&&present())Post(new{type="standbyNodes",epoch=generation,id,revision,requestId,nodes,error});
+        }
+
+        internal async Task StandbyWindowRequest(Map msg,Func<bool> present,Func<string,bool> confirm)
+        {
+            int generation=Get(msg,"epoch",-1);
+            if(msg==null||S(msg,"type")!="standby"||present==null||!present()||exiting||ended)return;
+            string op=S(msg,"action");
+            if(op=="stop"&&msg.Count==3){
+                StopStandbyFromWindow(generation);State();return;
+            }
+            var s=active;
+            if(!Live(s)||s.Epoch!=generation)return;
+            if(op=="list"){await ListStandbyNodes(msg,s,generation,present);return;}
+            try{
+                if(op=="try"&&msg.Count==3){BeginStandby(s,true);return;}
+                if(op!="arm"||(msg.Count!=9&&msg.Count!=10)||confirm==null)return;
+                int sequence;
+                lock(standbySync){
+                    if(standby!=null||standbyRun!=null)return;
+                    sequence=++standbySequence;
+                }
+                var plan=await Task.Run(()=>PrepareStandbyGrant(s,msg));
+                if(plan==null||!present()||!StandbyCurrent(plan)||Volatile.Read(ref busy)!=0)
+                    throw new InvalidOperationException();
+                lock(standbySync)if(sequence!=standbySequence)return;
+                var elapsed=Stopwatch.StartNew();
+                bool yes=confirm(plan.Prompt);
+                if(!yes){
+                    lock(standbySync)if(sequence==standbySequence)
+                        StandbyNote(generation,"off","未开启备用线路。");
+                    return;
+                }
+                if(!present()||elapsed.ElapsedMilliseconds>120000||Volatile.Read(ref busy)!=0||
+                   !StandbyCurrent(plan)||StandbyNetwork(s)!=plan.Network||!StandbyUnbound())
+                    throw new InvalidOperationException();
+                lock(standbySync){
+                    if(sequence!=standbySequence||standby!=null||standbyRun!=null||!Live(s))return;
+                    plan.Since=Now();
+                    standby=plan;
+                    StandbyNote(generation,"armed",plan.Continuous?
+                        "本次会话持续守护中。仅在接连失败或手动检查时验证线路。":
+                        "仅本次会话有效。接连失败时复核，成功切换一次后结束。");
+                }
+            }catch{
+                lock(standbySync)if(standby==null&&Live(s))
+                    StandbyNote(generation,"error","线路、授权或网络条件不满足，请检查出口与配置后重试。");
+            }finally{if(!ended&&!exiting)State();}
+        }
+
+        private void CheckStandby(Session s)
+        {
+            if(s==null||exiting||ended)return;
+            StandbyPlan plan;
+            lock(standbySync){
+                plan=standby;
+                if(plan==null||plan.Owner!=s||standbyRun!=null)return;
+            }
+            if(Volatile.Read(ref busy)!=0)return;
+#if ORBIT_COMPAT
+            // Worker replacement can temporarily make the native stamp
+            // unavailable. Never probe in that interval. On the next heartbeat
+            // revalidate the same session, lease, revision and selector.
+            if(plan.Continuous&&s.Native.WorkerRecoveryPending){
+                lock(standbySync){
+                    if(standby!=plan||standbyRun!=null||plan.Network==-1&&standbyPhase=="paused")return;
+                    plan.Network=-1;
+                    StandbyNote(s.Epoch,"paused","转发组件正在恢复，备用检测已暂停。",standbyAt);
+                }
+                State();return;
+            }
+#endif
+            // The same heartbeat has already refreshed the local proxy
+            // status. Re-open its full proof only on demand, before probes.
+            if(!StandbyCurrent(plan,false)){
+                CancelStandby(s);State();return;
+            }
+            long current=StandbyNetwork(s);
+            bool changed=false;
+            lock(standbySync){
+                if(standby!=plan||standbyRun!=null)return;
+                bool cooled=plan.Cooldown>0&&StandbyClock()>=plan.Cooldown;
+                if(current!=plan.Network||cooled){
+                    changed=true;plan.Network=current;plan.Since=Now();
+                    if(cooled)plan.Cooldown=0;
+                    if(current<=0)StandbyNote(s.Epoch,"paused","网络变化中，已暂停备用检测。",standbyAt);
+                    else if(plan.Cooldown>0)StandbyNote(s.Epoch,"cooldown",StandbyCooling,standbyAt);
+                    else StandbyNote(s.Epoch,"armed",cooled?
+                        "冷却结束，等待新的故障记录。":"网络已稳定，等待新的故障记录。",standbyAt);
+                }
+            }
+            if(changed){State();return;}
+            if(current>0)BeginStandby(s,false);
+        }
+        private void BeginStandby(Session s,bool manual)
+        {
+            long network=StandbyNetwork(s);
+            StandbyRun run;
+            lock(standbySync){
+                var plan=standby;
+                if(plan==null||plan.Owner!=s||standbyRun!=null||plan.Cooldown>0)return;
+                if(Volatile.Read(ref busy)!=0||network<=0||network!=plan.Network){
+                    if(manual)StandbyNote(s.Epoch,"paused","网络变化或正在处理其他任务，请稍后再试。");
+                    return;
+                }
+                if(!manual&&(StandbyClock()<plan.Next||!s.Native.Trace.StandbyFailures(plan.Since,Now())))return;
+                var source=CancellationTokenSource.CreateLinkedTokenSource(life,s.Token);
+                source.CancelAfter(60000);
+                run=new StandbyRun{Plan=plan,Manual=manual,Started=Now(),Network=network,
+                    Source=source,Token=source.Token};
+                standbyRun=run;
+                plan.Next=StandbyClock()+StandbyPolicy.RetryMs;
+                StandbyNote(s.Epoch,"checking","正在通过主线路检查两个 HTTPS 目标。");
+            }
+            Task.Run(()=>ExecuteStandby(run));
+        }
+
+        private void RequireStandbyRun(StandbyRun run,bool switching)
+        {
+            run.Token.ThrowIfCancellationRequested();
+            var s=run.Plan.Owner;
+            if(run.Cancelled||run.Committed||StandbyNetwork(s)!=run.Network||
+               (switching?Volatile.Read(ref busy)==0||work!="standby":Volatile.Read(ref busy)!=0)||
+               s.Native.Trace.StandbyRecovered(run.Started))throw new OperationCanceledException();
+            if(!StandbyCurrent(run.Plan)){
+#if ORBIT_COMPAT
+                if(run.Plan.Continuous&&s.Native.WorkerRecoveryPending)throw new OperationCanceledException();
+#endif
+                CancelStandby(s);
+                throw new OperationCanceledException();
+            }
+            lock(standbySync){
+                if(run!=standbyRun||run.Plan!=standby||run.Cancelled)throw new OperationCanceledException();
+            }
+        }
+        private Task<int> ProbeStandby(NativeEngine engine,string selected,long stamp,CancellationToken ct)
+        {
+#if STANDBY_QA
+            if(IsStandbyFixture)return StandbyFixture(engine,selected,ct);
+#endif
+            return engine.CheckStandbyPair(selected,stamp,ct);
+        }
+        private async Task PrepareStandbyCommit(StandbyRun run,Session candidate)
+        {
+            RequireStandbyRun(run,true);
+            if(candidate.ProfileId!=run.Candidate.Id||candidate.Selected!=run.Candidate.Node||
+               candidate.Port!=run.Plan.Owner.Port||candidate.Automatic)throw new IOException();
+            long stamp=candidate.Native.StandbyStamp(candidate.Selected);
+            run.CandidateVersion=candidate.Native.UdpVersion;
+            if(stamp<0||await ProbeStandby(candidate.Native,candidate.Selected,stamp,run.Token)
+                .ConfigureAwait(false)!=2)throw new IOException();
+            // Read local interfaces before entering the serialized commit.
+            // The generation and cancellation proof is checked again inside.
+            if(!StandbyUnbound()||StandbyUplink()!=run.Uplink)throw new OperationCanceledException();
+            run.CandidateStamp=stamp;
+        }
+        private const string StandbyCooling="已切换到验证通过的备用线路。冷却 2 分钟后继续守护。";
+        // Transfer exactly the original grant. The former primary goes last.
+        // The new session must observe its own stable network before any check.
+        private static StandbyPlan ContinueStandby(StandbyRun run,Session candidate)
+        {
+            var plan=run.Plan;
+            if(!plan.Continuous)return null;
+            return new StandbyPlan{
+                Continuous=true,Owner=candidate,Primary=run.Candidate,Lease=plan.Lease,
+                Choices=plan.Choices.Where(c=>!c.Same(run.Candidate)).Concat(new[]{plan.Primary}).ToArray(),
+                Stamp=run.CandidateStamp,Version=run.CandidateVersion,PreviousEpoch=plan.Owner.Epoch,
+                Transfers=plan.Transfers+1
+            };
+        }
+        // Called under changes with the previous session's route lock. The
+        // runtime swaps a single target on the existing port. No preferences,
+        // selected node or subscription is written by an automatic transfer.
+        private void CommitStandby(StandbyRun run,Session candidate)
+        {
+            lock(standbySync){
+                var successor=ContinueStandby(run,candidate);
+                core.Commit(candidate.Native,run.Plan.Owner.Native,delegate{
+                    RequireStandbyRun(run,true);
+                    if(candidate.Native.StandbyStamp(candidate.Selected)!=run.CandidateStamp||
+                        candidate.Native.UdpVersion!=run.CandidateVersion)
+                        throw new OperationCanceledException();
+                });
+                run.Committed=true;
+                standby=successor;standbySequence++;
+                if(successor!=null){
+                    successor.Cooldown=StandbyClock()+StandbyPolicy.CooldownMs;
+                    StandbyNote(candidate.Epoch,"cooldown",StandbyCooling,Now());
+                }else StandbyNote(candidate.Epoch,"switched","已切换至验证通过的备用线路。本次授权已结束。",Now());
+            }
+        }
+
+        private async Task ExecuteStandby(StandbyRun run)
+        {
+            var plan=run.Plan;
+            var s=plan.Owner;
+            bool claimed=false,consumed=false;
+            string phase="paused",detail="线路或网络状态变化，本次未切换。";
+            int last=-1;
+            try{
+                State();
+                RequireStandbyRun(run,false);
+                run.Uplink=StandbyUplink();
+                if(String.IsNullOrEmpty(run.Uplink)||!StandbyUnbound())throw new OperationCanceledException();
+                Func<Task<int>> check=async delegate{
+                    last=await ProbeStandby(s.Native,plan.Primary.Node,plan.Stamp,run.Token).ConfigureAwait(false);
+                    return last;
+                };
+                int pause=StandbyPolicy.DelayMs;
+#if STANDBY_QA
+                if(IsStandbyFixture)pause=1;
+#endif
+                if(!await StandbyPolicy.NeedsBackup(check,()=>Task.Delay(pause,run.Token),
+                    ()=>RequireStandbyRun(run,false)).ConfigureAwait(false)){
+                    phase="armed";
+                    detail=last==2?"主线路的两项 HTTPS 检查均通过，未切换。":"主线路仍有目标可达，已保留当前线路。";
+                    return;
+                }
+                if(Interlocked.CompareExchange(ref busy,1,0)!=0)return;
+                claimed=true;work="standby";
+                RequireStandbyRun(run,true);
+                lock(standbySync)if(standby==plan)
+                    StandbyNote(s.Epoch,"switching","主线路连续两轮未通过，正在按顺序验证备用线路。");
+                State();
+                foreach(var target in plan.Choices){
+                    RequireStandbyRun(run,true);
+                    if(!StandbyUnbound()||StandbyUplink()!=run.Uplink)throw new OperationCanceledException();
+                    run.Candidate=target;run.CandidateStamp=-1;
+                    var copy=Need(target.Id);
+                    if(copy.Revision!=target.Revision)throw new OperationCanceledException();
+                    copy.Selected=target.Node;
+                    try{
+                        await StartPrepared(copy,false,s,run).ConfigureAwait(false);
+                    }catch{
+                        if(!run.Committed)RequireStandbyRun(run,true);
+                    }
+                    if(run.Committed){
+                        if(!ended&&!exiting)Message(plan.Continuous?StandbyCooling:
+                            "主线路两次检查失败，已切换至验证通过的备用线路。本次授权已结束。");
+                        return;
+                    }
+                }
+                consumed=true;
+                phase="error";detail="备用线路未通过验证，已保留原线路。";
+            }catch(OperationCanceledException){
+                if(run.Token.IsCancellationRequested&&!run.Cancelled&&!run.Committed)
+                    detail="本次检查超时，已保留原线路。";
+            }catch{
+                phase="error";detail="无法完整核对线路，未切换。";
+            }finally{
+                lock(standbySync){
+                    if(standbyRun==run){
+                        standbyRun=null;
+                        if(standby==plan){
+                            plan.Since=Now();
+                            if(phase=="armed"&&last==2)plan.Attempts=0;
+                            if(!run.Manual&&consumed&&++plan.Attempts>=StandbyPolicy.Limit){
+                                standby=null;standbySequence++;
+                                phase="error";detail="备用线路连续三次未通过，本次授权已结束。";
+                            }
+                            StandbyNote(s.Epoch,phase,detail,Now());
+                        }
+                    }
+                }
+                run.Source.Dispose();
+                if(claimed){work="";Interlocked.Exchange(ref busy,0);}
+                if(!ended&&!exiting)State();
+            }
+        }
+    }
+}
+#endif

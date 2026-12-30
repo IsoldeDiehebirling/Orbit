@@ -1,0 +1,485 @@
+/* 星轨 5 · 澄境 — 进阶工具与系统面板
+   Keep the application's layout metrics, state machines and virtual row heights.
+   Tokens live on the original surfaces only. The home view owns its own palette. */
+body.prism-ready:is([data-prism-theme="light"],[data-prism-theme="dark"]) {
+  & :is(
+    #profilesPage,#connectionsPage,#analyticsPage,#overviewBody[hidden] ~ #bottom,
+    #atlasPage .atlas-ui,#mapEditor .origin-panel,#mapEditor .map-prefs,#mapEditor .scale-tools,
+    #mapEditor #precision,#mapEditor .map-hint,
+    #notice,.orbit-hint,#drawer,#profileDialog,#clientDialog,#confirmAction,
+    #commandsDialog,#desktopDialog,#insightsDialog,#iqFormula,#policyDialog,
+    #readinessPanel,#routeBookDialog,#clScoreSheet,#standbyDialog,#transferVergeDialog,
+    #rlConfirm,#tun4Dialog,#vault4Dialog,.cn-detail,.an-dialog
+  ) {
+    /* The comparison canvas appends two alpha digits. Its four colors must be hex. */
+    &:where(body[data-prism-theme="light"] *) {
+      --cyan:#005fc9; --purple:#6849bf; --muted:#535f70; --red:#bd2630;
+    }
+    &:where(body[data-prism-theme="dark"] *) {
+      --cyan:#78bcff; --purple:#bcabff; --muted:#bdc5d9; --red:#ff928d;
+    }
+    --ink:light-dark(#14181f,#f8f9ff);
+    --dim:light-dark(#5e697a,#a9b3ca);
+    --sub:light-dark(#424e61,#d0d6e7);
+    --blue:light-dark(#0876ed,#59abff);
+    --mint:light-dark(#027148,#66e4a2);
+    --yellow:light-dark(#915300,#ffc26b);
+    --accent-ink:light-dark(#fff,#08182e);
+    --bg:light-dark(#eef2f9,#161a2a);
+    --top:light-dark(#f7f9fe,#1c2030);
+    --surface:light-dark(#fcfdff,#242838);
+    --raised:light-dark(#fff,#303547);
+    --glass:light-dark(#fbfdffed,#212636ed);
+    --line:light-dark(#22395519,#e6edff1c);
+    --stroke:light-dark(#293e5c24,#d3e0ff2b);
+    --field:light-dark(#2639580a,#0e142944);
+    --soft:light-dark(#0074ed0e,#71aeff12);
+    --hover:light-dark(#0861bf14,#cedeff18);
+    --chosen:light-dark(#e2efff,#263d5d);
+    --pt-blue:light-dark(#006de4,#87c2ff);
+    --pt-tint:light-dark(#006bdf0b,#6ba8ff12);
+    --pt-edge:light-dark(#ffffffec,#eff5ff26);
+    --pt-card:light-dark(#ffffffd9,#252939e8);
+    --pt-control:light-dark(#ffffffea,#454b60ce);
+    --pt-panel:light-dark(#f7f9fef7,#1f2331f8);
+    --pt-hair:light-dark(#20335014,#dfe9ff19);
+    --pt-track:light-dark(#394a6412,#0b10275e);
+    --pt-shadow:0 1px 3px light-dark(#182d5609,#02061426),0 8px 22px light-dark(#3346780a,#0307191c),inset 0 1px 1px var(--pt-edge);
+    --pt-lift:0 1px 3px light-dark(#1c325711,#02061536),0 3px 8px light-dark(#32437008,#0205160f),inset 0 1px 1px var(--pt-edge);
+    --pt-radius:clamp(18px,1.8vw,27px);
+    --pt-font:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI Variable Text","Segoe UI","PingFang SC","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
+    font-family:var(--pt-font);
+    font-variant-numeric:tabular-nums;
+    letter-spacing:0;
+    color:var(--ink);
+    accent-color:var(--cyan);
+    scrollbar-color:light-dark(#5a698a4a,#b3c2e854) transparent;
+    & :is(button,select,input:not([type="password"])) { font-family:inherit }
+    & :is(input,textarea)::placeholder { color:var(--dim); opacity:1 }
+    & select option { background-color:var(--surface); color:var(--ink) }
+    & :is(h2,h3) { font-weight:650; letter-spacing:.005em }
+    & :is(input,textarea,select) { caret-color:var(--cyan) }
+    & :is(button,input,textarea,select,summary,a,[tabindex]):focus-visible { outline-color:var(--blue) }
+  }
+
+  /* Floating sheets, including those created lazily by the original controllers. */
+  & :is(
+    #drawer:not([data-link]),#profileDialog,#clientDialog,#confirmAction,
+    #commandsDialog,#desktopDialog,#insightsDialog,#iqFormula,#policyDialog,
+    #readinessPanel,#routeBookDialog,#clScoreSheet,#standbyDialog,#transferVergeDialog,
+    #rlConfirm,#tun4Dialog,#vault4Dialog,.cn-detail,.an-dialog
+  ) {
+    background:linear-gradient(140deg,light-dark(#fff8,#7682bf0a),transparent 56%),var(--pt-panel);
+    border-color:var(--pt-edge);
+    border-radius:clamp(19px,2.05vw,29px);
+    box-shadow:0 0 0 1px var(--pt-hair),0 6px 15px light-dark(#1326450c,#01071636),
+               0 26px 86px light-dark(#10264e38,#02041073),inset 0 1px 0 var(--pt-edge);
+    &::backdrop { background:light-dark(#21355a33,#070c1e88); backdrop-filter:blur(7px) saturate(1.1) }
+  }
+  & #drawer:not([data-link]) { border-radius:0 }
+  & #shell #notice {
+    background:var(--glass);
+    color:var(--ink);
+    border-color:var(--pt-edge);
+    border-radius:15px;
+    box-shadow:var(--pt-shadow),0 10px 36px light-dark(#112f5314,#01031040);
+    backdrop-filter:blur(18px) saturate(1.35);
+  }
+  & .orbit-hint { color:var(--ink); background:var(--surface); border-color:var(--line); box-shadow:var(--pt-shadow) }
+  /* The original professional overview keeps its own backdrop and status colors.
+     Only the advanced workspaces provide a canvas for the translucent cards. */
+  & #shell:has(> #overviewBody[hidden]) {
+    background:
+      radial-gradient(78% 87% at 92% 0,light-dark(#eff1ffb5,#32395f30),transparent 78%),
+      linear-gradient(132deg,light-dark(#e9f1fa,#161d35),light-dark(#f6f8ff,#15172a) 35%,
+                      light-dark(#eef0fd,#131527) 78%,light-dark(#dce8f8,#16192f));
+  }
+  & #overviewBody[hidden] ~ #bottom { color:var(--sub); background:transparent }
+  /* Connections is absolutely positioned. Give its footer the existing footer track. */
+  & #connectionsPage:not([hidden]) ~ #bottom { grid-row:3 }
+  & #overviewBody[hidden] ~ #bottom .status.up i, & #profilesPage #coreState.cl-on::before, & #connectionsPage .cn-status[data-tone=live] i {
+    background:light-dark(#29bf5a,#43d977);
+    box-shadow:0 0 0 4px light-dark(#2abc590e,#30d66f1c);
+    opacity:1;
+  }
+
+  /* Native switches and fields. No resizing of the existing hit areas. */
+  & :is(#drawer,#clientDialog,#desktopDialog,#tun4Dialog,#profileDialog,#connectionsPage .cn-detail,#mapEditor .origin-panel) {
+    & input[type=checkbox] { background:light-dark(#cad0d9,#585d70) }
+    & input[type=checkbox]:checked { background:light-dark(#1fbc5a,#34c759) }
+    & input[type=checkbox]::before { background:#fff; box-shadow:0 1px 2px #15243e2b }
+    & input[type=checkbox]:focus-visible { outline:2px solid var(--blue); outline-offset:2px }
+    & .native-toggle i { background:light-dark(#cad0d9,#585d70); box-shadow:none }
+    & .native-toggle input:checked+i { background:light-dark(#1fbc5a,#34c759) }
+    & .native-toggle i::after { background:#fff; box-shadow:0 1px 2px #15243e2b }
+  }
+  & :is(#profilesPage,#connectionsPage,#clientDialog,#drawer,#mapEditor .origin-panel) {
+    & :is(select,textarea,input:not([type=checkbox]):not([type=radio]):not([type=range]),.field,.cn-search) {
+      border-radius:11px;
+      border-color:var(--pt-hair);
+    }
+    & :is(select,textarea,input:not([type=checkbox]):not([type=radio]):not([type=range])):focus-visible,
+    & :is(.field,.cn-search):focus-within {
+      border-color:var(--blue);
+      box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 16%,transparent);
+    }
+    & :is(.field,.cn-search) input:not([type=checkbox]):not([type=radio]):not([type=range]):focus-visible { box-shadow:none }
+  }
+
+  /* Segmented controls use the same selected pill in the toolbar and in sheets. */
+  & :is(#profilesPage #modeSwitcher,#clientDialog #importTabs,#analyticsPage .an-range,#drawer #settingsRail,#profileDialog #profileRanges,#connectionsPage .cn-view) {
+    border-color:transparent;
+    border-radius:13px;
+    background:var(--pt-track);
+    box-shadow:inset 0 1px 1px light-dark(#0b254409,#02041635);
+    & button { border-radius:10px; color:var(--sub); border-color:transparent }
+    & button:enabled:hover { background:var(--hover) }
+    & button:is([aria-pressed=true],[aria-current]) {
+      color:var(--ink);
+      background:var(--pt-control);
+      border-color:var(--pt-edge);
+      box-shadow:var(--pt-lift);
+      font-weight:600;
+    }
+  }
+  & #analyticsPage .an-range button[aria-pressed=true]::after,
+  & #profileDialog #profileRanges button[aria-pressed=true]::after,
+  & #drawer #settingsRail button[aria-current]::after {
+    border-color:transparent;
+    background:transparent;
+    box-shadow:none;
+  }
+
+  & :is(#insightsDialog .iq-scenes,#insightsDialog .iq-ranges,#vault4Dialog .v4-tabs) {
+    background:var(--pt-track);
+    border-color:transparent;
+    &::before { background:var(--pt-control); box-shadow:var(--pt-lift); border-radius:9px }
+    & button:is([aria-pressed=true],[aria-selected=true]) { color:var(--ink) }
+  }
+
+  /* Surface hierarchy shared by library, activity and analytics. */
+  & :is(#profilesPage,#connectionsPage,#analyticsPage) {
+    background:transparent;
+    & :is(.cl-main,.cl-library,.cn-totals,.cn-panel,.an-card) {
+      background:linear-gradient(139deg,light-dark(#ffffff6b,#7f90ba08),transparent 63%),var(--pt-card);
+      border-color:var(--pt-edge);
+      border-radius:var(--pt-radius);
+      box-shadow:var(--pt-shadow);
+    }
+    & :is(.cl-head-title,.cn-head,.an-heading) h2 { font-weight:670; letter-spacing:0 }
+    & :is(.cl-btn,.cn-head>button:not([aria-pressed=true]):not(.cn-disconnect-all):not([aria-busy=true]),.cn-reset) {
+      background:var(--pt-control);
+      border-color:var(--pt-hair);
+      box-shadow:var(--pt-lift);
+      border-radius:12px;
+      &:enabled:hover { background:var(--chosen); border-color:var(--stroke) }
+    }
+    & :is(.cl-cta,.cl-danger,.cn-head button) { border-radius:12px }
+  }
+
+  /* Subscription library. The row element itself is measured by the virtualizer. */
+  & #profilesPage {
+    --cl-line:var(--line);
+    --cl-hi:color-mix(in srgb,var(--cyan) 16%,transparent);
+    & .cl-library { background:light-dark(#f9fcffb5,#202536c4) }
+    & .cl-subhead h3 { font-weight:640; letter-spacing:0 }
+    & .cl-subhead h3 span { color:var(--dim) }
+    & .cl-library-item { border-radius:15px }
+    & .cl-library-item[aria-pressed=true] {
+      background:linear-gradient(130deg,light-dark(#e5f1ff,#273e60),light-dark(#e7edff,#283555));
+      border-color:light-dark(#0d72ec20,#86c2ff2b);
+      box-shadow:inset 0 1px 1px var(--pt-edge);
+      & strong { color:light-dark(#104981,#cae3ff) }
+    }
+    & .cl-library-item progress { appearance:none; border:none; border-radius:5px; overflow:hidden }
+    & .cl-library-item progress::-webkit-progress-bar { background:light-dark(#0f52a816,#050f2d63) }
+    & .cl-library-item progress::-webkit-progress-value { background:linear-gradient(90deg,var(--pt-blue),var(--blue)); border-radius:5px }
+    & .cl-running { font-weight:570; font-size:max(.83em,11px) }
+    & .cl-safe { color:var(--sub) }
+    & .cl-node-label strong { font-weight:570 }
+    & .cl-node-label small { color:var(--muted); font-size:max(11.5px,.85em) }
+    & .cl-node:hover { background:var(--pt-tint) }
+    & .cl-node:hover:not(.cl-current) { border-radius:11px }
+    & .cl-current {
+      background:linear-gradient(90deg,var(--chosen),var(--soft));
+      border-radius:11px;
+      box-shadow:inset 3px 0 var(--blue);
+      &:hover { background:var(--chosen) }
+    }
+    & .cl-region {
+      background:linear-gradient(135deg,light-dark(#edf6ff,#2c3b56),light-dark(#e6ecff,#353951));
+      color:var(--cyan);
+      border-radius:50%;
+      font-weight:640;
+      letter-spacing:.01em;
+      &[title="美国"] { background:light-dark(#ffebdf,#4c3744); color:light-dark(#9d390e,#ffb895) }
+      &[title="日本"] { background:light-dark(#ffe9ef,#4e3547); color:light-dark(#ac2852,#ffaac7) }
+      &[title="新加坡"] { background:light-dark(#ddf5ef,#214044); color:light-dark(#016754,#78e7cb) }
+      &[title="台湾"] { background:light-dark(#efebff,#383656); color:var(--purple) }
+    }
+    & .cl-use:enabled {
+      color:var(--cyan);
+      background:light-dark(#e9f2ff,#32435d);
+      border-color:transparent;
+      font-weight:530;
+      border-radius:999px;
+      &:hover { color:var(--accent-ink); background:var(--pt-blue) }
+    }
+    & .cl-test, & .cl-pin { border-radius:999px }
+    & .cl-link { font-weight:510 }
+    & #coreState { font-weight:540 }
+    & .cl-nodes-head select { background-color:var(--field) }
+  }
+
+  /* The application's generic hover changes the foreground on every button.
+     Keep the two-tone call to action and destructive actions legible. */
+  & #shell #profilesPage .cl-use:enabled:hover { color:var(--accent-ink) }
+  & :is(#shell #connectionsPage,#shell #analyticsPage,#standbyDialog)
+      :is(.cn-disconnect-all,.cn-disconnect,.cn-commit,.an-clear,.an-ok,.sb-stop,.sb-clear):enabled:hover {
+    color:var(--red);
+  }
+
+  & :is(#profilesPage,#clientDialog,#drawer,#mapEditor .origin-panel,#confirmAction) {
+    & :is(.cl-cta:not(.cl-danger,.cl-stop,.cl-confirm-danger),.primary:not(.danger,.cl-danger)) {
+      color:var(--accent-ink);
+      background:linear-gradient(180deg,light-dark(#066fe6,#87c3ff),light-dark(#0066dc,#61afff));
+      border-color:transparent;
+      border-radius:12px;
+      box-shadow:0 2px 6px light-dark(#0063d724,#03082026),inset 0 1px 1px #ffffff38;
+      &:enabled:hover { color:var(--accent-ink); background:light-dark(#005ed1,#a1d1ff) }
+      &:disabled { background:var(--pt-track); color:var(--muted); box-shadow:none; opacity:.82 }
+    }
+  }
+  & #clientDialog {
+    --cl-line:var(--line);
+    & .cl-dialog-head h2 { font-weight:660 }
+    & .cl-btn { border-color:var(--pt-hair); background:var(--pt-control); box-shadow:var(--pt-lift) }
+    & .cl-btn:enabled:hover { background:var(--chosen) }
+    & :is(.cl-btn,.cl-danger,.cl-cta) { border-radius:12px }
+    & :is(.cl-preview-metrics,.cl-change-group) { border-radius:15px; background:var(--pt-card); border-color:var(--line) }
+    & .cl-dialog-foot { background:light-dark(#25375803,#090d1e19) }
+    & :is(input:not([type=checkbox]),select,textarea) { background-color:var(--pt-control) }
+  }
+
+  & #connectionsPage {
+    --cn-rule:var(--line);
+    & .cn-symbol {
+      background:color-mix(in srgb,currentColor 9%,transparent);
+      border-radius:32%;
+    }
+    & .cn-stat.cn-up { color:var(--purple) }
+    & .cn-value strong { font-weight:615; letter-spacing:-.025em }
+    & .cn-panel, & .cn-totals { border-color:var(--pt-edge) }
+    & .cn-note { background:var(--field) }
+    & :is(.cn-disconnect,.cn-keep,.cn-commit) { border-radius:11px }
+  }
+  & #analyticsPage {
+    --an-rule:var(--line);
+    --an-soft:light-dark(#223c6410,#ebf0ff0c);
+    --an-wash:var(--soft);
+    & .an-heading h2 { max-width:clamp(180px,31vw,500px) }
+    & .an-x span:first-child { transform:translateX(-20%) }
+    & .an-x span:last-child { transform:translateX(-80%) }
+    & .an-label { color:var(--muted) }
+    & .an-value strong { font-weight:620; letter-spacing:-.025em }
+    & .an-head h3 { letter-spacing:0 }
+    & .an-heatmap button { border-radius:7px; border-color:transparent }
+    & .an-heatmap button[data-tone=missing] { --cell:var(--muted); color:var(--muted); border-color:var(--pt-hair) }
+    & .an-heatmap :is(.an-highlight,button:hover) { color:var(--ink); border-color:var(--cell) }
+    & .an-inspect, & .an-pages button { border-radius:8px }
+    & .an-storage select { border-radius:10px; background:var(--pt-control); border-color:var(--pt-hair) }
+  }
+
+  /* Native settings drawer, node comparison and keyboard palette. */
+  & #drawer {
+    & .drawer-title h2 { font-weight:650; letter-spacing:0 }
+    & #settingsPage h3, & #keysPage h3 { color:var(--ink) }
+    & :is(#settingsPage,#alertsPage,#networkPage,#servicesPage) .setting { border-color:var(--line) }
+    & #themePicker button {
+      border-radius:13px;
+      background:var(--pt-control);
+      color:var(--sub);
+      border-color:var(--pt-hair);
+      box-shadow:var(--pt-lift);
+      &[aria-pressed=true] { color:var(--cyan); background:var(--chosen); border-color:var(--blue) }
+      &:hover { border-color:var(--cyan) }
+    }
+    & #themePicker button i { border-radius:9px }
+    & :is(.secondary,#keyboardGuide,.channel-card,.safe-card) {
+      background:var(--pt-card);
+      border-color:var(--pt-hair);
+      box-shadow:var(--pt-lift);
+      border-radius:14px;
+      &:enabled:hover { background:var(--chosen) }
+    }
+    & #nodePage #recommendation {
+      background:linear-gradient(135deg,var(--chosen),var(--soft));
+      border-color:color-mix(in srgb,var(--cyan) 12%,transparent);
+      border-radius:15px;
+      &:enabled:hover { background:var(--chosen) }
+    }
+    & .node-row { border-radius:11px }
+    & .node-row[aria-pressed=true] { background:var(--chosen) }
+    & .node-row .marker { border-radius:10px }
+    & .node-line { border-color:var(--pt-hair) }
+    & #nodeTabs button.selected { font-weight:600 }
+    & #nodeMenu { background:var(--glass); border-color:var(--pt-edge); border-radius:16px; box-shadow:var(--pt-shadow),0 10px 38px light-dark(#12284927,#04081265); backdrop-filter:blur(18px) }
+  }
+  & #shell #drawer[data-link][open] {
+    background:linear-gradient(150deg,var(--bg),var(--pt-panel)),var(--surface);
+    & #linkStage { --ink:var(--clear) }
+  }
+  &:not([data-theme=glacier]) #shell #drawer[data-link][open] #linkStage {
+    --sky:#0b1020; --clear:#f2f5ff; --cool:#c8d3e8; --candidate:#8fc7ff;
+    --fine:#c1d3ff26; --flight:#75eeb9;
+    background:radial-gradient(85% 66% at 51% 39%,#243956,transparent),var(--sky);
+  }
+  & #commandsDialog {
+    --cmd-edge:var(--line);
+    & .cmd-field { background:transparent }
+    & #commandResults .cmd-option { border-radius:13px }
+    & #commandResults [aria-selected=true] { border-color:transparent; background:var(--chosen) }
+    & #commandResults .cmd-icon { background:var(--pt-control); border-radius:11px; box-shadow:var(--pt-lift) }
+    & #commandResults [aria-selected=true] .cmd-icon { background:var(--pt-blue); color:var(--accent-ink) }
+    & kbd { border-color:var(--line); border-radius:7px; background:var(--pt-control) }
+  }
+  & :is(
+    #drawer #dismiss,#drawer #drawerBack,#clientDialog #clClose,#readinessPanel #rdClose,
+    #connectionsPage .cn-close,#profileDialog #closeProfile,#desktopDialog #dpClose,#insightsDialog .iq-close,
+    #vault4Dialog .v4-exit,#transferVergeDialog .tv-exit,#tun4Dialog .t4-head .icon
+  ) {
+    border-radius:50%;
+    color:var(--sub);
+    background:var(--pt-track);
+    border-color:transparent;
+    &:enabled:hover { background:var(--hover); color:var(--ink) }
+  }
+  & #insightsDialog :is(.iq-detail,.iq-rank) {
+    background:var(--pt-card);
+    border-color:var(--pt-edge);
+    border-radius:18px;
+    box-shadow:var(--pt-lift);
+  }
+  & #readinessPanel {
+    & .rd-header { background:transparent; border-color:var(--line) }
+    & .rd-title { font-size:19px; font-weight:650; letter-spacing:0 }
+    & .rd-subtitle { font-size:14px; letter-spacing:0 }
+    & .rd-section { background:var(--pt-card); border-color:var(--pt-edge); border-radius:16px; box-shadow:var(--pt-lift) }
+    & .rd-button:not(#rdClose) { border-radius:999px; background:var(--soft); border-color:transparent; font-weight:520 }
+    & .rd-button:not(#rdClose):enabled:hover { background:var(--chosen); color:var(--cyan) }
+    & :is(.rd-label,.rd-note,.rd-footer) { font-size:12px }
+    & .rd-footer { border-color:var(--line) }
+  }
+
+  & #mapEditor {
+    & .origin-panel {
+      background:linear-gradient(146deg,light-dark(#fff9,#677bb60a),transparent 50%),var(--top);
+      border-color:var(--stroke);
+      & #cancelMap { border-radius:50%; background:var(--pt-track); color:var(--sub) }
+      & :is(#savedPlaces,#preset button:not([aria-pressed=true])) {
+        border-radius:10px;
+        background:var(--pt-control);
+        border-color:var(--pt-hair);
+        box-shadow:var(--pt-lift);
+        color:var(--sub);
+        &:hover, &[aria-expanded=true] { background:var(--chosen); color:var(--cyan) }
+      }
+      & #preset button[aria-pressed=true] { border-radius:10px }
+      & .point-tools button:not(#savePlace) { color:var(--sub) }
+      & #cityResults { background:var(--surface); border-color:var(--line); box-shadow:var(--pt-shadow) }
+      & #resetOrigin { border-radius:12px }
+      & #city:focus-visible { box-shadow:none }
+    }
+    & :is(.map-prefs .secondary,.segments,.scale-tools button,#precision,#cursorPosition,#editDistance) {
+      background:var(--glass); border-color:var(--pt-edge);color:var(--ink);
+      box-shadow:var(--pt-shadow); border-radius:13px; text-shadow:none;
+    }
+    & .segments button { border-radius:10px; color:var(--sub) }
+    & :is(.map-prefs,.scale-tools) button:is([aria-pressed=true],:enabled:hover) {
+      color:var(--cyan);
+      background:var(--chosen);
+    }
+    & .scale-tools button { border-radius:50% }
+  }
+
+  /* Dark sky and geographic marks stay independent of the instrument chrome. */
+  & #atlasPage {
+    --bg:#0b1020;
+    background:radial-gradient(76% 90% at 62% 46%,#243652,transparent),#090f20;
+    & :is(#atlasDirectory,.atlas-projection,.atlas-style,.atlas-head .atlas-group>button,.atlas-zoom button,.atlas-info,.atlas-key,#atlasNode) {
+      border-color:var(--pt-edge);
+      border-radius:15px;
+      box-shadow:var(--pt-shadow),0 7px 24px #01061417;
+      background:var(--glass);
+    }
+    & #atlasDirectory { border-radius:21px }
+    & #atlasDirectory .atlas-region { border-radius:11px }
+    & :is(.atlas-region,.atlas-key span) {
+      &.good { --spot:light-dark(#006e71,#53dded) }
+      &.current { --spot:var(--cyan) }
+      &.slow { --spot:var(--yellow) }
+      &.bad { --spot:var(--red) }
+      &.unknown { --spot:var(--dim) }
+    }
+    & .atlas-ui button[aria-pressed=true] { color:var(--cyan); background:var(--chosen); border-color:var(--pt-edge) }
+    & .atlas-ui button:enabled:hover { color:var(--cyan); background:var(--surface) }
+    & .atlas-projection button { border-radius:11px }
+    & .atlas-zoom button { border-radius:50% }
+    & .atlas-ui .atlas-style select { background:transparent }
+  }
+
+  /* System high-contrast mode removes shadows and background fills.
+     Keep the selected control, keyboard focus and switch thumb distinct. */
+  @media (forced-colors:active) {
+    & :is(#drawer,#clientDialog,#tun4Dialog,#profileDialog,#connectionsPage .cn-detail,#mapEditor .origin-panel) {
+      & :is(input[type=checkbox],.native-toggle i) {
+        forced-color-adjust:none;
+        background:Canvas;
+        outline:1px solid ButtonText;
+        outline-offset:-1px;
+      }
+      & :is(input[type=checkbox]:checked,.native-toggle input:checked+i) { background:Highlight }
+      & :is(input[type=checkbox]:focus-visible,.native-toggle input:focus-visible+i) { outline:2px solid Highlight; outline-offset:2px }
+      & input[type=checkbox]::before, & .native-toggle i::after { background:ButtonText; box-shadow:none }
+      & input[type=checkbox]:checked::before, & .native-toggle input:checked+i::after { background:HighlightText }
+    }
+    & :is(#profilesPage,#drawer,#commandsDialog,#connectionsPage,#analyticsPage,#clientDialog,#insightsDialog,#profileDialog,#atlasPage .atlas-ui) {
+      & :is(button[aria-pressed=true],button[aria-current],.cmd-option[aria-selected=true],.cl-current):not(:focus-visible) {
+        outline:2px solid Highlight;
+        outline-offset:-2px;
+      }
+      & :is(button,input,textarea,select):focus-visible { outline:2px dashed Highlight }
+    }
+  }
+}
+
+/* In narrow views keep both selectors reachable, with separate scrolling
+   for the group list and its members. The route has its own line. */
+@media (max-width: 610px) {
+  body.prism-ready #policyDialog {
+    & .pg-head, & .pg-foot { padding-block:7px; gap:6px }
+    & .pg-heading { gap:5px }
+    & .pg-heading .pg-profile { display:none }
+    & .pg-body {
+      grid-template-columns:minmax(0,1fr);
+      grid-template-rows:clamp(112px,21vh,178px) minmax(0,1fr);
+    }
+    & .pg-side {
+      display:grid;
+      grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);
+      grid-template-rows:var(--pg-tool) minmax(0,1fr);
+      gap:6px;
+      border-right:0;
+      border-bottom:1px solid var(--stroke);
+      padding-block:6px;
+    }
+    & .pg-side .pg-tools { gap:2px }
+    & .pg-side .pg-list { grid-column:1 / -1; margin-block:0 }
+    & .pg-main { padding-top:6px; gap:6px }
+    & .pg-main .pg-note { margin-top:0 }
+    & .pg-foot { flex-wrap:wrap; justify-content:flex-end }
+    & .pg-foot .pg-routes { flex:1 1 100%; gap:3px }
+    & .pg-route bdi:last-child { flex-shrink:0; max-width:40% }
+    & .pg-foot .pg-expand { margin-right:auto }
+  }
+}

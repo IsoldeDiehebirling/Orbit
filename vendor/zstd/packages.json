@@ -1,0 +1,80 @@
+[
+  {
+    "id": "ZstdSharp.Port",
+    "version": "0.9.1",
+    "assembly": "ZstdSharp.dll",
+    "sha256": "B6F547F75ED5036506623E1F5AE99A9D5F82B073A0E6110EA39B31A491F3FDA9",
+    "package": "https://api.nuget.org/v3-flatcontainer/zstdsharp.port/0.9.1/zstdsharp.port.0.9.1.nupkg",
+    "catalog": "https://api.nuget.org/v3/catalog0/data/2026.11.24.17.16.04/zstdsharp.port.0.9.1.json",
+    "sha512": "ygJH4jeOz3ejZQsBkNT3GxF2JdujJ9N80dOhMlVNKjlT90qve58H+fELS0r+MZxqKXjad+njHw7c81HkOPA1Cg==",
+    "license": "MIT",
+    "repository": "https://github.com/oleg-st/ZstdSharp.git",
+    "commit": "a241a74ab821c7d28fca8a04ec8e3aa0d397bad5",
+    "nugetSignerSHA256": "1F4B311D9ACC115C8DC8018B5A49E00FCE6DA8E2855F9F014CA6F34570BC482D"
+  },
+  {
+    "id": "System.Runtime.CompilerServices.Unsafe",
+    "version": "6.1.0",
+    "assembly": "System.Runtime.CompilerServices.Unsafe.dll",
+    "sha256": "2D6F419D641682D8EFC4A40E850D2E85DE519D6823B93DAF2AEEE63206D4E32D",
+    "package": "https://api.nuget.org/v3-flatcontainer/system.runtime.compilerservices.unsafe/6.1.0/system.runtime.compilerservices.unsafe.6.1.0.nupkg",
+    "catalog": "https://api.nuget.org/v3/catalog0/data/2024.11.12.23.09.49/system.runtime.compilerservices.unsafe.6.1.0.json",
+    "sha512": "iY0upfdQeiaCfoxT+m4XJyb0IJNk4B9TLQFanOCOrU9X5x1x2TjKx0OFbLmg1VG2dOyL5nHMn198SBQ91Yy1kQ==",
+    "license": "MIT",
+    "repository": "https://github.com/dotnet/maintenance-packages",
+    "commit": "d0c2a5a83211e271826172a6b0510c25a52dbd53",
+    "nugetSignerSHA256": "1F4B311D9ACC115C8DC8018B5A49E00FCE6DA8E2855F9F014CA6F34570BC482D"
+  },
+  {
+    "id": "System.Memory",
+    "version": "4.6.0",
+    "assembly": "System.Memory.dll",
+    "sha256": "B8FE216AFF0F6D162F8EEFE7BE1712162B7D8199E20CE2E70FFAC36C7CE20A4C",
+    "package": "https://api.nuget.org/v3-flatcontainer/system.memory/4.6.0/system.memory.4.6.0.nupkg",
+    "catalog": "https://api.nuget.org/v3/catalog0/data/2024.11.12.23.10.24/system.memory.4.6.0.json",
+    "sha512": "TY7NpV4Vv0vwanZ6J8vrLGfybbPKhAvL3oTx7EndsZ/J/71sm01JPCHImtvYtwh1vmFat/GPS/id9htqIPK+6g==",
+    "license": "MIT",
+    "repository": "https://github.com/dotnet/maintenance-packages",
+    "commit": "d0c2a5a83211e271826172a6b0510c25a52dbd53",
+    "nugetSignerSHA256": "1F4B311D9ACC115C8DC8018B5A49E00FCE6DA8E2855F9F014CA6F34570BC482D"
+  },
+  {
+    "id": "System.Numerics.Vectors",
+    "version": "4.6.0",
+    "assembly": "System.Numerics.Vectors.dll",
+    "sha256": "22C84BE385FE8BA6D0E0138952748F28D781FCE36078B5A7AED91A6104BCD99B",
+    "package": "https://api.nuget.org/v3-flatcontainer/system.numerics.vectors/4.6.0/system.numerics.vectors.4.6.0.nupkg",
+    "catalog": "https://api.nuget.org/v3/catalog0/data/2024.11.12.23.09.49/system.numerics.vectors.4.6.0.json",
+    "sha512": "dxZWbnnb21+5QuKAiUEntJirh5KiU1nqlLWtBu4v9/Fx1RnsgNn8T4XbmQhvCq/T94201P6EsGG2z2Y5ded1yA==",
+    "license": "MIT",
+    "repository": "https://github.com/dotnet/maintenance-packages",
+    "commit": "d0c2a5a83211e271826172a6b0510c25a52dbd53",
+    "nugetSignerSHA256": "1F4B311D9ACC115C8DC8018B5A49E00FCE6DA8E2855F9F014CA6F34570BC482D"
+  },
+  {
+    "id": "System.Threading.Tasks.Extensions",
+    "version": "4.6.0",
+    "assembly": "System.Threading.Tasks.Extensions.dll",
+    "sha256": "692C324C02A922F890AAF5948C54EC9758F5AB7019B8E8AB169C106DDD3231F4",
+    "package": "https://api.nuget.org/v3-flatcontainer/system.threading.tasks.extensions/4.6.0/system.threading.tasks.extensions.4.6.0.nupkg",
+    "catalog": "https://api.nuget.org/v3/catalog0/data/2024.11.12.23.10.24/system.threading.tasks.extensions.4.6.0.json",
+    "sha512": "ph8eP2gKhA6mNhj/teYwn9xCrHMc7+nBMlSMKX7BUXcZn33RVLe45TWABkcgyS6TJWYx1v1WwtylHmF3Fvg0qQ==",
+    "license": "MIT",
+    "repository": "https://github.com/dotnet/maintenance-packages",
+    "commit": "d0c2a5a83211e271826172a6b0510c25a52dbd53",
+    "nugetSignerSHA256": "1F4B311D9ACC115C8DC8018B5A49E00FCE6DA8E2855F9F014CA6F34570BC482D"
+  },
+  {
+    "id": "System.Buffers",
+    "version": "4.6.0",
+    "assembly": "System.Buffers.dll",
+    "sha256": "3AF1E07305BED0ABE0CF32D9854E0A7F5F470216ADEE1B87D02350BE09D31B35",
+    "package": "https://api.nuget.org/v3-flatcontainer/system.buffers/4.6.0/system.buffers.4.6.0.nupkg",
+    "catalog": "https://api.nuget.org/v3/catalog0/data/2024.11.12.23.09.49/system.buffers.4.6.0.json",
+    "sha512": "iRbJyTSX9bJVpURLGLiW8Fgk5Vfm5iGCztw4IG4IJYcxJy+BXTCEgEWFeJtO6c+kPnUmQu87KK5m188+qbErcQ==",
+    "license": "MIT",
+    "repository": "https://github.com/dotnet/maintenance-packages",
+    "commit": "d0c2a5a83211e271826172a6b0510c25a52dbd53",
+    "nugetSignerSHA256": "1F4B311D9ACC115C8DC8018B5A49E00FCE6DA8E2855F9F014CA6F34570BC482D"
+  }
+]

@@ -1,0 +1,191 @@
+/* 澄境 · 本地规则编辑器在“网络与规则”上方打开，独立于主页的显示状态。 */
+#clientDialog .pre-slot{position:relative;min-width:0}
+#clientDialog .pre-slot:has(#prismRuleEditOpen:not([hidden]))>label{line-height:30px}
+#clientDialog #prismRuleEditOpen{
+  position:absolute;top:0;right:0;display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  height:30px;border-radius:10px;border:1px solid color-mix(in srgb,var(--cyan) 15%,transparent);
+  color:var(--cyan);background:color-mix(in srgb,var(--cyan) 8%,transparent);font-size:13px;font-weight:600;
+  margin:0;padding:0 12px;cursor:pointer;white-space:nowrap
+}
+#clientDialog #prismRuleEditOpen[hidden]{display:none}
+#clientDialog #prismRuleEditOpen:enabled:hover{background:color-mix(in srgb,var(--cyan) 15%,transparent)}
+#clientDialog #prismRuleEditOpen:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+#clientDialog #prismRuleEditOpen:disabled{opacity:.55;cursor:default}
+@media(max-width:520px){
+  #clientDialog .pre-slot:has(#prismRuleEditOpen:not([hidden]))>label small{display:none}
+}
+body[data-prism-theme="light"] #prismRuleEdit{color-scheme:light}
+body[data-prism-theme="dark"] #prismRuleEdit{color-scheme:dark}
+#prismRuleEdit{
+  --re-card:light-dark(#ffffffeb,#2b3140);
+  --re-ink:light-dark(#151c28,#f6f8ff);--re-sub:light-dark(#556276,#b7c3d8);
+  --re-quiet:light-dark(#677286,#a5b0c6);--re-blue:light-dark(#075fc8,#8dc7ff);
+  --re-tint:light-dark(#e9f2ff,#283f5c);--re-press:light-dark(#d4e7ff,#345377);
+  --re-field:light-dark(#edf1f7,#3b4354);--re-line:light-dark(#1f436218,#caddff1d);
+  --re-red:light-dark(#b72c34,#ff9d9e);--re-warn:light-dark(#975000,#ffca89);
+  --re-gap:16px;--re-pad:22px;--re-side:20px;--re-radius:20px;
+  position:fixed;inset:0;margin:auto;width:min(936px,calc(100vw - 40px));height:min(626px,calc(100dvh - 40px));
+  max-width:none;max-height:none;overflow:hidden;isolation:isolate;overscroll-behavior:contain;
+  padding:0 var(--re-pad);border:1px solid light-dark(#ffffffef,#d2e3ff30);border-radius:28px;
+  background:linear-gradient(145deg,light-dark(#f8fbff,#20283a),light-dark(#eff3fa,#191f2c));
+  color:var(--re-ink);font:14px/1.5 "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif;
+  letter-spacing:0;text-align:left;box-sizing:border-box;outline:none;
+  box-shadow:0 40px 112px -28px light-dark(#112c555e,#01030cd4),0 8px 28px -12px #0b204039;
+  &:not([open]),& [hidden]{display:none!important}
+  &[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+  &::backdrop{background:light-dark(#263e5b42,#01051280);backdrop-filter:blur(10px) saturate(1.1)}
+  & *{box-sizing:border-box;min-width:0}
+  & :is(h2,h3,p,button,select,input){margin:0;letter-spacing:inherit}
+  & h2{font-size:19px;line-height:1.4;white-space:nowrap;font-weight:650}
+  & h3{font-size:16px;line-height:1.45;font-weight:640}
+  & svg{display:block;flex:none;pointer-events:none}
+  & :is(button,input,select){font:inherit;color:inherit;border:none;background:none;padding:0;box-shadow:none;text-transform:none}
+  & :is(button,select){cursor:pointer}
+  & button{height:34px;display:inline-flex;justify-content:center;align-items:center;gap:5px;
+    padding:0 12px;white-space:nowrap;font-weight:550;border-radius:11px;flex:none}
+  & button:enabled:hover{background:var(--re-field)}
+  & :is(button,select):disabled{opacity:.48;cursor:default}
+  & :is(button,input,select):focus-visible,& #preActions label:has(input:focus-visible){outline:2px solid var(--re-blue);outline-offset:2px}
+  & :is(select,input[type=text]){width:100%;border-radius:11px;height:38px;background:var(--re-field);
+    padding:0 12px;font-weight:470;box-shadow:inset 0 0 0 .8px var(--re-line);color:var(--re-ink)}
+  & input[type=text]{user-select:text}
+  & input[type=text]::placeholder{color:var(--re-quiet);opacity:1}
+  & input[aria-invalid=true]{box-shadow:inset 0 0 0 1px var(--re-warn)}
+  & input[type=checkbox]{appearance:none;position:relative;width:38px;height:21px;flex:none;cursor:pointer;
+    border-radius:30px;background:light-dark(#b4bdca,#657286)}
+  & input[type=checkbox]:checked{background:light-dark(#15a958,#34c759)}
+  & input[type=checkbox]::before{content:"";position:absolute;top:3px;left:3px;width:15px;height:15px;
+    border-radius:50%;background:white;box-shadow:0 1px 3px #172e563b}
+  & input[type=checkbox]:checked::before{transform:translateX(17px)}
+  & .pre-head{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:17px 0}
+  & .pre-history{display:flex;gap:3px;color:var(--re-blue)}
+  & #preUndo{padding:0 8px}
+  & #preUndo svg{transform:scaleX(-1)}
+  & :is(#preClose,#preRedo){width:32px;height:32px;border-radius:50%;padding:0}
+  & #preClose{justify-self:end;color:var(--re-sub);background:var(--re-field)}
+  & #preClose:hover{background:var(--re-press);color:var(--re-ink)}
+  & .pre-main{display:grid;grid-template-columns:minmax(0,1.19fr) minmax(0,1fr);min-height:0;gap:var(--re-gap)}
+  & :is(.pre-left,.pre-editor){min-height:0;background:var(--re-card);border-radius:var(--re-radius);
+    box-shadow:0 2px 9px light-dark(#24446608,#050b171f),inset 0 0 0 1px var(--re-line)}
+  & .pre-left{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto}
+  & :is(.pre-bar,.pre-tools,.pre-foot,.pre-change){display:flex;align-items:center;gap:8px}
+  & .pre-bar{padding:13px var(--re-side);border-bottom:1px solid var(--re-line)}
+  & #preCount{font-variant-numeric:tabular-nums;font-size:13px;color:var(--re-sub);margin-right:auto;white-space:nowrap}
+  & :is(#preNew,#preStage){background:var(--re-tint);color:var(--re-blue)}
+  & :is(#preNew,#preStage):enabled:hover{background:var(--re-press)}
+  & :is(#preNew,#preWarnings){font-size:13px;padding:0 10px;height:30px}
+  & #preWarnings{color:var(--re-warn);background:light-dark(#fff2de,#ffad3820)}
+  & #preWarnings:hover{background:light-dark(#ffe5bc,#ffa42038)}
+  & #preFind{display:flex;gap:4px;align-items:center;padding:9px var(--re-side) 0}
+  & #preQuery{font-size:13px;flex:1;height:30px;border-radius:9px}
+  & #preMatches{font-size:12px;white-space:nowrap;color:var(--re-sub);padding:0 4px;font-variant-numeric:tabular-nums}
+  & #preFind button{height:29px;width:29px;padding:0;color:var(--re-sub);border-radius:9px}
+  & #prePrevious svg{transform:rotate(180deg)}
+  & .pre-list-area{position:relative;min-height:0;grid-row:3}
+  & :is(#preList,.pre-editor){overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--re-line) transparent;scroll-padding:10px}
+  & #preList{height:100%;padding:8px}
+  & :is(#preEmpty,#preOpaque){position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;gap:6px;padding:12px;text-align:center;color:var(--re-sub);font-size:13px}
+  & :is(#preEmpty,#preOpaque) strong{font-weight:600;font-size:16px;color:var(--re-ink)}
+  & :is(#preEmpty,#preOpaque) svg{color:var(--re-blue);margin-bottom:6px}
+  & #preEmpty svg{width:54px;height:54px;padding:12px;border-radius:17px;background:var(--re-tint)}
+  & .pre-start{display:flex;gap:6px;margin-top:10px}
+  & .pre-start button{font-size:13px;color:var(--re-blue);padding:0 11px;height:30px;background:var(--re-tint)}
+  & .pre-start button:enabled:hover{background:var(--re-press)}
+  & #preList button{width:100%;display:grid;grid-template-columns:28px minmax(0,1fr) auto;height:auto;text-align:left;
+    white-space:normal;gap:8px;padding:8px 12px 8px 5px;border-radius:13px}
+  & #preList button[aria-selected=true]{background:var(--re-tint);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--re-blue) 28%,transparent)}
+  & #preList button+button{margin-top:2px}
+  & .pre-order{text-align:center;color:var(--re-quiet);font-size:13px;font-variant-numeric:tabular-nums;font-weight:500}
+  & .pre-desc{display:flex;flex-direction:column;gap:1px;overflow-wrap:anywhere}
+  & .pre-name{font-weight:600;font-size:15px;unicode-bidi:isolate;line-height:1.35}
+  & .pre-caption{font-size:12.5px;color:var(--re-sub);font-weight:450}
+  & .pre-tag{border-radius:9px;font-size:12.5px;font-weight:580;padding:3px 9px;background:var(--re-field);color:var(--re-sub)}
+  & .pre-tag[data-action=PROXY]{color:var(--re-blue);background:light-dark(#007aff13,#54adff1a)}
+  & .pre-tag[data-action=DIRECT]{color:light-dark(#007048,#7de2bb);background:light-dark(#059d6112,#36c98b1a)}
+  & .pre-tag[data-action=REJECT]{color:var(--re-red);background:light-dark(#dd244111,#ff68681c)}
+  & .pre-tag[data-action=REJECT-DROP]{color:light-dark(#7345b2,#d7b7ff);background:light-dark(#9b47ed15,#b28bff1c)}
+  & .pre-note{font-weight:530;color:var(--re-warn);font-size:12.5px}
+  & .pre-tools{grid-row:4;padding:10px 12px;gap:5px;border-top:1px solid var(--re-line);color:var(--re-sub)}
+  & .pre-tools button{font-size:13px;padding:0 10px}
+  & #preUp svg{transform:rotate(180deg)}
+  & #prePosition{width:auto;max-width:106px;font-size:13px;height:31px;padding:0 8px}
+  & #preDelete{margin-left:auto;color:var(--re-red)}
+  & .pre-editor{padding:var(--re-side);display:flex;flex-direction:column;gap:18px}
+  & #preOpaque{position:static;flex:1;align-self:center;max-width:270px}
+  & #preFields{display:flex;flex:1;flex-direction:column;gap:19px}
+  & .pre-type,& #preLabel,& #preActionLabel{display:block;color:var(--re-sub);font-size:13px;font-weight:560}
+  & #preKind,& #preValue,& #preNetwork,& #preActions{margin-top:6px;font-size:14px}
+  & #preHelp,& .pre-check{margin-top:6px;font-size:12.5px;color:var(--re-sub)}
+  & .pre-check{display:flex;align-items:center;gap:7px;cursor:pointer}
+  & #preActions{display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr;gap:3px;background:var(--re-field);padding:4px;border-radius:12px}
+  & #preActions label{position:relative;cursor:pointer;display:flex;align-items:center;justify-content:center;min-height:31px;
+    font-size:13px;font-weight:540;color:var(--re-sub);border-radius:9px}
+  & #preActions input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+  & #preActions label:has(input:checked){color:var(--re-ink);background:light-dark(white,#565f72);
+    box-shadow:0 1px 4px #081a4024,inset 0 1px 0 #ffffff15;font-weight:620}
+  & #preFeedback{font-size:13px;color:var(--re-sub);overflow-wrap:anywhere}
+  & #preFeedback[data-tone=warn],& #preHint[data-warn=true]{color:var(--re-warn)}
+  & .pre-change{margin-top:auto;justify-content:flex-end}
+  & #preReset{font-size:13px;color:var(--re-sub)}
+  & #preStage{padding:0 18px;height:37px}
+  & .pre-foot{padding:16px 0;gap:10px}
+  & #preHint{margin-right:auto;font-size:13px;color:var(--re-sub)}
+  & .pre-foot button{height:38px;padding:0 20px;font-weight:600;border-radius:12px}
+  & #preCancel{background:var(--re-field)}
+  & #preCancel:hover{background:var(--re-press)}
+  & #preFinish{color:#fff;background:light-dark(#0567dc,#116cd3)}
+  & #preFinish:enabled:hover{background:#055cbd}
+  & #preFinish:disabled{background:var(--re-press);color:var(--re-blue);opacity:.75}
+}
+@media(max-width:880px),(max-height:640px){
+  #prismRuleEdit{
+    --re-pad:14px;--re-side:14px;--re-gap:11px;--re-radius:17px;
+    width:min(936px,calc(100vw - 22px));height:min(626px,calc(100dvh - 22px));border-radius:22px;
+    & .pre-head,& .pre-foot{padding:10px 0}
+    & .pre-main{grid-template-columns:minmax(0,1.12fr) minmax(0,1fr)}
+    & .pre-bar{padding:9px var(--re-side);gap:6px}
+    & .pre-tools{padding:7px 10px;gap:3px}
+    & #preList button{padding:9px 8px 9px 1px;gap:6px}
+    & .pre-name,& h3{font-size:14px}
+    & #preHint{font-size:12px}
+    & .pre-editor,& #preFields{gap:11px}
+    & .pre-type{display:flex;align-items:center;justify-content:space-between}
+    & #preKind{width:calc(100% - 72px);margin:0}
+    & .pre-foot button{height:35px;padding:0 16px}
+  }
+}
+@media(max-height:550px){
+  #prismRuleEdit{
+    & .pre-editor,& #preFields{gap:8px}
+    & #preValue,& #preNetwork,& #preKind,& #preStage{height:33px}
+    & #preHelp,& #preActions,& #preValue,& #preNetwork{margin-top:3px}
+    & #preActions label{min-height:27px}
+  }
+}
+@media(max-width:685px){
+  #prismRuleEdit{
+    --re-pad:10px;--re-side:12px;
+    & .pre-main{display:flex;flex-direction:column;overflow:auto;overscroll-behavior:contain}
+    & .pre-left{flex:none;height:clamp(240px,36vh,330px)}
+    & #preEmpty svg{display:none}
+    & .pre-editor{flex:none}
+    & .pre-head h2{font-size:16px}
+    & #preUndo{font-size:0;gap:0}
+    & .pre-foot{flex-wrap:wrap;justify-content:flex-end;gap:6px}
+    & #preHint{width:100%}
+    & .pre-tools button,& #preWarnings,& #preNew{padding-inline:6px}
+    & .pre-main:has(#preFields:not([hidden])) .pre-editor{scroll-margin-block:8px}
+    & .pre-bar{gap:4px}
+    & #preCount{font-size:12px}
+  }
+}
+@media(forced-colors:active){
+  #prismRuleEdit{
+    & :is(button,input,select,.pre-editor,.pre-left,#preActions label){border:1px solid ButtonText}
+    & input[type=checkbox]{appearance:auto;width:18px;height:18px}
+    & input[type=checkbox]::before{display:none}
+    & #preActions label:has(input:checked),& #preList [aria-selected=true]{outline:2px solid Highlight;outline-offset:-3px}
+    & :is(button,input,select):disabled{opacity:1;color:GrayText;border-color:GrayText}
+  }
+}

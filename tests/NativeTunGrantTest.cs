@@ -1,0 +1,356 @@
+#if ORBIT_TUN_GRANT_TEST
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Pipes;
+using System.ComponentModel;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Orbit
+{
+    internal static class NativeTunGrantTest
+    {
+        private static int count;
+        private static void Check(bool value,string name)
+        {
+            if(!value)throw new Exception(name);
+            count++;
+        }
+        private static Process Fixture(string args,bool abort,bool service,string disconnect="",string serviceEvent="")
+        {
+            var info=new ProcessStartInfo{
+                FileName=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"GrantFixture.exe"),
+                Arguments="-test.run=^TestPipeFixture$ -test.timeout=12s",
+                UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true,RedirectStandardOutput=true
+            };
+            info.EnvironmentVariables["ORBIT4_TEST_GRANT"]=args;
+            info.EnvironmentVariables["ORBIT4_TEST_ABORT"]=abort?"1":"0";
+            info.EnvironmentVariables["ORBIT4_TEST_SERVICE"]=service?"1":"0";
+            info.EnvironmentVariables["ORBIT4_TEST_DISCONNECT"]=disconnect;
+            info.EnvironmentVariables["ORBIT5_TEST_SERVICE_EVENT"]=serviceEvent;
+            var fixture=Process.Start(info);
+            fixture.OutputDataReceived+=(s,e)=>{if(!String.IsNullOrEmpty(e.Data))Console.WriteLine("Test worker "+e.Data);};
+            fixture.ErrorDataReceived+=(s,e)=>{if(!String.IsNullOrEmpty(e.Data))Console.WriteLine("Test worker "+e.Data);};
+            fixture.BeginOutputReadLine();fixture.BeginErrorReadLine();
+            return fixture;
+        }
+        private static void Session(bool dual,bool trial,bool mismatch,bool service=false)
+        {
+            var ct=CancellationToken.None;
+            Process worker=null;
+            using(var p=NativeTunProcess.SimulateGrant(dual,trial,ct,x=>worker=Fixture(x,mismatch,service),5000,service)){
+                string variant=mismatch?" v6":trial?" v6-trial":dual?" v6":"";
+                p.Send("ORBIT5 17897 "+new string('b',64)+variant);
+                if(mismatch)Check(p.Read(2500,ct)=="FAIL mode","must reject trial change");
+                else {
+                    Check(p.Read(2500,ct)=="EXIT 17 192.0.2.1"+(dual?" 0 -":""),"exit handoff");
+                    p.Send("ARM");
+                    Check(p.Read(2500,ct)=="READY Orbit5-abcdef12 23","arm");
+                    p.Send("ACTIVATE");Check(p.Read(2500,ct)=="ACTIVE","activate");
+                    for(int i=0;i<3;i++){
+                        p.Send("PING");Check(p.Read(2500,ct)=="PONG","heartbeat");
+                    }
+                    p.Send("STOP");p.End();
+                    Check(p.Read(2500,ct)=="STOPPED","stop acknowledgement");
+                    try{p.Send("PING");throw new Exception("reused approval");}catch(IOException){count++;}
+                }
+                Check(p.Wait(3500)&&p.Exited&&worker.ExitCode==0,"worker completed its checks");
+            }
+        }
+        // An upgrade, crash or cancelled handoff can close the host pipe
+        // without STOP. Also test a delivered STOP during initial verification.
+        private static void Disconnect(string phase,bool service)
+        {
+            var ct=CancellationToken.None;
+            Process worker=null;
+            using(var p=NativeTunProcess.SimulateGrant(true,false,ct,
+                x=>worker=Fixture(x,false,service,phase),5000,service)){
+                p.Send("ORBIT5 17897 "+new string('b',64)+" v6");
+                Check(p.Read(2500,ct)=="EXIT 17 192.0.2.1 0 -","disconnect preflight");
+                if(phase!="before-arm"){
+                    p.Send("ARM");
+                    Check(p.Read(2500,ct)=="READY Orbit5-abcdef12 23","disconnect before activation");
+                }
+                if(phase=="active"){
+                    p.Send("ACTIVATE");
+                    Check(p.Read(2500,ct)=="ACTIVE","disconnect after activation");
+                }else if(phase=="activate"||phase=="check"||phase=="stop-check"){
+                    p.Send("ACTIVATE");
+                    Check(p.Read(5000,ct)=="PAUSED","fixture paused during "+phase);
+                    if(phase=="stop-check")p.Send("STOP");
+                }
+                p.End();
+                if(phase=="stop-check")Check(p.Read(2500,ct)=="FAIL cancel","withdrawal before ACTIVE");
+                Check(p.Wait(4000)&&p.Exited&&worker.ExitCode==0,"worker cleanup after host disconnect");
+                try{p.Send("ACTIVATE");throw new Exception("reused closed host pipe");}catch(IOException){count++;}
+            }
+        }
+        // Only the Go fixture sees a mock route change or an accelerated
+        // heartbeat timeout. Exercise both local control transports.
+        private static void Unhealthy(string reason,bool service)
+        {
+            var ct=CancellationToken.None;
+            Process worker=null;
+            using(var p=NativeTunProcess.SimulateGrant(true,false,ct,
+                x=>worker=Fixture(x,false,service,reason),5000,service)){
+                p.Send("ORBIT5 17897 "+new string('b',64)+" v6");
+                Check(p.Read(2500,ct)=="EXIT 17 192.0.2.1 0 -","monitor preflight");
+                p.Send("ARM");
+                Check(p.Read(2500,ct)=="READY Orbit5-abcdef12 23","monitor ready");
+                p.Send("ACTIVATE");
+                Check(p.Read(2500,ct)=="ACTIVE","monitor activation");
+                Check(p.Read(4000,ct)=="FAIL "+reason,"preserve "+reason+" after cleanup");
+                Check(p.Wait(4000)&&p.Exited&&worker.ExitCode==0,"retire unhealthy worker");
+                p.End();
+                try{p.Send("PING");throw new Exception("revived terminated worker");}
+                catch(IOException){count++;}
+            }
+        }
+        // Exercise a local test pipe with a simulated service supervisor. No
+        // SCM APIs or TUN drivers are used, and the client sends no STOP.
+        private static void ServiceInterruption(string reason)
+        {
+            var ct=CancellationToken.None;
+            Process worker=null;
+            using(var p=NativeTunProcess.SimulateGrant(true,false,ct,
+                x=>worker=Fixture(x,false,true,"",reason),5000,true)){
+                p.Send("ORBIT5 17897 "+new string('b',64)+" v6");
+                Check(p.Read(2500,ct)=="EXIT 17 192.0.2.1 0 -","service preflight");
+                p.Send("ARM");
+                Check(p.Read(2500,ct)=="READY Orbit5-abcdef12 23","service arm");
+                p.Send("ACTIVATE");
+                Check(p.Read(2500,ct)=="ACTIVE","service activation");
+                Check(p.Wait(6600)&&p.Exited&&worker.ExitCode==0,"service teardown after "+reason);
+                try{p.Read(2000,ct);throw new Exception("unexpected success after "+reason);}
+                catch(IOException){count++;}
+                p.End();
+                try{p.Send("PING");throw new Exception("expired service grant reused");}
+                catch(IOException){count++;}
+            }
+        }
+        // Inspect only the ephemeral, private pipe returned by the production
+        // factory. A managed worker and an on-demand service have distinct ACLs.
+        private static void PipePermissions(bool service)
+        {
+            var flags=System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static;
+            var type=typeof(NativeTunProcess).GetNestedType("GrantedCommand",System.Reflection.BindingFlags.NonPublic);
+            var open=type.GetMethod("OpenPipe",flags);
+            var pipeName="Orbit5.Test."+Guid.NewGuid().ToString("N");
+            using(var id=WindowsIdentity.GetCurrent())
+            using(var pipe=(NamedPipeServerStream)open.Invoke(null,new object[]{pipeName,service})){
+                var acl=pipe.GetAccessControl();
+                Check(acl.AreAccessRulesProtected,"pipe ACL inheritance");
+                bool networkDenied=false,allowedOwner=false,allowedService=false;
+                var expected=PipeAccessRights.ReadData|PipeAccessRights.WriteData|PipeAccessRights.ReadAttributes|PipeAccessRights.Synchronize;
+                foreach(PipeAccessRule rule in acl.GetAccessRules(true,true,typeof(SecurityIdentifier))){
+                    var sid=(SecurityIdentifier)rule.IdentityReference;
+                    Check(!rule.IsInherited,"inherited pipe permission");
+                    if(rule.AccessControlType==AccessControlType.Deny){
+                        Check(sid.IsWellKnown(WellKnownSidType.NetworkSid)&&rule.PipeAccessRights==PipeAccessRights.FullControl,"remote pipe deny");
+                        networkDenied=true;
+                    }else{
+                        Check(networkDenied&&rule.PipeAccessRights==expected,"minimum data pipe rights");
+                        if(sid.Equals(id.User))allowedOwner=true;
+                        else if(sid.IsWellKnown(WellKnownSidType.LocalSystemSid))allowedService=true;
+                        else throw new Exception("unexpected pipe account");
+                    }
+                }
+                Check(networkDenied&&allowedOwner&&allowedService==service,"grant scope");
+            }
+        }
+        private static void Denied(Func<string,Process> start,bool cancel,int ms)
+        {
+            try{using(NativeTunProcess.SimulateGrant(true,true,CancellationToken.None,start,ms)){}
+                throw new Exception("denied operation accepted");}
+            catch(NativeTunAuthorizationException e){Check(e.Cancelled==cancel,"distinct authorization failure");}
+        }
+        internal static int Main()
+        {
+            try{
+                Check(!NativeTunProcess.CanRequestElevation,"non-desktop host cannot elevate");
+                PipePermissions(false);
+                PipePermissions(true);
+                Denied(x=>{throw new Win32Exception(1223);},true,2000);
+                Denied(x=>{throw new IOException("private test marker");},false,2000);
+                int attempts=0;
+                try{
+                    using(NativeTunProcess.SimulateGrant(true,false,CancellationToken.None,
+                        x=>{Interlocked.Increment(ref attempts);throw new Win32Exception(1223);},2000,true)){}
+                    throw new Exception("failed service was accepted");
+                }catch(NativeTunAuthorizationException e){
+                    Check(e.Service&&!e.Cancelled&&attempts==1,"service failure preserves the requested transport");
+                }
+                using(var late=new ManualResetEventSlim()){
+                    Denied(x=>{Thread.Sleep(300);late.Set();return null;},false,50);
+                    Check(late.Wait(2500),"late prompt released");
+                }
+                try{
+                    using(NativeTunProcess.SimulateGrant(true,true,new CancellationToken(true),
+                        x=>{throw new Exception("cancelled launch");},500)){}
+                    throw new Exception("cancel ignored");
+                }catch(OperationCanceledException){count++;}
+                using(var cancel=new CancellationTokenSource())
+                using(var finish=new ManualResetEventSlim())
+                using(var returned=new ManualResetEventSlim()){
+                    try{
+                        using(NativeTunProcess.SimulateGrant(true,false,cancel.Token,x=>{
+                            cancel.Cancel();finish.Wait(3000);returned.Set();return null;
+                        },8000)){}
+                        throw new Exception("late cancellation ignored");
+                    }catch(OperationCanceledException){Check(!returned.IsSet,"exit interrupts outstanding prompt");}
+                    finally{finish.Set();Check(returned.Wait(3000),"late callback returned");}
+                }
+                Session(false,false,false);
+                Session(true,false,false);
+                Session(true,true,false);
+                Session(true,true,true);
+                Session(true,true,true,true);
+                foreach(bool service in new[]{false,true}){
+                    foreach(string phase in new[]{"before-arm","ready","activate","check","stop-check","active"})Disconnect(phase,service);
+                    foreach(string fault in new[]{"timeout","drift"})Unhealthy(fault,service);
+                }
+                foreach(string cause in new[]{"stop","shutdown","closed","console"})ServiceInterruption(cause);
+                // A later session must establish its own fresh pipe and grant.
+                Session(true,true,false,true);
+                Session(false,false,false,true);
+                ServiceContract();
+#if ORBIT_TUN_PACKAGE_TEST
+                PackageMetadata();
+                FilteredServiceGrant();
+#endif
+                Console.WriteLine("PASS Grant "+count+" checks, local process pipes and simulated adapters");
+                return 0;
+            }catch(Exception e){
+                Console.WriteLine("FAIL "+count+" "+e.GetType().Name+" "+e.TargetSite.Name+" "+e.Message);
+                return 1;
+            }
+        }
+        private static void ServiceContract(){
+            var flags=System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static;
+            var type=typeof(NativeTunProcess).GetNestedType("ServiceWorker",System.Reflection.BindingFlags.NonPublic);
+            var method=type.GetMethod("IsValid",flags);
+            const string folder=@"C:\Program Files\Orbit5 Tun Service 6.0.0";
+            Check((string)type.GetField("Name",flags).GetRawConstantValue()=="Orbit5Tun600","service version");
+            Check(Path.GetFileName((string)type.GetField("DirectoryName",flags).GetValue(null))==Path.GetFileName(folder),"service directory");
+            Check(((string)type.GetField("Desktop",flags).GetValue(null)).EndsWith(@"\Programs\Orbit5-6.0.0\Orbit5.exe",StringComparison.Ordinal),"desktop version");
+            const string sid="S-1-5-21-9-8-7-1002";
+            string digest=new string('9',64);
+            string full="\""+folder+"\\Orbit.Tun.exe\" --orbit5-service "+sid+" "+digest;
+            foreach(string arg in new[]{full,full+" ",full.Replace("6.0.0","0.0.0"),full.Replace("Orbit.Tun.exe","other.exe"),
+                full.Replace("6.0.0","5.3.0"),full.Replace("6.0.0","5.2.2"),full.Replace("6.0.0","5.2.1"),
+                full.Replace("6.0.0","5.2.0"),full.Replace("6.0.0","5.1.0"),
+                full.Replace("6.0.0","5.0.1"),full.Replace("6.0.0","5.0.0"),
+                full.Replace("1002","1003"),full.TrimStart('"'),full.Replace(digest,new string('b',64)),
+                full.Replace("--orbit5-service","--orbit4-service"),full.Replace("Orbit5 Tun Service 6.0.0","Orbit4 Tun Service 4.3.2")})
+            foreach(uint kind in new uint[]{16,32})foreach(uint start in new uint[]{2,3})
+            foreach(string account in new[]{"LocalSystem","Other"}){
+                bool allow=(bool)method.Invoke(null,new object[]{arg,account,kind,start,folder,sid,digest});
+                Check(allow==(arg==full&&account=="LocalSystem"&&kind==16&&start==3),"strict service policy");
+            }
+            method=type.GetMethod("Arguments",flags);
+            string valid="54 "+new string('a',64)+" trial";
+            foreach(string item in new[]{valid,valid+" trial","-1 "+valid,valid.Replace("54","0"),valid.Replace("a","!"),valid.Replace("trial","shell")}){
+                try{method.Invoke(null,new object[]{item});Check(item==valid,"service request");}
+                catch(System.Reflection.TargetInvocationException e){Check(item!=valid&&e.InnerException is IOException,"invalid service request");}
+            }
+        }
+#if ORBIT_TUN_PACKAGE_TEST
+        // Combine the two test transports. A synthetic C# engine provides a
+        // policy over loopback while Go uses its regular named control pipe.
+        // No real desktop, service, driver or DNS server is involved.
+        private static void FilteredServiceGrant()
+        {
+            var info=new ProcessStartInfo {
+                FileName=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"DnsFilterTest.exe"),
+                Arguments="--fixture",UseShellExecute=false,CreateNoWindow=true,
+                RedirectStandardInput=true,RedirectStandardOutput=true
+            };
+            using(var engine=Process.Start(info)){
+                try {
+                    var ready=engine.StandardOutput.ReadLineAsync();
+                    Check(ready.Wait(5000)&&ready.Result!=null&&ready.Result.StartsWith("PORT ",StringComparison.Ordinal),"test engine ready");
+                    int port;
+                    Check(Int32.TryParse(ready.Result.Substring(5),out port)&&port>=1024&&port<=65535,"test engine loopback");
+                    string start="ORBIT5 "+port.ToString(System.Globalization.CultureInfo.InvariantCulture)+" 03040506"+new string('0',56)+" v6";
+                    foreach(bool interrupted in new[]{true,false}){
+                        var ct=CancellationToken.None;
+                        Process worker=null;
+                        using(var p=NativeTunProcess.SimulateGrant(true,false,ct,
+                            x=>worker=Fixture(x,false,true,interrupted?"active":""),5000,true)){
+                            p.Send(start);
+                            Check(p.Read(2500,ct)=="EXIT 17 192.0.2.1 0 -","filtered exit");
+                            p.Send("ARM DNS");
+                            Check(p.Read(5000,ct)=="READY Orbit5-abcdef12 23","filtered service preflight");
+                            p.Send("ACTIVATE");
+                            Check(p.Read(2500,ct)=="ACTIVE","filtered service activation");
+                            p.Send("PING");
+                            Check(p.Read(2500,ct)=="PONG","filtered service heartbeat");
+                            if(!interrupted)p.Send("STOP");
+                            p.End();
+                            if(!interrupted)Check(p.Read(2500,ct)=="STOPPED","clean filtered stop");
+                            Check(p.Wait(4000)&&p.Exited&&worker.ExitCode==0,"policy grant retired");
+                        }
+                    }
+                }finally{
+                    if(!engine.HasExited){
+                        engine.StandardInput.WriteLine("STOP");
+                        engine.StandardInput.Close();
+                    }
+                    Check(engine.WaitForExit(5000)&&engine.ExitCode==0&&engine.StandardOutput.ReadLine()=="PASS","test engine released its owner");
+                }
+            }
+        }
+
+        private static string PackageValue(string key)
+        {
+            var flags=System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static;
+            return (string)typeof(global::ServicePackage).GetField(key,flags).GetRawConstantValue();
+        }
+        private static void PackageMetadata()
+        {
+            Check(PackageValue("Version")=="6.0.0"&&PackageValue("Service")=="Orbit5Tun600","service package version");
+            Check(PackageValue("Folder")=="Orbit5 Tun Service 6.0.0","service package path");
+            Check(PackageValue("ShortFolder")=="ORBTS600","service package short path");
+            Check(PackageValue("Product")=="星轨 6.0.0 按需 TUN 服务 (x64)","service package name");
+            var ids=new System.Collections.Generic.HashSet<Guid>();
+            foreach(var previous in new[]{
+                "FD1C6AF0-6220-451F-9A15-F1C8AEE6CCED","6F01B449-CEBD-476B-8F5E-A2329FFF2865","20891AC3-9DF7-4C25-B6AE-FE7B7B4C7691",
+                "233F6A93-9633-4BDD-94FC-420897F68855","7840B9D9-C36E-467F-A4C1-0A4BF395FE0F","06E2751C-EB39-47AC-A047-316B3CA6C398",
+                "26F27C13-6062-480B-BE1B-A849D3F266F4","355164AD-5E7E-4D99-B50F-26FE35627AE7","ED6C5DC0-6C48-4540-9F07-55DC3A133024",
+                "08B3533A-CBC6-45FC-804D-FEEA4D7612E0","D4B49AA7-7F36-4F29-AD02-1E2535030780","C74A6814-31E3-40E5-81A7-010526A50728",
+                "97620E26-4D71-4269-BF1A-298301DD406B","88932219-9884-4B0E-8BCF-B85C86F476DA","8C274E48-9EA2-422D-AD15-9944B7D19358",
+                "669D050E-76CB-4B9D-A88E-86382E5D3AD0","12A80477-3A8E-49DC-9BDF-A377C89C72F3","BCED37AC-FAE1-452F-834F-DEA0430D7EB8"}){
+                ids.Add(Guid.Parse(previous));
+            }
+            foreach(string key in new[]{"ProductCode","UpgradeCode","ComponentCode"}){
+                var current=Guid.ParseExact(PackageValue(key),"B");
+                Check(current!=Guid.Empty&&ids.Add(current),"duplicate service identity");
+            }
+            foreach(string key in new[]{"FolderAcl","FileAcl","ServiceAcl"}){
+                var sd=new RawSecurityDescriptor(PackageValue(key));
+                Check(sd.Owner.IsWellKnown(WellKnownSidType.LocalSystemSid)&&
+                    sd.Group.IsWellKnown(WellKnownSidType.LocalSystemSid)&&
+                    (sd.ControlFlags&ControlFlags.DiscretionaryAclProtected)!=0,"protected component ACL");
+                bool service=key=="ServiceAcl";
+                var expected=service
+                    ?new[]{"S-1-5-2","S-1-5-14","S-1-5-18","S-1-5-32-544","S-1-5-4"}
+                    :new[]{"S-1-5-18","S-1-5-32-544","S-1-5-32-545"};
+                var access=service?new[]{0xF01FF,0xF01FF,0xF01FF,0xF01FF,0x15}:new[]{0x1F01FF,0x1F01FF,0x1200a9};
+                Check(sd.DiscretionaryAcl.Count==expected.Length,"unexpected service access entry");
+                for(int i=0;i<expected.Length;i++){
+                    var ace=sd.DiscretionaryAcl[i] as CommonAce;
+                    var qualifier=service&&i<2?AceQualifier.AccessDenied:AceQualifier.AccessAllowed;
+                    Check(ace!=null&&ace.AceQualifier==qualifier&&ace.AccessMask==access[i]&&
+                        ace.SecurityIdentifier.Value==expected[i],"component rights for "+key);
+                    var flags=key=="FolderAcl"?AceFlags.ContainerInherit|AceFlags.ObjectInherit:AceFlags.None;
+                    Check(ace.AceFlags==flags,"component inheritance for "+key);
+                }
+            }
+        }
+#endif
+    }
+}
+#endif

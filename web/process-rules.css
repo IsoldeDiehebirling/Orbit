@@ -1,0 +1,68 @@
+/* Keep the connection entry distinct from the destructive disconnect action. */
+#connectionsPage .cn-process {
+  display:flex;align-items:center;flex-wrap:wrap;gap:8px 13px;
+  margin:0 0 var(--cn-block);font-size:var(--cn-small);color:var(--muted);line-height:1.5
+}
+#connectionsPage .cn-process-edit {
+  gap:10px;color:var(--cyan);background:var(--chosen);border:1px solid var(--cn-rule);
+  min-height:var(--cn-control);padding:5px 13px;border-radius:9px;white-space:nowrap
+}
+#connectionsPage .cn-process-edit::after {
+  content:"";width:.42em;height:.42em;border:solid currentColor;border-width:1.5px 1.5px 0 0;
+  rotate:45deg;flex:none
+}
+#connectionsPage .cn-process-edit:disabled{color:var(--muted);opacity:.68}
+#connectionsPage .cn-process-edit:hover:not(:disabled){border-color:var(--cyan)}
+#clientDialog .pr-app{
+  min-width:0;max-width:100%;background:var(--soft);padding:0 14px;
+  border:1px solid var(--cl-line);border-radius:12px;scroll-margin:12px;
+  font-size:max(12px,.94em);line-height:1.5;overflow-wrap:anywhere
+}
+#clientDialog .pr-app[open]{border-color:color-mix(in srgb,var(--cyan) 35%,var(--cl-line))}
+#clientDialog .pr-app summary{padding:10px 0;color:var(--cyan);cursor:pointer}
+#clientDialog .pr-badge{float:right;color:var(--muted);font-size:max(12px,.91em)}
+#clientDialog .pr-editor{display:grid;gap:10px;padding:0 0 12px;grid-template-columns:minmax(0,1fr)}
+#clientDialog .pr-fields{
+  display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);align-items:end;gap:11px
+}
+#clientDialog .pr-app :is(label,.pr-order-field){color:var(--sub);min-width:0;font-size:max(12px,.97em)}
+#clientDialog .pr-app :is(select,input:not([type=checkbox])){
+  margin-top:4px;font-size:inherit;height:34px;min-width:0;text-overflow:ellipsis;
+  border-radius:8px;padding-inline:10px;color:var(--ink)
+}
+#clientDialog .pr-position {
+  display:grid;grid-template-columns:minmax(0,1fr) 34px 34px;align-items:end;gap:5px
+}
+#clientDialog .pr-position button.cl-btn{height:34px;width:34px;padding:0;font-size:16px}
+#clientDialog .pr-candidate {
+  display:block;min-width:0;padding:7px 10px;border-radius:7px;user-select:text;
+  background:var(--chosen);color:var(--cyan);font:13px/1.6 Consolas,"Microsoft YaHei UI",monospace;
+  word-break:break-word;unicode-bidi:isolate;white-space:pre-wrap
+}
+#clientDialog .pr-app :is([hidden],.pr-warn:empty,.pr-note:empty){display:none}
+#clientDialog #procRules p{margin:0;line-height:1.53}
+#clientDialog #procRules .pr-warn{color:var(--sub)}
+#clientDialog #procRules .pr-note[data-tone=ok]{color:var(--mint)}
+#clientDialog #procRules .pr-note{color:var(--ink)}
+#clientDialog #procRules :is(.pr-warn,.pr-note)[data-tone=warn]{
+  color:var(--yellow);padding-left:10px;border-inline-start:2px solid currentColor
+}
+#clientDialog .pr-actions{display:flex;gap:8px;flex-wrap:wrap}
+#clientDialog .pr-actions .cl-btn {min-height:34px;padding-inline:12px}
+#clientDialog :is(#procPreview,#procApply):not(:disabled){color:var(--cyan);background:var(--chosen)}
+#clientDialog #procUndo{margin-left:auto}
+#clientDialog .pr-scope{padding-top:7px;border-block-start:1px solid var(--cl-line)}
+@media(max-width:610px){
+  #clientDialog .pr-fields{grid-template-columns:minmax(0,1fr);gap:7px}
+  #clientDialog .pr-app{padding-inline:10px}
+  #clientDialog .pr-actions .cl-btn{padding-inline:9px}
+}
+@media(max-height:615px){
+  #clientDialog .pr-editor{gap:6px;padding-bottom:8px}
+  #clientDialog .pr-app summary{padding-block:7px}
+}
+@media(prefers-reduced-motion:no-preference){
+  :root[data-motion=full] #connectionsPage .cn-process-edit::after{transition:translate .15s ease-out}
+  :root[data-motion=full] #connectionsPage .cn-process-edit:is(:focus-visible,:hover):not(:disabled)::after{translate:2px 0}
+}
+

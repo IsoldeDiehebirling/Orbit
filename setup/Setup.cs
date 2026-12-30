@@ -1,0 +1,570 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+#if UNINSTALL
+[assembly: AssemblyTitle("星轨 6.0.0 · 卸载")]
+#else
+[assembly: AssemblyTitle("星轨 6.0.0 · 离线安装")]
+#endif
+[assembly: AssemblyProduct(OrbitSetup.Package.DisplayName)]
+[assembly: AssemblyVersion("6.0.0.0")]
+[assembly: AssemblyFileVersion("6.0.0.0")]
+
+namespace OrbitSetup
+{
+    internal static class Package
+    {
+        internal const string Version="6.0.0", DisplayName="星轨 "+Version+" · 澄境", Shortcut="星轨.lnk", VersionedShortcut=DisplayName+".lnk";
+        internal const string App="Orbit5.exe", Helper="Uninstall.exe", FolderName="Orbit5-"+Version;
+        internal const string List="SHA256SUMS.txt";
+        private static readonly UTF8Encoding Utf8=new UTF8Encoding(false,true);
+        private static readonly string[] Required={"Orbit5.exe","Orbit5.exe.config","web/index.html",
+            "geo/geoip.dat","geo/geosite.dat","tun/Orbit.Tun.exe","tun/wintun.dll","hy2/Orbit.Hy2.exe",
+            "compat/sing-box.exe","compat/GPL-3.0.txt","hy2/THIRD_PARTY_NOTICES.txt","quic/Orbit.Quic.dll"};
+
+        internal static string Target {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Programs",FolderName); }
+        }
+        internal static void Require(bool ok){if(!ok)throw new InvalidDataException();}
+        internal static string Hash(Stream input)
+        {
+            using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(input)).Replace("-","");
+        }
+        internal static bool SafeName(string name)
+        {
+            if(String.IsNullOrEmpty(name)||name.Length>125)return false;
+            foreach(string part in name.Split('/')){
+                if(!Regex.IsMatch(part,@"\A[\w-][\w.-]*\z")||part.EndsWith(".",StringComparison.Ordinal)||
+                    Regex.IsMatch(part,@"\A(?:CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³])(?:\.|\z)",
+                        RegexOptions.IgnoreCase|RegexOptions.CultureInvariant))return false;
+            }
+            return true;
+        }
+        // Inspect every ancestor before using it. Only new, empty staging
+        // directories and new files are created. Never repair in place.
+        internal static bool Exists(string path,bool directory)
+        {
+            FileAttributes a;
+            try{a=File.GetAttributes(path);}
+            catch(FileNotFoundException){return false;}
+            catch(DirectoryNotFoundException){return false;}
+            if((a&FileAttributes.ReparsePoint)!=0 || ((a&FileAttributes.Directory)!=0)!=directory)
+                throw new IOException();
+            return true;
+        }
+        internal static void Folder(string path,bool create)
+        {
+            if(String.IsNullOrEmpty(path)||!Regex.IsMatch(path,@"\A[A-Za-z]:\\")||
+                !String.Equals(path,Path.GetFullPath(path),StringComparison.OrdinalIgnoreCase))throw new IOException();
+            var dir=new DirectoryInfo(path);
+            if(dir.Parent!=null)Folder(dir.Parent.FullName,false);
+            if(Exists(path,true))return;
+            if(!create)throw new IOException();
+            Directory.CreateDirectory(path);
+            if(!Exists(path,true))throw new IOException();
+        }
+        // The uninstall helper receives this same immutable manifest as an
+        // embedded resource. It never trusts a list read back from disk.
+        internal static Dictionary<string,string> ParseList(Stream list)
+        {
+            Require(list!=null&&list.CanSeek&&list.Length>0&&list.Length<=128*1024);
+            var known=new Dictionary<string,string>(StringComparer.Ordinal);
+            var unique=new HashSet<string>(StringComparer.OrdinalIgnoreCase){List,Helper};
+            known.Add(List,Hash(list));
+            list.Position=0;
+            using(var input=new StreamReader(list,Utf8,false)){
+                string line;
+                while((line=input.ReadLine())!=null){
+                    Require(Regex.IsMatch(line,@"\A[A-F0-9]{64}  .+\z"));
+                    string key=line.Substring(66);
+                    Require(SafeName(key)&&unique.Add(key)&&known.Count<512);
+                    // Only the four released user-mode binaries belong here.
+                    Require(!Regex.IsMatch(key,@"\.(?:msi|msix|msp|bat|cmd|ps1|vbs|lnk|com|scr)\z",
+                        RegexOptions.IgnoreCase|RegexOptions.CultureInvariant));
+                    if(key.EndsWith(".exe",StringComparison.OrdinalIgnoreCase))Require(Required.Contains(key));
+                    known.Add(key,line.Substring(0,64));
+                }
+            }
+            Require(Required.All(known.ContainsKey));
+            return known;
+        }
+        private static Dictionary<string,string> ReadList(ZipArchive zip)
+        {
+            Require(zip.Entries.Count>0&&zip.Entries.Count<=512);
+            var unique=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            long bytes=0;
+            foreach(var item in zip.Entries){
+                Require(SafeName(item.FullName)&&unique.Add(item.FullName)&&
+                    item.Length>0&&item.Length<=128L*1024*1024&&(bytes+=item.Length)<=384L*1024*1024);
+            }
+            var list=zip.GetEntry(List);
+            Require(list!=null&&list.Length<=128*1024);
+            using(var data=new MemoryStream()){
+                using(var input=list.Open())CopyBounded(input,data,list.Length);
+                data.Position=0;
+                var known=ParseList(data);
+                Require(known.Count==zip.Entries.Count&&zip.Entries.All(item=>known.ContainsKey(item.FullName)));
+                return known;
+            }
+        }
+        private static void CopyBounded(Stream input,Stream output,long length)
+        {
+            byte[] buffer=new byte[65536];
+            while(length>0){
+                int count=input.Read(buffer,0,(int)Math.Min(length,buffer.Length));
+                Require(count>0);
+                output.Write(buffer,0,count);
+                length-=count;
+            }
+            Require(input.ReadByte()==-1);
+        }
+        private static void VerifyTree(string dir,string prefix,Dictionary<string,string> expected,ref int files)
+        {
+            foreach(string path in Directory.EnumerateFileSystemEntries(dir)){
+                string name=prefix+Path.GetFileName(path);
+                var attr=File.GetAttributes(path);
+                if((attr&FileAttributes.ReparsePoint)!=0)throw new IOException();
+                if((attr&FileAttributes.Directory)!=0){
+                    if(!expected.Keys.Any(n=>n.StartsWith(name+"/",StringComparison.Ordinal)))throw new IOException();
+                    VerifyTree(path,name+"/",expected,ref files);
+                }else{
+                    string hash;
+                    if(!expected.TryGetValue(name,out hash))throw new IOException();
+                    using(var input=File.OpenRead(path))if(input.Length>128L*1024*1024||Hash(input)!=hash)throw new IOException();
+                    files++;
+                }
+            }
+        }
+        private static void VerifyContents(string directory,Dictionary<string,string> known)
+        {
+            Folder(directory,false);
+            int files=0;
+            VerifyTree(directory,"",known,ref files);
+            if(files!=known.Count)throw new IOException();
+        }
+        // Only the official 5.3.0 portable payload and its optional installer
+        // helper qualify for restoring the old link. Anchor the manifest in
+        // this build and never trust an editable local list of files by itself.
+        internal static void VerifyPrevious530(string directory)
+        {
+            const string listHash="A254FF8932DE5B88B35BC770D8DAB26222CC13C7A45E560133D206F93E2BB53B";
+            const string helperHash="E6F4A5F1A572869FA3F511AA2B396221B8B7632784DCEB5DD0B33423F3EC44D3";
+            Folder(directory,false);
+            string list=Path.Combine(directory,List);
+            Require(Exists(list,false));
+            Dictionary<string,string> known;
+            using(var stream=File.OpenRead(list)){
+                Require(stream.Length<=128*1024&&Hash(stream)==listHash);
+                stream.Position=0;
+                known=ParseList(stream);
+            }
+            Require(known[App]==LoginMigration.Release530);
+            if(Exists(Path.Combine(directory,Helper),false))known.Add(Helper,helperHash);
+            VerifyContents(directory,known);
+        }
+        internal static void VerifyFolder(string directory,Dictionary<string,string> known,string version)
+        {
+            VerifyContents(directory,known);
+            string appPath=Path.Combine(directory,App),helperPath=Path.Combine(directory,Helper);
+            var name=AssemblyName.GetAssemblyName(appPath);
+            Require(version==Version&&name.Name=="Orbit5"&&name.Version.ToString()==version+".0"&&
+                FileVersionInfo.GetVersionInfo(appPath).FileVersion==version+".0");
+            var helper=AssemblyName.GetAssemblyName(helperPath);
+            Require(helper.Name=="Uninstall"&&helper.Version.ToString()==version+".0"&&
+                FileVersionInfo.GetVersionInfo(helperPath).FileVersion==version+".0");
+        }
+        private static Stream HelperResource()
+        {
+            var file=Assembly.GetExecutingAssembly().GetManifestResourceStream("Orbit.Uninstaller");
+            Require(file!=null&&file.Length>0&&file.Length<=4*1024*1024);
+            return file;
+        }
+
+        // Roll back known, intact files only. Never follow directory links,
+        // descend into foreign entries, or recursively remove a directory.
+        internal static void DeleteVerifiedFiles(string directory,Dictionary<string,string> known)
+        {
+            Folder(directory,false);
+            var folders=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach(var entry in known){
+                Require(SafeName(entry.Key));
+                string path=Path.Combine(directory,entry.Key.Replace('/','\\'));
+                string parent=Path.GetDirectoryName(path);
+                if(!Directory.Exists(parent))continue;
+                Folder(parent,false);
+                for(string p=parent;p!=directory;p=Path.GetDirectoryName(p))folders.Add(p);
+                if(!Exists(path,false))continue;
+                using(var stream=File.OpenRead(path))Require(stream.Length<=128L*1024*1024&&Hash(stream)==entry.Value);
+                File.Delete(path);
+            }
+            foreach(var folder in folders.OrderByDescending(p=>p.Length)){
+                Folder(folder,false);
+                Directory.Delete(folder,false);
+            }
+            Directory.Delete(directory,false);
+        }
+        // File indexers can briefly hold a file without FILE_SHARE_DELETE.
+        // Only retry a failed atomic rename. Recheck the entire tree and the
+        // absent destination each time, even if the very first rename failed.
+        internal static void CommitStage(Action verify,Action rename)
+        {
+            for(int attempt=0;;attempt++){
+                verify();
+                try { rename();return; }
+                catch(IOException e) { if(!TransientRename(e,attempt))throw; }
+                catch(UnauthorizedAccessException e) { if(!TransientRename(e,attempt))throw; }
+                System.Threading.Thread.Sleep(75<<attempt);
+            }
+        }
+        private static bool TransientRename(Exception e,int attempt)
+        {
+            if(attempt>=5)return false;
+            uint code=unchecked((uint)e.HResult);
+            return code==0x80070005u || code==0x80070020u || code==0x80070021u;
+        }
+        internal static string Extract(Stream payload,string checksum,string directory,string version,Action<int> progress)
+        {
+            Require(payload!=null&&payload.CanSeek&&payload.Length>0&&payload.Length<256L*1024*1024&&Hash(payload)==checksum);
+            payload.Position=0;
+            progress(9);
+            using(var zip=new ZipArchive(payload,ZipArchiveMode.Read,true,Utf8)){
+                var known=ReadList(zip);
+                using(var helper=HelperResource())
+                using(var digest=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("Orbit.UninstallerDigest"),Encoding.ASCII)){
+                    string expected=digest.ReadToEnd();
+                    Require(Hash(helper)==expected);
+                    known.Add(Helper,expected);
+                }
+                string stage=null;
+                bool created=false;
+                try{
+                    if(directory!=null){
+                        Require(Path.GetFileName(directory)==FolderName);
+                        string parent=Path.GetDirectoryName(directory);
+                        Folder(parent,true);
+                        if(Exists(directory,true)){
+                            VerifyFolder(directory,known,version);
+                            progress(100);
+                            return known[App];
+                        }
+                        stage=Path.Combine(parent,".orbit5-install-"+Guid.NewGuid().ToString("N"));
+                        if(Exists(stage,true))throw new IOException();
+                        Folder(stage,true);
+                        created=true;
+                    }
+                    long completed=0,total=zip.Entries.Sum(x=>x.Length);
+                    foreach(var item in zip.Entries){
+                        using(var input=item.Open()){
+                            if(stage==null)Require(Hash(input)==known[item.FullName]);
+                            else{
+                                string path=stage;
+                                var pieces=item.FullName.Split('/');
+                                for(int i=0;i<pieces.Length-1;i++){path=Path.Combine(path,pieces[i]);Folder(path,true);}
+                                using(var output=new FileStream(Path.Combine(path,pieces.Last()),FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                                    CopyBounded(input,output,item.Length);
+                                }
+                            }
+                        }
+                        completed+=item.Length;
+                        progress(10+(int)(completed*68/total));
+                    }
+                    if(stage!=null){
+                        using(var input=HelperResource())
+                        using(var output=new FileStream(Path.Combine(stage,Helper),FileMode.CreateNew,FileAccess.Write,FileShare.None))
+                            CopyBounded(input,output,input.Length);
+                        progress(95);
+                        CommitStage(delegate{
+                            VerifyFolder(stage,known,version);
+                            Folder(Path.GetDirectoryName(directory),false);
+                            if(Exists(directory,true))throw new IOException();
+                        },delegate{Directory.Move(stage,directory);});
+                        created=false;
+                    }
+                    progress(100);
+                    return known[App];
+                }finally{
+                    if(created){
+                        try{DeleteVerifiedFiles(stage,known);}
+                        catch(IOException){}catch(UnauthorizedAccessException){}catch(InvalidDataException){}
+                    }
+                }
+            }
+        }
+        internal static string Deploy(bool verifyOnly,Action<int> progress)
+        {
+            var assembly=Assembly.GetExecutingAssembly();
+            using(var zip=assembly.GetManifestResourceStream("Orbit.Payload"))
+            using(var hash=new StreamReader(assembly.GetManifestResourceStream("Orbit.Digest"),Encoding.ASCII))
+                return Extract(zip,hash.ReadToEnd(),verifyOnly?null:Target,Version,progress);
+        }
+
+        internal static int Code(Exception e){return e is InvalidDataException?3:e is UnauthorizedAccessException?5:4;}
+        internal static string Explain(int code)
+        {
+            switch(code){
+                case 0:return "桌面「星轨」已指向 "+Version+"，可以直接打开。";
+                case 3:return "安装包未通过完整性或版本校验。请重新获取安装包。";
+                case 5:return "当前账户无法访问目标目录。请检查文件夹权限。";
+                case 10:return "已安装，未能创建桌面入口。请从安装目录打开 Orbit5.exe。";
+                case 11:return "已安装，未能添加系统卸载项。如需卸载，请打开安装目录中的 Uninstall.exe。";
+                case 12:return "已安装。快捷方式及系统卸载项未创建，请从安装目录打开或卸载星轨。";
+                default:return "目标目录内容不符，或磁盘空间、文件占用影响安装。已有文件已保留。";
+            }
+        }
+    }
+
+#if !UNINSTALL
+    internal static class Style
+    {
+        internal static readonly Color Ink=Color.FromArgb(20,29,45), Detail=Color.FromArgb(79,94,115),
+            Blue=Color.FromArgb(0,108,225), Line=Color.FromArgb(218,229,243), Paper=Color.FromArgb(245,249,254);
+
+        internal static GraphicsPath Rounded(RectangleF rect,float radius)
+        {
+            var path=new GraphicsPath();
+            float d=radius*2;
+            path.AddArc(rect.X,rect.Y,d,d,180,90);
+            path.AddArc(rect.Right-d,rect.Y,d,d,270,90);
+            path.AddArc(rect.Right-d,rect.Bottom-d,d,d,0,90);
+            path.AddArc(rect.Left,rect.Bottom-d,d,d,90,90);
+            path.CloseFigure();
+            return path;
+        }
+    }
+
+    internal sealed class ActionButton : Button
+    {
+        private readonly bool primary;
+        private bool hover,down;
+        internal ActionButton(bool filled)
+        {
+            primary=filled;
+            SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer,true);
+            FlatStyle=FlatStyle.Flat;FlatAppearance.BorderSize=0;Cursor=Cursors.Hand;
+        }
+        protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);hover=true;Invalidate();}
+        protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);hover=down=false;Invalidate();}
+        protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);down=true;Invalidate();}
+        protected override void OnMouseUp(MouseEventArgs e){base.OnMouseUp(e);down=false;Invalidate();}
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g=e.Graphics;
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            g.Clear(Style.Paper);
+            float scale=Height/44f;
+            Color background=primary?
+                (!Enabled?Color.FromArgb(151,189,234):down?Color.FromArgb(0,85,185):hover?Color.FromArgb(0,122,250):Style.Blue):
+                (hover?Color.FromArgb(222,235,252):Color.FromArgb(233,240,250));
+            using(var path=Style.Rounded(new RectangleF(scale,scale,Width-2*scale,Height-2*scale),13f*scale))
+            using(var brush=new SolidBrush(background)){
+                g.FillPath(brush,path);
+                if(Focused&&ShowFocusCues)using(var pen=new Pen(primary?Color.Navy:Style.Blue,2f*scale))g.DrawPath(pen,path);
+            }
+            TextRenderer.DrawText(g,Text,Font,ClientRectangle,primary?Color.White:Enabled?Style.Ink:Style.Detail,
+                TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix);
+        }
+    }
+
+    internal sealed class Installer : Form
+    {
+        private readonly Label heading=new Label(),note=new Label();
+        private readonly Button go=new ActionButton(true),close=new ActionButton(false);
+        private readonly CheckBox link=new CheckBox();
+        private readonly Bitmap mark;
+        private int percent;
+        private bool busy,finished;
+        internal int Result=1;
+
+        private static Bitmap LoadMark()
+        {
+            // Framework Icon.ToBitmap treats some PNG-compressed ICO frames
+            // as bitmap pixels. Decode the embedded 256 px artwork directly.
+            using(var icon=Assembly.GetExecutingAssembly().GetManifestResourceStream("Orbit.Icon")){
+                if(icon==null||icon.Length<22)return null;
+                using(var reader=new BinaryReader(icon)){
+                    if(reader.ReadUInt16()!=0||reader.ReadUInt16()!=1)return null;
+                    int count=reader.ReadUInt16();
+                    for(int i=0;i<count&&6L+(i+1)*16L<=icon.Length;i++){
+                        icon.Position=6L+i*16L;
+                        if(reader.ReadUInt16()!=0)continue;
+                        icon.Position+=6;
+                        uint size=reader.ReadUInt32(),offset=reader.ReadUInt32();
+                        if(size<8||size>4*1024*1024||offset+(long)size>icon.Length)continue;
+                        icon.Position=offset;
+                        byte[] bytes=reader.ReadBytes((int)size);
+                        if(BitConverter.ToUInt32(bytes,0)!=0x474e5089u)continue;
+                        using(var png=new MemoryStream(bytes,false))
+                        using(var decoded=Image.FromStream(png,false,true))return new Bitmap(decoded);
+                    }
+                }
+            }
+            return null;
+        }
+
+        internal Installer(string destination)
+        {
+            Text="安装"+Package.DisplayName;
+            Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            mark=LoadMark();
+            SuspendLayout();
+            DoubleBuffered=true;
+            AutoScaleMode=AutoScaleMode.Dpi;AutoScaleDimensions=new SizeF(96,96);
+            Font=new Font("Microsoft YaHei UI",10f);
+            BackColor=Style.Paper;ForeColor=Style.Ink;
+            FormBorderStyle=FormBorderStyle.FixedDialog;StartPosition=FormStartPosition.CenterScreen;
+            MaximizeBox=false;ClientSize=new Size(552,404);
+            heading.Text=Package.DisplayName;heading.Font=new Font(Font.FontFamily,19,FontStyle.Bold);
+            heading.Bounds=new Rectangle(108,28,409,41);
+            var info=new Label{Text="版本 "+Package.Version+"    ·    Windows x64    ·    离线安装",
+                ForeColor=Style.Detail,Bounds=new Rectangle(111,72,408,24)};
+            var caption=new Label{Text="安装位置",BackColor=Color.White,ForeColor=Style.Detail,
+                Bounds=new Rectangle(48,130,442,25)};
+            var path=new TextBox{ReadOnly=true,Text=destination,Multiline=true,WordWrap=true,
+                BorderStyle=BorderStyle.None,ForeColor=Style.Ink,BackColor=Color.White,
+                Bounds=new Rectangle(50,157,452,45),TabStop=false,AccessibleName="安装位置"};
+            link.Text="使用统一的「星轨」桌面入口，备份已核实的旧快捷方式";link.Checked=true;
+            link.BackColor=Color.White;link.Bounds=new Rectangle(50,216,452,30);link.TabIndex=1;link.Cursor=Cursors.Hand;
+            note.Text="仅为当前账户安装，保留旧版、个人数据和网络设置。\n已开启的登录启动项通过核验后将指向 "+Package.Version+"。";
+            note.ForeColor=Style.Detail;note.Bounds=new Rectangle(31,274,490,64);
+            close.Text="取消";go.Text="安装星轨";close.TabIndex=2;go.TabIndex=0;
+            close.Bounds=new Rectangle(245,338,108,44);go.Bounds=new Rectangle(365,338,157,44);
+            foreach(var label in new[]{info,caption,note}){label.AutoSize=false;label.Font=Font;}
+            path.AutoSize=false;path.Font=Font;
+            Controls.AddRange(new Control[]{heading,info,caption,path,link,note,close,go});
+            go.Click+=Run;close.Click+=delegate{Close();};
+            FormClosing+=delegate(object s,FormClosingEventArgs e){if(busy)e.Cancel=true;};
+            AcceptButton=go;CancelButton=close;
+            ResumeLayout(false);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if(disposing&&mark!=null)mark.Dispose();
+            base.Dispose(disposing);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            var g=e.Graphics;
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+            g.ScaleTransform(ClientSize.Width/552f,ClientSize.Height/404f);
+            if(mark!=null)g.DrawImage(mark,new Rectangle(28,26,68,68));
+            else if(Icon!=null)g.DrawIcon(Icon,new Rectangle(38,35,48,48));
+            using(var path=Style.Rounded(new RectangleF(30,113,492,146),18))
+            using(var line=new Pen(Style.Line)){
+                g.FillPath(Brushes.White,path);
+                g.DrawPath(line,path);
+                g.DrawLine(line,50,206,502,206);
+            }
+            if(busy||finished){
+                using(var bar=new Pen(Style.Line,5){StartCap=LineCap.Round,EndCap=LineCap.Round})
+                using(var fill=new Pen(Style.Blue,5){StartCap=LineCap.Round,EndCap=LineCap.Round}){
+                    g.DrawLine(bar,36,359,208,359);
+                    if(percent>0)g.DrawLine(fill,36,359,36+172*percent/100f,359);
+                }
+            }
+        }
+
+        private void Progress(int value)
+        {
+            if(percent==value)return;
+            percent=value;
+            if(value>=95)note.Text="正在完成文件校验，准备系统入口…";
+            else if(value>=10)note.Text="正在展开程序文件…";
+            Invalidate();
+        }
+
+        private async void Run(object sender,EventArgs args)
+        {
+            if(busy)return;
+            if(finished){
+                try{
+                    using(Process.Start(new ProcessStartInfo(Path.Combine(Package.Target,Package.App)){
+                        UseShellExecute=false,WorkingDirectory=Package.Target})){}
+                    Close();
+                }catch{note.Text="未能打开星轨。请在安装目录检查 Orbit5.exe。";}
+                return;
+            }
+            busy=true;link.Enabled=go.Enabled=close.Enabled=false;
+            heading.Text="正在安装星轨";note.Text="正在核验安装包与版本…";
+            percent=0;go.Text="正在安装";Invalidate();
+            try{
+                var previous=WindowsLogin.Capture();
+                string appHash=await Task.Run(()=>Package.Deploy(false,v=>BeginInvoke((Action)(()=>Progress(v)))));
+                LoginResult login;
+                ShortcutResult shortcut;
+                Result=Program.Publish(link.Checked,previous,appHash,out login,out shortcut);
+                finished=true;heading.Text="安装完成";
+                note.Text=Package.Explain(Result);
+                if(Result==0&&shortcut==ShortcutResult.Skipped)note.Text="星轨 "+Package.Version+" 已安装到上方目录。";
+                if(shortcut==ShortcutResult.Versioned)note.Text=(Result==11?"系统卸载项未创建。":"")+
+                    "原同名入口已保留。请用「"+Package.DisplayName+"」。";
+                note.Text+=LoginMigration.Report(login);
+                go.Text="打开星轨";close.Text="完成";AcceptButton=close;close.Focus();
+            }catch(Exception e){
+                Result=Package.Code(e);heading.Text="安装未完成";note.Text=Package.Explain(Result);
+                go.Text="重试";link.Enabled=true;
+            }finally{busy=false;go.Enabled=close.Enabled=true;Invalidate();}
+        }
+    }
+
+    internal static class Program
+    {
+        // Non-interactive success codes 10/11/12 indicate the files have
+        // already been installed but a shell integration could not be created.
+        internal static int PublishedCode(bool registered,bool linked)
+        {
+            return registered?(linked?0:10):(linked?11:12);
+        }
+        internal static int Publish(bool shortcut,LoginState previous,string appHash,out LoginResult login,out ShortcutResult created)
+        {
+            bool registered=Registration.Add();
+            created=shortcut?ShortcutMigration.Publish(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                Package.Target,appHash):ShortcutResult.Skipped;
+            bool linked=created!=ShortcutResult.Failed;
+            login=LoginMigration.Upgrade(previous,Package.Target,appHash,LoginImage.Pin,WindowsLogin.Exchange);
+            return PublishedCode(registered,linked);
+        }
+
+        // The updater owns the restart. Verification never reads login state
+        // or touches the shell. Install captures the choice before extraction
+        // and uses only the hash returned by the verified embedded archive.
+        internal static int Command(string[] args,Func<LoginState> capture,Func<bool,string> deploy,
+            Func<LoginState,string,int> publish)
+        {
+            if(args.Length!=1||(args[0]!="--verify"&&args[0]!="--install-current-user"))return 2;
+            try{
+                bool verify=args[0]=="--verify";
+                LoginState before=verify?null:capture();
+                string hash=deploy(verify);
+                return verify?0:publish(before,hash);
+            }catch(Exception e){return Package.Code(e);}
+        }
+
+        [STAThread] public static int Main(string[] args)
+        {
+            if(args.Length!=0)return Command(args,WindowsLogin.Capture,verify=>Package.Deploy(verify,delegate{}),
+                (previous,hash)=>{LoginResult result;ShortcutResult shortcut;return Publish(true,previous,hash,out result,out shortcut);});
+            try{
+                Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
+                using(var ui=new Installer(Package.Target)){Application.Run(ui);return ui.Result;}
+            }catch(Exception e){return Package.Code(e);}
+        }
+    }
+#endif
+}

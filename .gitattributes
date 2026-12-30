@@ -1,0 +1,2 @@
+# The build verifies exact bytes for its manifests, dependencies and upstream sources.
+* -text

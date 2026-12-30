@@ -1,0 +1,145 @@
+/* The widget is its own native drag surface. No extra backdrop filter or frame. */
+body.prism-ready.compact #mini{
+  color-scheme:light;
+  --ink:#141a24;--muted:#4b596f;--cyan:#0564d6;
+  --mint:#1cbe58;--red:#c12b36;--yellow:#bc7304;
+  --mini-dim:#7b8ea6;--mini-lag:#804bf1;
+  --mini-download:#067cff;--mini-upload:#00a993;
+  --mini-card:linear-gradient(110deg,#ffffffed,#f7fbffdb);
+  --mini-edge:#fffffff2;--mini-hair:#27446724;
+  --mini-over:#38567816;--mini-active:#007aff1b;
+  grid-template-rows:37px minmax(0,1fr) 71px;
+  font:400 13px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI Variable Text","Segoe UI","PingFang SC","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
+  font-variant-numeric:tabular-nums;
+  color:var(--ink);border:0;
+  background:radial-gradient(ellipse 58% 106% at 0% 0%,#a9dcffbd,transparent 88%),
+    radial-gradient(ellipse 84% 108% at 100% 91%,#cbe6ffdf,transparent 90%),
+    radial-gradient(ellipse 67% 88% at 27% 108%,#dfe2ffb3,transparent 90%),
+    linear-gradient(140deg,#f5fbff,#f9fbff 46%,#e7efff);
+  box-shadow:inset 0 1px 0 var(--mini-edge);
+}
+body.prism-ready.compact[data-prism-theme="dark"] #mini{
+  color-scheme:dark;
+  --ink:#f6f8ff;--muted:#bec7dd;--cyan:#77bdff;
+  --mint:#36d76c;--red:#ff837d;--yellow:#ffc861;
+  --mini-dim:#97a7bf;--mini-lag:#bd8dff;
+  --mini-download:#2ca5ff;--mini-upload:#00ddc1;
+  --mini-card:linear-gradient(110deg,#ffffff12,#b3c3f113);
+  --mini-edge:#ffffff20;--mini-hair:#dae6ff26;
+  --mini-over:#ffffff17;--mini-active:#77bdff24;
+  background:radial-gradient(ellipse 56% 120% at 0% -12%,#12336eaa,transparent 90%),
+    radial-gradient(ellipse 68% 99% at 100% 80%,#193f7a55,transparent 90%),
+    linear-gradient(145deg,#202536,#171a2c 58%,#191834);
+}
+body.prism-ready.compact #mini{
+  & header{gap:16px;padding:4px 7px 0 16px;min-width:0}
+  & .brand{gap:7px;flex:none}
+  & .brand b{font-size:12px;font-weight:700;letter-spacing:.13em}
+  & .brand svg{width:22px;height:22px;padding:2px;background:linear-gradient(145deg,#6ae4ff,#0075ee 56%,#6941ff);border-radius:6px}
+  & .brand svg ellipse{stroke:white}
+  & .brand svg circle{fill:white}
+  & .brand[data-prism-logo] svg{display:none}
+  & .brand[data-prism-logo]::before{content:"";width:22px;height:22px;background:var(--mini-logo) center/contain no-repeat;filter:drop-shadow(0 1px 1px #01164b26)}
+  & #miniState{min-width:0;color:var(--muted);gap:7px;--dot:var(--mini-dim);font-size:12px}
+  & #miniState span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  & #miniState.up{--dot:var(--mint)}
+  & #miniState.down{--dot:var(--red);color:var(--red)}
+  & #miniState.wait{--dot:var(--yellow)}
+  & #miniState i{width:6px;height:6px;box-shadow:0 0 0 3px color-mix(in srgb,var(--dot) 12%,transparent)}
+  & .title-buttons{gap:2px;flex:none}
+  & .title-buttons button{height:30px;width:30px;border-radius:50%;color:var(--muted)}
+  & .title-buttons button svg{width:16px;height:16px;stroke-width:1.8}
+  & #miniPin[aria-pressed=true]{background:var(--mini-active);color:var(--cyan)}
+  & #miniPin[aria-pressed=true] svg{fill:color-mix(in srgb,var(--cyan) 26%,transparent)}
+  & .title-buttons button:hover{color:var(--ink);background:var(--mini-over)}
+  & .title-buttons button[data-win=close]:hover{color:white;background:#e34546}
+  & .title-buttons button:focus-visible{outline-color:var(--cyan);outline-offset:-1px}
+  & .title-buttons button:active{scale:.92}
+  & .mini-route{align-content:center;column-gap:10px;row-gap:3px;padding:0 20px 4px 19px}
+  & .mini-title{gap:8px}
+  & .mini-title strong{font-weight:680;font-size:23px;line-height:1.3;letter-spacing:-.015em}
+  & #miniTier{flex:none;max-width:min(78px,19vw);font-size:11px;font-weight:550;padding:2px 7px;color:var(--cyan);background:var(--mini-active);border:none;border-radius:999px}
+  & .mini-places{font-size:12px;color:var(--muted);gap:7px}
+  & .mini-places svg{width:15px;height:15px;color:var(--cyan)}
+  & #miniLatency{color:var(--muted);font-size:12px;line-height:1.3;align-self:center;text-align:right}
+  & #miniLatency strong{color:var(--ink);font-size:23px;font-weight:610;letter-spacing:-.03em;line-height:1.3;margin-right:4px}
+  & #miniLatency.timeout{color:var(--red)}
+  & #miniLatency:has(strong){display:flex;flex-direction:row;align-items:baseline;justify-content:flex-end;position:relative;align-self:start}
+  & #miniLatency:has(strong)::after{
+    content:"延迟";position:absolute;top:calc(100% + 3px);right:0;
+    display:block;font-size:12px;line-height:16px;text-align:right;
+  }
+  & #miniLatency:has(strong)::before{
+    content:"";position:absolute;top:calc(100% + 3px);right:29px;display:block;width:16px;height:16px;
+    background:var(--mini-lag);
+    mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-linecap='round' stroke-width='1.65'%3E%3Cpath d='M3.4 15a8 8 0 1 1 13.2 0M10 4.9v.6M5.7 7l.5.5M4.2 11.3h.8M15 11.3h.8M10 11.3l4-4.6'/%3E%3Ccircle cx='10' cy='11.3' r='1'/%3E%3C/svg%3E") center/contain no-repeat;
+  }
+  & .mini-rates{
+    position:relative;margin:0 8px 8px;background:var(--mini-card);
+    border:1px solid var(--mini-edge);border-radius:17px;box-shadow:inset 0 1px 1px var(--mini-edge),0 3px 14px #1a345409;
+    grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;
+  }
+  & .mini-rates::after{
+    content:"";position:absolute;inset:12px auto 12px 50%;width:1px;background:var(--mini-hair)
+  }
+  & .mini-rates>div{
+    position:relative;padding:26px 12px 0 13px;display:flex;align-items:baseline;justify-content:flex-start;
+    gap:4px;border:0;color:var(--muted);min-width:0;--mini-chart:var(--mini-download);
+  }
+  & #miniUp{--mini-chart:var(--mini-upload);color:var(--muted);border:0}
+  & .mini-rates>div::before{
+    content:"下载";position:absolute;top:8px;left:36px;font-size:12px;line-height:17px;
+  }
+  & #miniUp::before{content:"上传"}
+  & .mini-rates svg{
+    position:absolute;top:8px;left:13px;width:17px;height:17px;padding:2px;color:var(--mini-chart);
+    background:color-mix(in srgb,var(--mini-chart) 13%,transparent);border-radius:50%;stroke-width:2
+  }
+  & .mini-rates strong{font-size:21px;line-height:1.35;letter-spacing:-.03em;color:var(--ink);font-weight:610;white-space:nowrap}
+  & .mini-rates small{font-size:11px;font-weight:500;color:var(--muted);line-height:1.15;padding:0}
+  & .mini-rates canvas{align-self:center;margin:-26px 0 0 auto;width:78px;min-width:0;height:32px}
+  @media(max-width:375px){
+    & header{gap:12px;padding-inline:11px 5px}
+    & .title-buttons{gap:0}
+    & .title-buttons button{width:28px;height:28px}
+    & .mini-route{padding-inline:14px}
+    & .mini-rates{margin-inline:5px}
+    & .mini-rates>div{padding-inline:9px}
+    & .mini-rates svg{left:9px}
+    & .mini-rates>div::before{left:31px}
+    & .mini-rates strong{font-size:19px}
+  }
+  @media(max-width:320px){
+    & .brand b{display:none}
+    & #miniTier{max-width:14vw}
+  }
+  @media(max-height:166px){
+    grid-template-rows:33px minmax(0,1fr) 63px;
+    & header{padding-top:1px}
+    & .mini-route{row-gap:1px;padding-bottom:3px}
+    & .mini-title strong,& #miniLatency strong{font-size:20px}
+    & #miniLatency:has(strong)::before,& #miniLatency:has(strong)::after{top:calc(100% + 1px)}
+    & .mini-rates{margin-bottom:5px}
+    & .mini-rates>div{padding-top:24px}
+    & .mini-rates svg,& .mini-rates>div::before{top:6px}
+    & .mini-rates strong{font-size:19px}
+    & .mini-rates canvas{height:27px;margin-top:-24px}
+  }
+  @media(max-height:145px){
+    grid-template-rows:31px minmax(0,1fr) 60px;
+    & .mini-route{padding-bottom:1px}
+    & .mini-title strong,& #miniLatency strong{font-size:18px}
+    & .mini-rates>div{padding-top:22px}
+    & .mini-rates svg,& .mini-rates>div::before{top:5px}
+    & .mini-rates canvas{margin-top:-22px}
+  }
+  @media(prefers-reduced-motion:no-preference){
+    & .title-buttons button{transition:background-color .15s,scale .16s cubic-bezier(.2,.76,.25,1)}
+  }
+  @media(forced-colors:active){
+    & .mini-rates{border:1px solid CanvasText}
+    & #miniState i,& .mini-rates::after,& #miniLatency::before{background:CanvasText}
+    & #miniPin[aria-pressed=true]{outline:1px solid Highlight;outline-offset:-2px}
+  }
+}
+

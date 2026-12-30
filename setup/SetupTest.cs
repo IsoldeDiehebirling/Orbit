@@ -1,0 +1,857 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows.Forms;
+
+namespace OrbitSetup
+{
+    // All writable paths are injected under the supplied scratch directory.
+    // No app launch, installed product, real registry, desktop, proxy or service.
+    internal static class SetupTest
+    {
+        private static int checks;
+        private static void Check(bool value){if(!value)throw new Exception("failed check "+(checks+1));checks++;}
+        private static void Reject(Action action){
+            try{action();}catch(IOException){checks++;return;}catch(InvalidDataException){checks++;return;}
+            throw new Exception("unexpected success "+(checks+1));
+        }
+
+        private static void CheckRegistration(string target)
+        {
+            Check(Registration.Record==@"Software\Microsoft\Windows\CurrentVersion\Uninstall\Orbit5-6.0.0");
+            Check(Registration.LoginName=="Orbit5");
+            var fields=Registration.Values(target);
+            foreach(var version in new[]{"5.0.0","5.0.1","5.1.0","5.2.0","5.2.1","5.3.0"}){
+                string prior=Path.Combine(Path.GetDirectoryName(target),"Orbit5-"+version);
+                Check(!Registration.Matches(Registration.Values(prior),target));
+                Check(!Registration.IsLogin("\""+Path.Combine(prior,"Orbit5.exe")+"\" --login",target));
+                var staleVersion=Registration.Values(target);
+                staleVersion["DisplayVersion"]=version;
+                Check(!Registration.Matches(staleVersion,target));
+            }
+            Check(Registration.Matches(fields,target));
+            Check((string)fields["DisplayName"]=="星轨 6.0.0 · 澄境");
+            Check((string)fields["DisplayVersion"]=="6.0.0");
+            Check((string)fields["UninstallString"]=="\""+Path.Combine(target,"Uninstall.exe")+"\"");
+            Check((string)fields["DisplayIcon"]==Path.Combine(target,"Orbit5.exe")+",0");
+            fields["DisplayVersion"]="4.3.2";
+            Check(!Registration.Matches(fields,target));
+            fields=Registration.Values(target);
+            fields.Add("other","preserve");
+            Check(!Registration.Matches(fields,target));
+            fields=Registration.Values(target);
+            fields["UninstallString"]="\""+Path.Combine(target,"other.exe")+"\"";
+            Check(!Registration.Matches(fields,target));
+            string login="\""+Path.Combine(target,"Orbit5.exe")+"\" --login";
+            Check(Registration.IsLogin(login,target));
+            Check(!Registration.IsLogin(login+" --extra",target));
+            Check(!Registration.IsLogin(login.Replace("Orbit5.exe","Orbit4.exe"),target));
+            Check(!Registration.IsLogin(login,target+"-other"));
+        }
+
+        // Pure upgrade contract. Runs without touching known folders,
+        // starting the application, or creating Windows shortcuts or keys.
+        private static void CheckStageCommit()
+        {
+            int verified=0,moved=0;
+            Action verify=()=>verified++;
+            Package.CommitStage(verify,delegate{
+                Check(verified==++moved);
+                if(moved==1)throw new IOException("access",unchecked((int)0x80070005));
+                if(moved==2)throw new IOException("sharing",unchecked((int)0x80070020));
+                if(moved==3)throw new IOException("lock",unchecked((int)0x80070021));
+            });
+            Check(verified==4&&moved==4);
+            // Another process has changed the verified state during the wait.
+            verified=moved=0;
+            Reject(()=>Package.CommitStage(delegate{
+                if(++verified>1)throw new InvalidDataException();
+            },delegate{moved++;throw new UnauthorizedAccessException();}));
+            Check(verified==2&&moved==1);
+            // Existing destinations, failed verification and permanent locks
+            // must not turn into an overwrite or an unbounded retry loop.
+            verified=moved=0;
+            Reject(()=>Package.CommitStage(verify,delegate{
+                moved++;throw new IOException("exists",unchecked((int)0x800700b7));
+            }));
+            Check(verified==1&&moved==1);
+            verified=moved=0;
+            Reject(()=>Package.CommitStage(delegate{
+                verified++;throw new IOException("verify",unchecked((int)0x80070020));
+            },()=>moved++));
+            Check(verified==1&&moved==0);
+            verified=moved=0;
+            Reject(()=>Package.CommitStage(verify,delegate{
+                moved++;throw new IOException("locked",unchecked((int)0x80070020));
+            }));
+            Check(verified==6&&moved==6);
+        }
+
+        private static void CheckContract()
+        {
+            const string target=@"X:\Fixture\Programs\Orbit5-6.0.0";
+            const string previous=@"X:\Fixture\Programs\Orbit5-5.0.0";
+            string application=Path.Combine(target,"Orbit5.exe");
+            string oldApplication=Path.Combine(previous,"Orbit5.exe");
+            Check(Assembly.GetExecutingAssembly().GetName().Version.ToString()=="6.0.0.0");
+            Check(Package.Version=="6.0.0"&&Package.FolderName=="Orbit5-6.0.0");
+            Check(Package.Shortcut=="星轨.lnk"&&Package.VersionedShortcut=="星轨 6.0.0 · 澄境.lnk");
+            Func<string,string,string,string,string,int,int,int,bool> matches=(exe,args,desc,cwd,icon,idx,style,hotkey)=>
+                OrbitShortcut.Matches(exe,args,desc,cwd,icon,idx,style,hotkey,target,Package.Version);
+            Check(matches(application,"",Package.DisplayName,target,application,0,1,0));
+            Check(!matches(application," --login",Package.DisplayName,target,application,0,1,0));
+            Check(!matches(application,"","星轨 5.0 · 澄境",target,application,0,1,0));
+            Check(!matches(application,"",Package.DisplayName,previous,application,0,1,0));
+            Check(!matches(oldApplication,"",Package.DisplayName,target,application,0,1,0));
+            Check(!matches(application,"",Package.DisplayName,target,oldApplication,0,1,0));
+            Check(!matches(application,"",Package.DisplayName,target,application,1,1,0));
+            Check(!matches(application,"",Package.DisplayName,target,application,0,3,0));
+            Check(!matches(application,"",Package.DisplayName,target,application,0,1,8));
+            Check(LoginMigration.PreviousInstallations().SequenceEqual(new[]{"5.3.0","5.2.1","5.2.0","5.1.0","5.0.1"}));
+            CheckRegistration(target);
+
+            int verify=0,install=0,shell=0,snapshots=0;
+            string digest=new string('A',64);
+            var state=new LoginState("\""+oldApplication+"\" --login",0);
+            Func<LoginState> capture=()=>{snapshots++;return state;};
+            Func<bool,string> deploy=inspect=>{if(inspect)verify++;else install++;return digest;};
+            Func<LoginState,string,int> publish=(prior,hash)=>{shell++;return prior==state&&hash==digest?10:4;};
+            Check(Program.Command(new[]{"--verify"},capture,deploy,publish)==0);
+            Check(verify==1&&install==0&&shell==0&&snapshots==0);
+            Check(Program.Command(new[]{"--install-current-user"},capture,deploy,publish)==10);
+            Check(verify==1&&install==1&&shell==1&&snapshots==1);
+            Check(Program.Command(new[]{"--verify","--install-current-user"},capture,deploy,publish)==2);
+            Check(Program.Command(new[]{"--unexpected"},capture,deploy,publish)==2);
+            Check(Program.Command(new string[0],capture,deploy,publish)==2);
+            Check(verify==1&&install==1&&shell==1&&snapshots==1);
+            Check(Program.Command(new[]{"--install-current-user"},capture,v=>{throw new InvalidDataException();},publish)==3);
+            Check(Program.Command(new[]{"--install-current-user"},capture,v=>{throw new IOException();},publish)==4);
+            Check(Program.Command(new[]{"--install-current-user"},capture,v=>{throw new UnauthorizedAccessException();},publish)==5);
+            Check(shell==1);
+            Check(Program.PublishedCode(true,true)==0);
+            Check(Program.PublishedCode(true,false)==10);
+            Check(Program.PublishedCode(false,true)==11);
+            Check(Program.PublishedCode(false,false)==12);
+        }
+
+        private static void CheckLoginMigration()
+        {
+            const string target=@"X:\Fixture\Programs\Orbit5-6.0.0";
+            const string portable=@"D:\应用\星轨 5.0\Orbit5.exe";
+            const string installed=@"X:\Fixture\Programs\Orbit5-5.0.1\Orbit5.exe";
+            const string recent=@"X:\Fixture\Programs\Orbit5-5.1.0\Orbit5.exe";
+            const string latest=@"X:\Fixture\Programs\Orbit5-5.2.0\Orbit5.exe";
+            const string patched=@"X:\Fixture\Programs\Orbit5-5.2.1\Orbit5.exe";
+            const string unified=@"X:\Fixture\Programs\Orbit5-5.3.0\Orbit5.exe";
+            string app=Path.Combine(target,Package.App);
+            Func<string,string> cmd=path=>"\""+path+"\" --login";
+            string digest=new string('C',64);
+            var enabled=new LoginState(cmd(portable),2);
+            var next=new LoginState(cmd(app),2);
+            var foreign=new LoginState(cmd(installed),2);
+            var from510=new LoginState(cmd(recent),2);
+            var from520=new LoginState(cmd(latest),2);
+            var from521=new LoginState(cmd(patched),2);
+            var from530=new LoginState(cmd(unified),2);
+            var disabled=new byte[12];disabled[0]=3;
+            var active=new byte[12];active[0]=2;
+            Check(WindowsLogin.DecodeApproval(0,null)==0);
+            Check(WindowsLogin.DecodeApproval(3,active)==2);
+            Check(WindowsLogin.DecodeApproval(3,disabled)==-1);
+            Check(WindowsLogin.DecodeApproval(1,active)==-1);
+            active[0]=6;
+            Check(WindowsLogin.DecodeApproval(3,active)==6);
+            active[4]=1;
+            Check(WindowsLogin.DecodeApproval(3,active)==-1);
+            Check(WindowsLogin.DecodeApproval(3,new byte[1])==-1);
+            var raw=Encoding.Unicode.GetBytes(enabled.Command+"\0");
+            Check(WindowsLogin.DecodeCommand(1,raw)==enabled.Command);
+            Check(WindowsLogin.DecodeCommand(2,raw)=="");
+            Check(WindowsLogin.DecodeCommand(1,Encoding.Unicode.GetBytes(enabled.Command))=="");
+            Check(WindowsLogin.DecodeCommand(1,Encoding.Unicode.GetBytes(enabled.Command+"\0extra\0"))=="");
+            Check(WindowsLogin.DecodeCommand(1,null)==null);
+            Check(LoginMigration.PathFromCommand(cmd(portable))==portable);
+            Check(LoginMigration.PathFromCommand(cmd(installed))==installed);
+            Check(LoginMigration.PathFromCommand(cmd(recent))==recent);
+            Check(LoginMigration.PathFromCommand(cmd(latest))==latest);
+            Check(LoginMigration.PathFromCommand(cmd(patched))==patched);
+            Check(LoginMigration.PathFromCommand(cmd(unified))==unified);
+            foreach(string invalid in new[]{null,"",portable+" --login",cmd(portable)+" ",cmd(portable)+" --extra",
+                cmd(portable).Replace("--login","--LOGIN"),cmd(portable).Replace(" --login","  --login"),
+                cmd(@"\\server\share\Orbit5.exe"),cmd(@"\\?\D:\Orbit5.exe"),cmd(@"D:\app\..\Orbit5.exe"),
+                cmd(@"D:\app\.\Orbit5.exe"),cmd(@"D:\app/Orbit5.exe"),cmd(@"D:\app\\Orbit5.exe"),
+                cmd(@"D:\app.\Orbit5.exe"),cmd(@"D:\app \Orbit5.exe"),cmd(@"D:\app:stream\Orbit5.exe"),
+                cmd(@"%LOCALAPPDATA%\Orbit5.exe"),cmd(@"C:\Orbit4.exe"),cmd(@"C:\app\Orbit5.exe.cmd"),
+                cmd("C:\\x\0y\\Orbit5.exe"),cmd(@"C:\"+new string('x',250)+@"\Orbit5.exe")})
+                Check(LoginMigration.PathFromCommand(invalid)==null);
+            Check(LoginMigration.Trusted(portable,LoginMigration.Portable500,"Orbit5","5.0.0.0","5.0.0.0"));
+            Check(LoginMigration.Trusted(installed,LoginMigration.Release501,"Orbit5","5.0.1.0","5.0.1.0"));
+            Check(LoginMigration.Trusted(recent,LoginMigration.Release510,"Orbit5","5.1.0.0","5.1.0.0"));
+            Check(LoginMigration.Trusted(portable,LoginMigration.Release510,"Orbit5","5.1.0.0","5.1.0.0"));
+            Check(!LoginMigration.Trusted(installed,LoginMigration.Release510,"Orbit5","5.1.0.0","5.1.0.0"));
+            Check(!LoginMigration.Trusted(recent,LoginMigration.Release501,"Orbit5","5.0.1.0","5.0.1.0"));
+            Check(!LoginMigration.Trusted(recent,LoginMigration.Release510,"Orbit5","5.1.0.0","5.1.1.0"));
+            Check(!LoginMigration.Trusted(recent,LoginMigration.Release510,"Orbit5","5.1.1.0","5.1.1.0"));
+            Check(!LoginMigration.Trusted(recent,LoginMigration.Release510,"Orbit4","5.1.0.0","5.1.0.0"));
+            Check(!LoginMigration.Trusted(recent,LoginMigration.Release510.ToLowerInvariant(),"Orbit5","5.1.0.0","5.1.0.0"));
+            Check(!LoginMigration.Trusted(recent,digest,"Orbit5","5.1.0.0","5.1.0.0"));
+            Check(LoginMigration.Trusted(latest,LoginMigration.Release520,"Orbit5","5.2.0.0","5.2.0.0"));
+            Check(LoginMigration.Trusted(portable,LoginMigration.Release520,"Orbit5","5.2.0.0","5.2.0.0"));
+            Check(!LoginMigration.Trusted(recent,LoginMigration.Release520,"Orbit5","5.2.0.0","5.2.0.0"));
+            Check(!LoginMigration.Trusted(latest,LoginMigration.Release510,"Orbit5","5.1.0.0","5.1.0.0"));
+            Check(!LoginMigration.Trusted(latest,LoginMigration.Release520,"Orbit5","5.2.0.0","6.0.0.0"));
+            Check(!LoginMigration.Trusted(latest,LoginMigration.Release520,"Orbit5","6.0.0.0","6.0.0.0"));
+            Check(!LoginMigration.Trusted(latest,LoginMigration.Release520,"Orbit4","5.2.0.0","5.2.0.0"));
+            Check(!LoginMigration.Trusted(latest,LoginMigration.Release520.ToLowerInvariant(),"Orbit5","5.2.0.0","5.2.0.0"));
+            Check(!LoginMigration.Trusted(latest,digest,"Orbit5","5.2.0.0","5.2.0.0"));
+            Check(!LoginMigration.Trusted(app,LoginMigration.Release520,"Orbit5","5.2.0.0","5.2.0.0"));
+            Check(LoginMigration.Trusted(patched,LoginMigration.Release521,"Orbit5","5.2.1.0","5.2.1.0"));
+            Check(LoginMigration.Trusted(portable,LoginMigration.Release521,"Orbit5","5.2.1.0","5.2.1.0"));
+            Check(!LoginMigration.Trusted(latest,LoginMigration.Release521,"Orbit5","5.2.1.0","5.2.1.0"));
+            Check(!LoginMigration.Trusted(patched,LoginMigration.Release520,"Orbit5","5.2.0.0","5.2.0.0"));
+            Check(!LoginMigration.Trusted(patched,LoginMigration.Release521,"Orbit5","5.2.1.0","6.0.0.0"));
+            Check(!LoginMigration.Trusted(patched,LoginMigration.Release521,"Orbit5","6.0.0.0","6.0.0.0"));
+            Check(!LoginMigration.Trusted(patched,LoginMigration.Release521,"Orbit4","5.2.1.0","5.2.1.0"));
+            Check(!LoginMigration.Trusted(patched,LoginMigration.Release521.ToLowerInvariant(),"Orbit5","5.2.1.0","5.2.1.0"));
+            Check(!LoginMigration.Trusted(patched,digest,"Orbit5","5.2.1.0","5.2.1.0"));
+            Check(!LoginMigration.Trusted(app,LoginMigration.Release521,"Orbit5","5.2.1.0","5.2.1.0"));
+            Check(LoginMigration.Trusted(unified,LoginMigration.Release530,"Orbit5","5.3.0.0","5.3.0.0"));
+            Check(LoginMigration.Trusted(portable,LoginMigration.Release530,"Orbit5","5.3.0.0","5.3.0.0"));
+            Check(!LoginMigration.Trusted(patched,LoginMigration.Release530,"Orbit5","5.3.0.0","5.3.0.0"));
+            Check(!LoginMigration.Trusted(unified,LoginMigration.Release521,"Orbit5","5.2.1.0","5.2.1.0"));
+            Check(!LoginMigration.Trusted(unified,LoginMigration.Release530,"Orbit5","5.3.0.0","6.0.0.0"));
+            Check(!LoginMigration.Trusted(unified,LoginMigration.Release530,"Orbit5","6.0.0.0","6.0.0.0"));
+            Check(!LoginMigration.Trusted(unified,LoginMigration.Release530,"Orbit4","5.3.0.0","5.3.0.0"));
+            Check(!LoginMigration.Trusted(unified,LoginMigration.Release530.ToLowerInvariant(),"Orbit5","5.3.0.0","5.3.0.0"));
+            Check(!LoginMigration.Trusted(unified,digest,"Orbit5","5.3.0.0","5.3.0.0"));
+            Check(!LoginMigration.Trusted(app,LoginMigration.Release530,"Orbit5","5.3.0.0","5.3.0.0"));
+            Check(!LoginMigration.Trusted(installed,digest,"Orbit5","5.0.1.0","5.0.1.0"));
+            Check(!LoginMigration.Trusted(installed,LoginMigration.Release501,"Other","5.0.1.0","5.0.1.0"));
+            Check(!LoginMigration.Trusted(installed,LoginMigration.Release501,"Orbit5","6.0.0.0","6.0.0.0"));
+            Check(!LoginMigration.Trusted(installed,LoginMigration.Release501,"Orbit5","5.0.1.0","6.0.0.0"));
+            Check(!LoginMigration.Trusted(installed.Replace("5.0.1","5.1.1"),LoginMigration.Release501,
+                "Orbit5","5.0.1.0","5.0.1.0"));
+            Check(!LoginMigration.Trusted(app,LoginMigration.Portable500,"Orbit5","5.0.0.0","5.0.0.0"));
+
+            int opened=0,writes=0;
+            Func<string,string,IDisposable> pin=(path,hash)=>{
+                opened++;
+                if((path==portable||path==installed||path==recent||path==latest||path==patched||path==unified)&&hash==null)return new MemoryStream();
+                if(path==app&&hash==digest)return new MemoryStream();
+                return null;
+            };
+            Func<LoginState,string,bool> replace=(before,value)=>{
+                writes++;
+                return (before==enabled||before==foreign||before==from510||before==from520||before==from521||before==from530)&&value==next.Command;
+            };
+            foreach(var before in new[]{null,new LoginState(null,0),new LoginState(enabled.Command,-1),
+                new LoginState(enabled.Command+" extra",2),new LoginState("",2),next,
+                new LoginState(from510.Command,-1),new LoginState(from510.Command+" --extra",2),
+                new LoginState(from520.Command,-1),new LoginState(from520.Command+" --extra",2),
+                new LoginState(from521.Command,-1),new LoginState(from521.Command+" --extra",2),
+                new LoginState(from530.Command,-1),new LoginState(from530.Command+" --extra",2)})
+                Check(LoginMigration.Upgrade(before,target,digest,pin,replace)!=LoginResult.Migrated);
+            Check(opened==0&&writes==0);
+            Check(LoginMigration.Upgrade(new LoginState(cmd(@"C:\Other\Orbit5.exe"),0),target,digest,pin,replace)==LoginResult.Skipped);
+            Check(LoginMigration.Upgrade(enabled,target,new string('F',64),pin,replace)==LoginResult.Skipped);
+            Check(LoginMigration.Upgrade(enabled,target,digest,(path,hash)=>{throw new IOException();},replace)==LoginResult.Skipped);
+            Check(LoginMigration.Upgrade(enabled,target.Replace("6.0.0","5.0.1"),digest,pin,replace)==LoginResult.Skipped);
+            Check(writes==0);
+            Check(LoginMigration.Upgrade(enabled,target,digest,pin,replace)==LoginResult.Migrated);
+            Check(LoginMigration.Upgrade(foreign,target,digest,pin,replace)==LoginResult.Migrated);
+            Check(LoginMigration.Upgrade(from510,target,digest,pin,replace)==LoginResult.Migrated);
+            Check(LoginMigration.Upgrade(from520,target,digest,pin,replace)==LoginResult.Migrated);
+            Check(LoginMigration.Upgrade(from521,target,digest,pin,replace)==LoginResult.Migrated);
+            Check(LoginMigration.Upgrade(from530,target,digest,pin,replace)==LoginResult.Migrated);
+            Check(writes==6);
+            Check(LoginMigration.Upgrade(enabled,target,digest,pin,(before,value)=>false)==LoginResult.Skipped);
+            Check(LoginMigration.Upgrade(enabled,target,digest,pin,(before,value)=>{throw new UnauthorizedAccessException();})==LoginResult.Skipped);
+
+            // Exercise the transaction guard without ever opening the real Run
+            // key. A staged value is invisible to the fake live store until
+            // commit. Every competing edit, cancellation and failure wins.
+            LoginState live=enabled,staged=null;
+            int commits=0,stages=0;
+            Func<LoginState> read=()=>staged??live;
+            Func<string,bool> stage=value=>{stages++;staged=new LoginState(value,live.Approval);return true;};
+            Func<bool> commit=()=>{commits++;live=staged;staged=null;return true;};
+            foreach(var changed in new[]{foreign,from510,from520,from521,from530,next,new LoginState(null,0),new LoginState(enabled.Command,-1),
+                new LoginState(enabled.Command,0),new LoginState(enabled.Command.ToUpperInvariant(),2)}){
+                live=changed;
+                Check(!WindowsLogin.ConditionalChange(enabled,next.Command,read,stage,commit));
+                Check(live==changed);
+            }
+            Check(commits==0&&stages==0);
+            live=enabled;
+            Check(!WindowsLogin.ConditionalChange(enabled,next.Command,read,value=>false,commit));
+            Check(!WindowsLogin.ConditionalChange(enabled,next.Command,read,value=>{staged=foreign;return true;},commit));
+            Check(commits==0&&live==enabled);staged=null;
+            Check(!WindowsLogin.ConditionalChange(enabled,next.Command,read,stage,()=>false));
+            Check(commits==0&&live==enabled);staged=null;
+            Check(WindowsLogin.ConditionalChange(enabled,next.Command,read,stage,commit));
+            Check(next.Matches(live)&&commits==1);
+            Func<LoginState,string,bool> remove=(before,value)=>WindowsLogin.ConditionalChange(before,value,read,stage,commit);
+            Check(LoginMigration.RemoveOwned(enabled,target,remove));
+            Check(LoginMigration.RemoveOwned(foreign,target,remove));
+            Check(LoginMigration.RemoveOwned(from510,target,remove));
+            Check(LoginMigration.RemoveOwned(from520,target,remove));
+            Check(LoginMigration.RemoveOwned(from521,target,remove));
+            Check(LoginMigration.RemoveOwned(from530,target,remove));
+            Check(LoginMigration.RemoveOwned(new LoginState(next.Command,-1),target,remove));
+            Check(LoginMigration.RemoveOwned(new LoginState(next.Command+" --extra",2),target,remove));
+            Check(LoginMigration.RemoveOwned(new LoginState(next.Command.ToUpperInvariant(),2),target,remove));
+            Check(commits==1&&next.Matches(live));
+            live=foreign;
+            Check(!LoginMigration.RemoveOwned(next,target,remove));
+            Check(live==foreign&&commits==1);
+            live=next;
+            Check(LoginMigration.RemoveOwned(next,target,remove));
+            Check(commits==2&&live.Command==null);
+        }
+
+        private static string[] CheckPrevious(string[] args,int index)
+        {
+            if(args.Length==index)return new string[0];
+            int count=args.Length-index-1;
+            Check((count>=2&&count<=6)&&args[index]=="--previous-apps");
+            string[] hashes={LoginMigration.Portable500,LoginMigration.Release501,LoginMigration.Release510,LoginMigration.Release520,LoginMigration.Release521,LoginMigration.Release530};
+            string[] images=args.Skip(index+1).ToArray();
+            string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"history")+Path.DirectorySeparatorChar;
+            for(int i=0;i<images.Length;i++){
+                string path=images[i];
+                // check-setup.ps1 produces these copies in the unique harness
+                // directory. Never pin an installed executable supplied directly.
+                Check(Path.GetFullPath(path)==path&&path.StartsWith(root,StringComparison.OrdinalIgnoreCase));
+                Package.Folder(Path.GetDirectoryName(path),false);
+                Check(Package.Exists(path,false));
+                using(var file=File.OpenRead(path))Check(Package.Hash(file)==hashes[i]);
+                using(var locked=LoginImage.Pin(path,null))Check(locked!=null);
+                Reject(()=>{using(LoginImage.Pin(path,hashes[i])){}});
+            }
+            return images;
+        }
+
+        // Both sides are isolated files, and all Run/StartupApproved state is
+        // simulated. The production pin and conditional exchange guards execute
+        // together for direct upgrades from every available historical version.
+        private static void CheckImageUpgrade(string prior,string target,string currentHash)
+        {
+            string binary=Path.Combine(target,Package.App);
+            string command="\""+prior+"\" --login",next="\""+binary+"\" --login";
+            string beforeHash;
+            using(var stream=File.OpenRead(prior))beforeHash=Package.Hash(stream);
+            foreach(int marker in new[]{0,2,6}){
+                var before=new LoginState(command,marker);
+                LoginState live=before,staged=null;
+                int changes=0;
+                Func<LoginState,string,bool> exchange=(snapshot,value)=>{
+                    Check(snapshot==before&&value==next);
+                    // Inspection is never performed against the actual installed app.
+                    foreach(string path in new[]{prior,binary})
+                        Reject(()=>{using(File.Open(path,FileMode.Open,FileAccess.Write,FileShare.ReadWrite)){}});
+                    return WindowsLogin.ConditionalChange(snapshot,value,()=>staged??live,
+                        cmd=>{staged=new LoginState(cmd,live.Approval);return true;},
+                        ()=>{live=staged;staged=null;changes++;return true;});
+                };
+                Check(LoginMigration.Upgrade(before,target,currentHash,LoginImage.Pin,exchange)==LoginResult.Migrated);
+                Check(live.Command==next&&live.Approval==marker&&changes==1);
+                // Reinstalling the new version must not re-enable or rewrite.
+                Check(LoginMigration.Upgrade(live,target,currentHash,LoginImage.Pin,exchange)==LoginResult.Unchanged);
+                var edited=new LoginState(command+" --custom",marker);
+                live=edited;
+                Check(LoginMigration.Upgrade(before,target,currentHash,LoginImage.Pin,exchange)==LoginResult.Skipped);
+                Check(live==edited&&changes==1);
+                live=new LoginState(command,-1);
+                Check(LoginMigration.Upgrade(before,target,currentHash,LoginImage.Pin,exchange)==LoginResult.Skipped);
+                Check(live.Command==command&&live.Approval==-1&&changes==1);
+                Check(LoginMigration.Upgrade(live,target,currentHash,LoginImage.Pin,exchange)==LoginResult.Unchanged);
+                Check(LoginMigration.Upgrade(edited,target,currentHash,LoginImage.Pin,exchange)==LoginResult.Skipped);
+                Check(LoginMigration.Upgrade(before,target,new string('A',64),LoginImage.Pin,exchange)==LoginResult.Skipped);
+                Check(changes==1);
+            }
+            using(var stream=File.OpenRead(prior))Check(Package.Hash(stream)==beforeHash);
+        }
+
+        private static string Digest(string path)
+        {
+            using(var input=File.OpenRead(path))return Package.Hash(input);
+        }
+
+        [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+        private static extern bool CreateHardLinkW(string name,string existing,IntPtr security);
+
+        // Use the historical installer writer, independently of the new
+        // in-memory producer. All targets are private harness artifacts.
+        private static void PreviousLink(string file,string directory,string version,string arguments="")
+        {
+            dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true));
+            try{
+                dynamic link=shell.CreateShortcut(file);
+                try{
+                    string app=Path.Combine(directory,Package.App);
+                    link.TargetPath=app;
+                    link.WorkingDirectory=directory;
+                    link.Description="星轨 "+version+" · 澄境";
+                    link.IconLocation=app+",0";
+                    if(arguments!="")link.Arguments=arguments;
+                    link.Save();
+                }finally{Marshal.FinalReleaseComObject(link);}
+            }finally{Marshal.FinalReleaseComObject(shell);}
+        }
+
+        private static void CheckPublishedLink(string file,string directory,string expectedName=Package.DisplayName)
+        {
+            dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true));
+            try{
+                dynamic link=shell.CreateShortcut(file);
+                try{
+                    string app=Path.Combine(directory,Package.App);
+                    Check(String.Equals((string)link.TargetPath,app,StringComparison.OrdinalIgnoreCase));
+                    Check(String.Equals((string)link.WorkingDirectory,directory,StringComparison.OrdinalIgnoreCase));
+                    Check((string)link.Description==expectedName);
+                    Check(String.Equals(((string)link.IconLocation).Replace(", ",","),app+",0",StringComparison.OrdinalIgnoreCase));
+                    Check(String.IsNullOrEmpty((string)link.Arguments)&&String.IsNullOrEmpty((string)link.Hotkey));
+                    Check((int)link.WindowStyle==1);
+                }finally{Marshal.FinalReleaseComObject(link);}
+            }finally{Marshal.FinalReleaseComObject(shell);}
+        }
+
+        private static void CheckDesktopMigration(string root,string target,string hash,string[] images)
+        {
+            string test=Path.Combine(root,"Shortcuts");
+            Directory.CreateDirectory(test);
+            string main=Path.Combine(test,Package.Shortcut);
+            string fallback=Path.Combine(test,Package.VersionedShortcut);
+            Func<ShortcutResult> publish=()=>ShortcutMigration.Publish(test,target,hash);
+            Check(ShortcutMigration.Publish(test,target,null)==ShortcutResult.Failed);
+            Check(ShortcutMigration.Publish(test,target,new string('0',64))==ShortcutResult.Failed);
+            Check(!Directory.EnumerateFileSystemEntries(test).Any());
+            File.WriteAllText(main,"foreign file");
+            Check(publish()==ShortcutResult.Versioned);
+            CheckPublishedLink(fallback,target);
+            Check(publish()==ShortcutResult.Versioned);
+            Check(Directory.GetFiles(test,"*.lnk").Length==2);
+            Check(ShortcutMigration.Remove(test,target));
+            Check(File.ReadAllText(main)=="foreign file"&&!File.Exists(fallback));
+            File.WriteAllText(fallback,"second conflict");
+            Check(publish()==ShortcutResult.Failed);
+            Check(File.ReadAllText(main)=="foreign file"&&File.ReadAllText(fallback)=="second conflict");
+            File.Delete(main);
+            File.Delete(fallback);
+
+            PreviousLink(main,target,Package.Version,"--custom");
+            string edited=Digest(main);
+            Check(publish()==ShortcutResult.Versioned);
+            Check(ShortcutMigration.Remove(test,target));
+            Check(Digest(main)==edited&&!File.Exists(fallback));
+            File.Delete(main);
+            // A customized RunAs flag must veto a match even if the rest
+            // of the shortcut and the program metadata are unchanged.
+            var bytes=OrbitShortcut.Create(target);
+            bytes[21]|=0x20;
+            File.WriteAllBytes(main,bytes);
+            Check(publish()==ShortcutResult.Versioned);
+            Check(ShortcutMigration.Remove(test,target));
+            Check(File.ReadAllBytes(main).SequenceEqual(bytes));
+            File.Delete(main);
+
+            PreviousLink(main,target,Package.Version);
+            string alias=Path.Combine(test,"Secondary.lnk");
+            if(CreateHardLinkW(alias,main,IntPtr.Zero)){
+                string hardLinked=Digest(main);
+                Check(publish()==ShortcutResult.Versioned);
+                Check(!ShortcutMigration.Remove(test,target));
+                Check(Digest(main)==hardLinked&&Digest(alias)==hardLinked&&!File.Exists(fallback));
+                File.Delete(alias);
+            }
+            File.SetAttributes(main,FileAttributes.ReadOnly);
+            try{
+                Check(publish()==ShortcutResult.Versioned);
+                Check(!ShortcutMigration.Remove(test,target));
+                Check(File.Exists(main)&&!File.Exists(fallback));
+            }finally{File.SetAttributes(main,FileAttributes.Normal);}
+            File.Delete(main);
+
+            // Competing launches must converge to one usable name. Each
+            // STA performs its own COM initialization in the test process.
+            var results=new ShortcutResult[4];
+            var workers=new List<System.Threading.Thread>();
+            for(int i=0;i<results.Length;i++){
+                int id=i;
+                var thread=new System.Threading.Thread(()=>{results[id]=publish();});
+                thread.SetApartmentState(System.Threading.ApartmentState.STA);
+                workers.Add(thread);
+                thread.Start();
+            }
+            foreach(var worker in workers)Check(worker.Join(10000));
+            Check(results.All(v=>v==ShortcutResult.Unified));
+            Check(!File.Exists(fallback)&&Directory.GetFiles(test).Length==1);
+
+            Check(publish()==ShortcutResult.Unified);
+            CheckPublishedLink(main,target);
+            string first=Digest(main);
+            Check(publish()==ShortcutResult.Unified&&Digest(main)==first);
+            using(var pinned=LoginImage.PinShortcut(main)){
+                Reject(()=>File.Move(main,main+".other"));
+                Reject(()=>{using(File.Open(main,FileMode.Open,FileAccess.Write,FileShare.ReadWrite)){ }});
+                Check(OrbitShortcut.VersionOf(pinned,target)==Package.Version);
+            }
+            Check(ShortcutMigration.Remove(test,target));
+            Check(!Directory.EnumerateFileSystemEntries(test).Any());
+
+            if(images.Length<2)return;
+            // Model the real local installation hierarchy. WSH writes
+            // 0x40DF here, rather than 0xDF in a plain scratch directory.
+            // This process alone gets the synthetic profile value.
+            string profile=Path.Combine(root,"Profile");
+            Directory.CreateDirectory(profile);
+            string actual=Environment.GetEnvironmentVariable("USERPROFILE");
+            try{
+                Environment.SetEnvironmentVariable("USERPROFILE",profile);
+                CheckArchivedLinks(Path.Combine(profile,"AppData","Local"),target,hash,images,test,main,fallback);
+            }finally{Environment.SetEnvironmentVariable("USERPROFILE",actual);}
+        }
+
+        private static void CheckArchivedLinks(string unit,string target,string hash,string[] images,string test,string main,string fallback)
+        {
+            // The earlier root contains unrelated preserved placeholders.
+            // Use a second installation tree to exercise genuine upgrades.
+            string newer=Path.Combine(unit,"Programs",Package.FolderName);
+            string cache=Path.Combine(unit,"Orbit5Shortcuts","Previous");
+            Directory.CreateDirectory(newer);
+            string fixture=Path.Combine(newer,Package.App);
+            File.Copy(Path.Combine(target,Package.App),fixture);
+            Func<ShortcutResult> upgrade=()=>ShortcutMigration.Publish(test,newer,hash);
+            var backups=new Dictionary<string,string>();
+            string oldDirectory=null,oldVersion=null,oldShortcut=null;
+            foreach(string prior in images.Skip(1)){
+                string dir=Path.GetDirectoryName(prior);
+                string version=Path.GetFileName(dir).Substring("Orbit5-".Length);
+                string previous=Path.Combine(unit,"Programs","Orbit5-"+version);
+                Directory.CreateDirectory(previous);
+                File.Copy(prior,Path.Combine(previous,Package.App));
+                string filename="星轨 "+version+" · 澄境.lnk";
+                string link=Path.Combine(test,filename);
+                PreviousLink(link,previous,version);
+                byte[] bytes=File.ReadAllBytes(link);
+                Check(BitConverter.ToUInt32(bytes,20)==0x40DF);
+                Check(Encoding.ASCII.GetString(bytes).IndexOf("%USERPROFILE%",StringComparison.OrdinalIgnoreCase)>=0);
+                using(var held=LoginImage.PinShortcut(link))Check(OrbitShortcut.VersionOf(held,newer)==version);
+                backups.Add(filename,Digest(link));
+                oldDirectory=previous;oldVersion=version;oldShortcut=link;
+            }
+            File.WriteAllText(main,"occupied");
+            File.WriteAllText(fallback,"occupied fallback");
+            Check(upgrade()==ShortcutResult.Failed);
+            foreach(var item in backups)Check(Digest(Path.Combine(test,item.Key))==item.Value);
+            File.Delete(main);File.Delete(fallback);
+            string blocked=Path.GetDirectoryName(cache);
+            File.WriteAllText(blocked,"unrelated name");
+            Check(upgrade()==ShortcutResult.Unified);
+            foreach(var item in backups)Check(Digest(Path.Combine(test,item.Key))==item.Value);
+            Check(File.ReadAllText(blocked)=="unrelated name");
+            File.Delete(blocked);
+            Check(upgrade()==ShortcutResult.Unified);
+            CheckPublishedLink(main,newer);
+            Check(Directory.GetFiles(test,"*.lnk").Length==1);
+            foreach(var item in backups)Check(Digest(Path.Combine(cache,item.Key))==item.Value);
+            Check(upgrade()==ShortcutResult.Unified);
+            Check(Directory.GetFiles(cache).Length==backups.Count);
+            Check(ShortcutMigration.Remove(test,newer));
+            Check(!File.Exists(main));
+            // 5.3 switched from WSH to an in-memory shell stream and the
+            // unified desktop name. Retain the older WSH coverage above.
+            if(oldVersion=="5.3.0")File.WriteAllBytes(main,OrbitShortcut.Create(oldDirectory,oldVersion));
+            else PreviousLink(main,oldDirectory,oldVersion);
+            string old=Digest(main);
+            Check(ShortcutMigration.Remove(test,newer));
+            Check(Digest(main)==old);
+            Check(upgrade()==ShortcutResult.Unified);
+            CheckPublishedLink(main,newer);
+            Check(Directory.GetFiles(cache).Length==backups.Count+1);
+            Check(Directory.GetFiles(cache).Any(path=>Digest(path)==old));
+            foreach(var item in backups)Check(Digest(Path.Combine(cache,item.Key))==item.Value);
+
+            PreviousLink(oldShortcut,oldDirectory,oldVersion,"--custom");
+            string customized=Digest(oldShortcut);
+            Check(upgrade()==ShortcutResult.Unified&&Digest(oldShortcut)==customized);
+            File.Delete(oldShortcut);
+            PreviousLink(oldShortcut,oldDirectory,oldVersion);
+            string original=Digest(oldShortcut);
+            using(File.Open(oldShortcut,FileMode.Open,FileAccess.Read,FileShare.Read))
+                Check(upgrade()==ShortcutResult.Unified);
+            Check(Digest(oldShortcut)==original);
+            string latest=Path.Combine(oldDirectory,Package.App);
+            string legitimate=latest+".intact";
+            File.Move(latest,legitimate);
+            Check(upgrade()==ShortcutResult.Unified&&Digest(oldShortcut)==original);
+            File.WriteAllText(latest,"replaced executable");
+            Check(upgrade()==ShortcutResult.Unified&&Digest(oldShortcut)==original);
+            File.Delete(latest);File.Move(legitimate,latest);
+            Check(upgrade()==ShortcutResult.Unified&&!File.Exists(oldShortcut));
+            Check(Directory.GetFiles(cache).Length==backups.Count+2);
+            Check(Digest(fixture)==hash);
+            if(oldVersion=="5.3.0")CheckRollback(test,main,cache,newer,oldDirectory,upgrade);
+            File.Delete(fixture);
+            Check(ShortcutMigration.Remove(test,newer));
+            Check(!Directory.EnumerateFileSystemEntries(test).Any());
+            foreach(string prior in images.Skip(1)){
+                string copied=Path.Combine(unit,"Programs",Path.GetFileName(Path.GetDirectoryName(prior)),Package.App);
+                Check(Digest(copied)==Digest(prior));
+                File.Delete(copied);
+            }
+        }
+
+        private static void CheckRollback(string desktop,string main,string cache,string current,string previous,
+            Func<ShortcutResult> upgrade)
+        {
+            const string caption="星轨 5.3.0 · 澄境";
+            string binary=Path.Combine(previous,Package.App);
+            byte[] genuine=OrbitShortcut.Create(previous,"5.3.0");
+            // The copied image does not constitute a complete installation.
+            // Production must not restore it or search through random backups.
+            bool restored;
+            Check(ShortcutMigration.Remove(desktop,current,Package.VerifyPrevious530,out restored));
+            Check(!restored&&!File.Exists(main));
+            Reject(()=>Package.VerifyPrevious530(previous));
+            string list=Path.Combine(previous,Package.List);
+            File.WriteAllText(list,LoginMigration.Release530+"  "+Package.App+"\n");
+            Reject(()=>Package.VerifyPrevious530(previous));
+            File.Delete(list);
+            int validations=0;
+            // Model an intact payload separately from the real executable,
+            // archive, file identity, link validation and no-replace moves.
+            Action<string> valid=directory=>{
+                Check(directory==previous);
+                Reject(()=>{using(File.Open(binary,FileMode.Open,FileAccess.Write,FileShare.ReadWrite)){ }});
+                validations++;
+            };
+            Func<string> publish=()=>{
+                File.WriteAllBytes(main,genuine);
+                Check(upgrade()==ShortcutResult.Unified);
+                CheckPublishedLink(main,current);
+                string id;
+                using(var file=LoginImage.PinShortcut(main))id=LoginImage.ShortcutId(file);
+                string saved=Directory.GetFiles(cache,"*"+id+".lnk").Single();
+                Check(File.ReadAllBytes(saved).SequenceEqual(genuine));
+                return saved;
+            };
+            string archive=publish();
+            Check(ShortcutMigration.Remove(desktop,current,valid,out restored));
+            Check(restored&&validations==1&&File.ReadAllBytes(archive).SequenceEqual(genuine));
+            CheckPublishedLink(main,previous,caption);
+            Check(ShortcutMigration.Remove(desktop,current,valid,out restored));
+            Check(!restored&&validations==1&&File.Exists(main));
+            File.Delete(main);
+
+            // An unrelated clean install must not inherit a stale backup.
+            Check(upgrade()==ShortcutResult.Unified);
+            Check(ShortcutMigration.Remove(desktop,current,valid,out restored));
+            Check(!restored&&validations==1&&!File.Exists(main));
+            archive=publish();
+            PreviousLink(archive,previous,"5.3.0","--custom");
+            string changed=Digest(archive);
+            Check(ShortcutMigration.Remove(desktop,current,valid,out restored));
+            Check(!restored&&validations==1&&!File.Exists(main)&&Digest(archive)==changed);
+            archive=publish();
+            string intact=binary+".intact";
+            File.Move(binary,intact);
+            File.WriteAllText(binary,"replacement");
+            Check(ShortcutMigration.Remove(desktop,current,valid,out restored));
+            Check(!restored&&validations==1&&!File.Exists(main)&&File.Exists(archive));
+            File.Delete(binary);
+            File.Move(intact,binary);
+
+            archive=publish();
+            PreviousLink(main,current,Package.Version,"--custom");
+            changed=Digest(main);
+            Check(ShortcutMigration.Remove(desktop,current,valid,out restored));
+            Check(!restored&&validations==1&&Digest(main)==changed&&File.Exists(archive));
+            File.Delete(main);
+            Check(!Directory.EnumerateFileSystemEntries(desktop).Any());
+        }
+
+        private static void CheckPreview(string root)
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            using(var ui=new Installer(@"C:\Users\Orbit\AppData\Local\Programs\Orbit5-6.0.0")){
+                var handle=ui.Handle;
+                ui.PerformLayout();
+                Check(handle!=IntPtr.Zero);
+                foreach(Control control in ui.Controls)Check(control.Handle!=IntPtr.Zero);
+                using(var bitmap=new Bitmap(ui.Width,ui.Height)){
+                    ui.DrawToBitmap(bitmap,new Rectangle(Point.Empty,ui.Size));
+                    bitmap.Save(Path.Combine(root,"setup-preview.png"),System.Drawing.Imaging.ImageFormat.Png);
+                }
+                foreach(Control control in ui.Controls)
+                    Check(ui.ClientRectangle.Contains(control.Bounds));
+            }
+        }
+
+        [STAThread] public static int Main(string[] args)
+        {
+            try{return Run(args);}
+            catch(Exception e){Console.Error.WriteLine(e);return 1;}
+        }
+
+        private static int Run(string[] args)
+        {
+            if(args.Length==1&&args[0]=="--verify")return Program.Main(args);
+            CheckContract();
+            CheckStageCommit();
+            CheckLoginMigration();
+            if(args.Length>0&&args[0]=="--previous-apps"){
+                var prior=CheckPrevious(args,0);
+                Console.WriteLine("PASS "+prior.Length+" prior release images and upgrade guards | "+checks+" checks");
+                return 0;
+            }
+            if(args.Length==1&&args[0]=="--contract-only"){
+                Console.WriteLine("PASS Orbit "+Package.Version+" updater and side-by-side contract | "+checks+" checks");
+                return 0;
+            }
+            if(args.Length==0||!Path.IsPathRooted(args[0]))return 2;
+            string[] images=CheckPrevious(args,1);
+            var root=Path.Combine(args[0],"sandbox-"+Guid.NewGuid().ToString("N"));
+            var target=Path.Combine(root,"Programs",Package.FolderName);
+            var desktop=Path.Combine(root,"Links");
+            var temp=Path.Combine(root,"Temp");
+            var old=Path.Combine(root,"Programs","Orbit4-4.3.2");
+            var previous=Path.Combine(root,"Programs","Orbit5-5.0.0");
+            var previous501=Path.Combine(root,"Programs","Orbit5-5.0.1");
+            var previous510=Path.Combine(root,"Programs","Orbit5-5.1.0");
+            var previous520=Path.Combine(root,"Programs","Orbit5-5.2.0");
+            var previous521=Path.Combine(root,"Programs","Orbit5-5.2.1");
+            var previous530=Path.Combine(root,"Programs","Orbit5-5.3.0");
+            var data=Path.Combine(root,"Orbit5");
+            foreach(var folder in new[]{root,desktop,temp,old,previous,previous501,previous510,previous520,previous521,previous530,data})Directory.CreateDirectory(folder);
+            Environment.SetEnvironmentVariable("TEMP",temp);
+            Environment.SetEnvironmentVariable("TMP",temp);
+            var preserved=new[]{Path.Combine(old,"Orbit4.exe"),Path.Combine(root,"Orbit4-userdata"),
+                Path.Combine(previous,"Orbit5.exe"),Path.Combine(previous,"Uninstall.exe"),Path.Combine(desktop,"星轨 5.0 · 澄境.lnk"),
+                Path.Combine(previous501,"Orbit5.exe"),Path.Combine(previous501,"Uninstall.exe"),Path.Combine(desktop,"星轨 5.0.1 · 澄境.lnk"),
+                Path.Combine(previous510,"Orbit5.exe"),Path.Combine(previous510,"Uninstall.exe"),Path.Combine(desktop,"星轨 5.1.0 · 澄境.lnk"),
+                Path.Combine(previous520,"Orbit5.exe"),Path.Combine(previous520,"Uninstall.exe"),Path.Combine(desktop,"星轨 5.2.0 · 澄境.lnk"),
+                Path.Combine(previous521,"Orbit5.exe"),Path.Combine(previous521,"Uninstall.exe"),Path.Combine(desktop,"星轨 5.2.1 · 澄境.lnk"),
+                Path.Combine(previous530,"Orbit5.exe"),Path.Combine(previous530,"Uninstall.exe"),Path.Combine(desktop,"星轨 5.3.0 · 澄境.lnk"),
+                Path.Combine(desktop,"星轨 4.3.2.lnk"),Path.Combine(data,"preferences.txt"),
+                Path.Combine(data,"profiles.v1.dpapi"),Path.Combine(data,"network-v1.dpapi")};
+            foreach(var file in preserved)File.WriteAllText(file,"untouched");
+            foreach(var invalid in new[]{"/root","../bad","a\\..\\b","a//b","bad.","x:y","a/a::$DATA","CON.txt",
+                "nul","LPT1.txt","a/Desktop.ini/..","a/b ",".hidden","./foo.exe","\\\\server\\share"})
+                Check(!Package.SafeName(invalid));
+            Check(Package.SafeName("星轨6.0使用指南.md")&&Package.SafeName("web/index.html"));
+            Check(Package.SafeName("docs/legacy4/星轨使用指南.md"));
+            Check(Package.FolderName=="Orbit5-6.0.0"&&Package.Shortcut=="星轨.lnk");
+            Check(Program.Main(new[]{"--install-current-user","--verify"})==2);
+            Check(Program.Main(new[]{"--verify"})==0);
+            CheckRegistration(target);
+            CheckPreview(args[0]);
+            var app=Assembly.GetExecutingAssembly();
+            string sum;
+            using(var input=new StreamReader(app.GetManifestResourceStream("Orbit.Digest")))sum=input.ReadToEnd();
+            using(var zip=app.GetManifestResourceStream("Orbit.Payload"))
+                Reject(()=>Package.Extract(zip,new string('0',64),null,Package.Version,delegate{}));
+            using(var zip=app.GetManifestResourceStream("Orbit.Payload"))
+                Reject(()=>Package.Extract(zip,sum,old,Package.Version,delegate{}));
+            using(var zip=app.GetManifestResourceStream("Orbit.Payload"))
+                Reject(()=>Package.Extract(zip,sum,previous,Package.Version,delegate{}));
+            using(var zip=app.GetManifestResourceStream("Orbit.Payload"))
+                Reject(()=>Package.Extract(zip,sum,previous501,Package.Version,delegate{}));
+            using(var zip=app.GetManifestResourceStream("Orbit.Payload"))
+                Reject(()=>Package.Extract(zip,sum,previous510,Package.Version,delegate{}));
+            using(var zip=app.GetManifestResourceStream("Orbit.Payload"))
+                Reject(()=>Package.Extract(zip,sum,previous520,Package.Version,delegate{}));
+            using(var zip=app.GetManifestResourceStream("Orbit.Payload"))
+                Reject(()=>Package.Extract(zip,sum,previous521,Package.Version,delegate{}));
+            using(var zip=app.GetManifestResourceStream("Orbit.Payload"))
+                Reject(()=>Package.Extract(zip,sum,previous530,Package.Version,delegate{}));
+            using(var zip=app.GetManifestResourceStream("Orbit.Payload"))
+            using(var archive=new ZipArchive(zip,ZipArchiveMode.Read)){
+                string list;
+                using(var reader=new StreamReader(archive.GetEntry(Package.List).Open()))list=reader.ReadToEnd();
+                foreach(string bad in new[]{"../other","Uninstall.exe","Orbit4.exe","Orbit5.MSI","setup.ps1","orbit5.EXE","unknown.exe"}){
+                    byte[] bytes=Encoding.UTF8.GetBytes(list.TrimEnd()+"\n"+new string('0',64)+"  "+bad+"\n");
+                    Reject(()=>Package.ParseList(new MemoryStream(bytes)));
+                }
+                // A rejected application version must leave no staging folder.
+                using(var input=app.GetManifestResourceStream("Orbit.Payload"))
+                    Reject(()=>Package.Extract(input,sum,target,"5.0.1",delegate{}));
+                Check(!Directory.Exists(target));
+                Check(Directory.GetDirectories(Path.GetDirectoryName(target)).Length==7);
+                string verifiedHash=null;
+                Action deploy=delegate{
+                    int value=0;
+                    using(var input=app.GetManifestResourceStream("Orbit.Payload"))
+                        verifiedHash=Package.Extract(input,sum,target,Package.Version,i=>{Check(i>=value&&i<=100);value=i;});
+                    Check(value==100);
+                };
+                deploy();
+                var binary=Path.Combine(target,Package.App);
+                var helper=Path.Combine(target,Package.Helper);
+                var original=File.GetLastWriteTimeUtc(binary);
+                deploy();
+                Check(original==File.GetLastWriteTimeUtc(binary));
+                Check(AssemblyName.GetAssemblyName(binary).Version.ToString()=="6.0.0.0");
+                Check(System.Diagnostics.FileVersionInfo.GetVersionInfo(binary).FileVersion=="6.0.0.0");
+                using(var pinned=LoginImage.Pin(binary,verifiedHash))Check(pinned!=null);
+                Reject(()=>{using(LoginImage.Pin(binary,null)){}});
+                Reject(()=>{using(LoginImage.Pin(binary,new string('0',64))){}});
+                Check(AssemblyName.GetAssemblyName(helper).Name=="Uninstall");
+                Check(AssemblyName.GetAssemblyName(helper).Version.ToString()=="6.0.0.0");
+                Check(System.Diagnostics.FileVersionInfo.GetVersionInfo(helper).FileVersion=="6.0.0.0");
+                foreach(var image in images)CheckImageUpgrade(image,target,verifiedHash);
+                foreach(var earlier in new[]{previous,previous501,previous510,previous520,previous521,previous530}){
+                    Check(ShortcutMigration.Publish(desktop,earlier,verifiedHash)==ShortcutResult.Failed);
+                    Check(!ShortcutMigration.Remove(desktop,earlier));
+                }
+                Check(ShortcutMigration.Publish(desktop,target,verifiedHash)==ShortcutResult.Unified);
+                Check(ShortcutMigration.Publish(desktop,target,verifiedHash)==ShortcutResult.Unified);
+                Check(Directory.GetFiles(desktop,"*.lnk").Length==8);
+                Check(File.Exists(Path.Combine(desktop,Package.Shortcut)));
+                CheckDesktopMigration(root,target,verifiedHash,images);
+                var helperAssembly=Assembly.Load(File.ReadAllBytes(helper));
+                var expected=Uninstaller.Expected(target,helperAssembly);
+                Check(expected.Count==archive.Entries.Count+1);
+                Action uninstall=()=>Check(Uninstaller.RemoveFiles(target,temp,expected));
+                Reject(()=>Uninstaller.RemoveFiles(old,temp,expected));
+                Reject(()=>Uninstaller.RemoveFiles(previous,temp,expected));
+                Reject(()=>Uninstaller.RemoveFiles(previous501,temp,expected));
+                Reject(()=>Uninstaller.RemoveFiles(previous510,temp,expected));
+                Reject(()=>Uninstaller.RemoveFiles(previous520,temp,expected));
+                Reject(()=>Uninstaller.RemoveFiles(previous521,temp,expected));
+                Reject(()=>Uninstaller.RemoveFiles(previous530,temp,expected));
+                var extra=Path.Combine(target,"unknown.txt");
+                File.WriteAllText(extra,"extra");
+                Reject(deploy);
+                Reject(uninstall);
+                Check(File.ReadAllText(extra)=="extra");
+                File.Move(extra,Path.Combine(root,"preserved.txt"));
+                var modified=Path.Combine(target,"web","index.html");
+                var html=File.ReadAllBytes(modified);
+                File.AppendAllText(modified,"fixture changed",Encoding.UTF8);
+                Reject(deploy);
+                Reject(uninstall);
+                Check(File.ReadAllText(modified).EndsWith("fixture changed",StringComparison.Ordinal));
+                File.WriteAllBytes(modified,html);
+                using(File.Open(binary,FileMode.Open,FileAccess.Read,FileShare.None))Reject(uninstall);
+                Check(File.Exists(helper));
+                uninstall();
+                Check(!Directory.Exists(target));
+                Check(ShortcutMigration.Remove(desktop,target));
+                Check(!File.Exists(Path.Combine(desktop,Package.Shortcut)));
+                Check(Directory.GetDirectories(Path.GetDirectoryName(target)).Length==7);
+                Check(!Directory.EnumerateFileSystemEntries(temp).Any());
+                foreach(var file in preserved)Check(File.ReadAllText(file)=="untouched");
+                Console.WriteLine("PASS Orbit "+Package.Version+" offline setup and removal | "+checks+" checks | "+archive.Entries.Count+" entries | "+images.Length+" upgrade images");
+            }
+            return 0;
+        }
+    }
+}

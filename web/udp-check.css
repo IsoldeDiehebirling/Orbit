@@ -1,0 +1,5 @@
+#nativeHealth #udpControls{flex-wrap:wrap;gap:7px 10px;margin-top:12px;border-top:1px solid var(--stroke);padding-top:12px}
+#udpRun{margin-left:auto;min-width:80px;height:32px;font-size:.96em;padding:0 12px}
+#udpResult{line-height:1.5;overflow-wrap:anywhere}
+#udpHelp{margin:6px 0 0;line-height:1.6}
+#nativeHealth :is(#udpControls,#udpHelp)[hidden]{display:none}

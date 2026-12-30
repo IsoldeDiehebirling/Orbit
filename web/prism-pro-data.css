@@ -1,0 +1,346 @@
+/* 澄境 · 活动连接与网络分析
+   Size controls against the visible workspace, including when the sidebar folds.
+   The connections controller still owns --cn-row and the lifetime of table rows. */
+body.prism-ready[data-pro-ui="1"] #shell {
+  & :is(#connectionsPage,#analyticsPage) {
+    grid-column:1;
+    grid-row:2;
+    min-inline-size:0;
+    min-block-size:0;
+    background:none;
+    container:pro-data / inline-size;
+    color:var(--pp-ink);
+    --line:var(--pp-stroke);
+    --muted:var(--pp-sub);
+    --ink:var(--pp-ink);
+    --cyan:var(--pp-blue);
+    --mint:var(--pp-green);
+    --yellow:var(--pp-amber);
+    --red:var(--pp-red);
+    --purple:light-dark(#7251c6,#c2a5ff);
+    --chosen:var(--pp-selected);
+    --pd-radius:var(--pp-round);
+    --pd-gap:clamp(11px,1.55vh,18px);
+    --pd-edge:var(--pp-edge);
+    --pd-tile:linear-gradient(128deg,light-dark(#ffffff63,#a3bfff08),transparent 65%),var(--pp-card);
+    --pd-lift:var(--pp-lift);
+    --pd-height:clamp(34px,4.5vh,40px);
+    & :is(.cn-head,.an-heading) {
+      display:flex;
+      align-items:center;
+      gap:clamp(7px,.96cqi,16px);
+      min-height:var(--pd-height);
+      font-size:clamp(13px,1.14cqi,15px);
+    }
+    & :is(.cn-head,.an-heading) h2 {
+      flex:none;
+      font-size:clamp(22px,2.02cqi,29px);
+      letter-spacing:-.035em;
+      line-height:1.3;
+      font-weight:675;
+    }
+    & :is(.cn-totals,.cn-panel,.an-card) {
+      background:var(--pd-tile);
+      border:1px solid var(--pd-edge);
+      border-radius:var(--pd-radius);
+      box-shadow:var(--pp-shadow);
+    }
+    & :is(.cn-view,.an-range) {
+      flex:none;
+      padding:3px;
+      border:none;
+      border-radius:24px;
+      background:light-dark(#526c8b14,#02081748);
+      box-shadow:inset 0 1px 1px light-dark(#2236540d,#01081744);
+      & button {
+        min-height:calc(var(--pd-height) - 6px);
+        height:auto;
+        padding:0 clamp(11px,1.3cqi,22px);
+        background:transparent;
+        border:1px solid transparent;
+        border-radius:20px;
+        font-size:inherit;
+        color:var(--pp-sub);
+        white-space:nowrap;
+      }
+      & button[aria-pressed=true] {
+        background:light-dark(white,#424d63);
+        color:var(--pp-ink);
+        border-color:var(--pd-edge);
+        box-shadow:var(--pd-lift);
+        font-weight:630;
+      }
+      & button:not([aria-pressed=true]):enabled:hover { color:var(--pp-blue); background:var(--pt-tint) }
+    }
+    & :is(.cn-value,.an-value) {
+      margin-block:5px;
+      line-height:1.31;
+      align-items:baseline;
+      gap:5px;
+      & strong {
+        font-weight:625;
+        letter-spacing:-.032em;
+        font-size:clamp(23px,2.42cqi,35px);
+      }
+      & small { font-size:clamp(12px,1.1cqi,15px);font-weight:520 }
+    }
+    & :is(.an-label,.cn-stat>div>span:first-child) {
+      font-size:clamp(12px,1.13cqi,15px);
+      line-height:1.4;
+      font-weight:510;
+      color:var(--pp-sub);
+    }
+    & :is(.cn-detail,.an-dialog) {
+      border:1px solid var(--pd-edge);
+      border-radius:24px;
+      &::backdrop { background:light-dark(#20345f38,#03081b77);backdrop-filter:blur(10px) saturate(1.15) }
+    }
+  }
+
+  & #connectionsPage {
+    /* Use the same grid track as Analytics. Absolute positioning ignores shell padding. */
+    position:relative;
+    inset:auto;
+    padding:3px var(--pp-gap) 5px;
+    gap:var(--pd-gap);
+    grid-template-columns:minmax(0,1fr);
+    --cn-pad:clamp(13px,1.5cqi,22px);
+    --cn-small:clamp(12px,1.02cqi,14px);
+    --cn-control:var(--pd-height);
+    --cn-rule:var(--pp-stroke);
+    --cn-soft:light-dark(#1677ec0d,#82bcff12);
+    & .cn-head>button {
+      padding-inline:clamp(9px,1.15cqi,17px);
+      gap:6px;
+      border-radius:13px;
+      font-weight:510;
+      & svg { width:1.17em;height:1.17em }
+      &:not([aria-pressed=true]):not(.cn-disconnect-all):not([aria-busy=true]) {
+        background:var(--pp-card);
+        border-color:var(--pd-edge);
+        box-shadow:var(--pd-lift);
+        border-radius:13px;
+        &:enabled:hover { background:var(--pp-selected);color:var(--pp-blue) }
+      }
+      &:is(.cn-shield,.cn-show,.cn-pause)[aria-pressed=true] {
+        border-color:transparent;
+        box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 12%,transparent);
+      }
+      &.cn-shield[aria-pressed=true] { color:var(--pp-green);background:color-mix(in srgb,currentColor 9%,var(--pp-card)) }
+      &.cn-reload { color:var(--pp-blue) }
+      &.cn-disconnect-all:enabled {
+        color:var(--pp-red);
+        border-color:transparent;
+        background:color-mix(in srgb,currentColor 8%,var(--pp-card));
+        &:hover { background:color-mix(in srgb,currentColor 14%,var(--pp-card)) }
+      }
+    }
+    & .cn-status { min-width:0;margin-left:3px }
+    & .cn-time { padding-left:clamp(7px,.8cqi,13px) }
+    & .cn-totals { padding:clamp(12px,1.7vh,20px) 0;align-items:stretch }
+    &.cn-native .cn-totals {
+      grid-template-columns:15.2fr 18.3fr 19.5fr 19.5fr 27.5fr;
+      --stat-pad:clamp(12px,1.65cqi,27px);
+    }
+    & .cn-stat {
+      position:relative;
+      min-width:0;
+      padding-inline:var(--stat-pad,clamp(14px,1.7cqi,30px));
+      &>div { min-width:0 }
+      &>div>span:first-child { display:block;padding-left:22px }
+      & .cn-symbol {
+        display:grid;
+        position:absolute;
+        width:22px;
+        height:22px;
+        top:-2px;
+        margin-left:-3px;
+        font-size:clamp(12px,1.13cqi,15px);
+        background:none;
+        & svg { width:16px;height:16px }
+      }
+      & .cn-sub { font-size:clamp(11px,1cqi,14px);color:var(--pp-sub) }
+    }
+    & .cn-down .cn-value strong,& .cn-up .cn-value strong { color:var(--pp-ink) }
+    & .cn-down .cn-sub { color:var(--pp-blue) }
+    & .cn-up .cn-sub { color:var(--purple) }
+    & .cn-only { padding:0 7px;border-radius:12px }
+    & .cn-plot {
+      min-width:0;
+      padding-inline:var(--stat-pad);
+      & svg { margin-top:7px }
+      & .cn-trace { stroke-width:2 }
+    }
+    & .cn-panel { grid-template-columns:minmax(0,1fr) }
+    & .cn-tools {
+      display:grid;
+      grid-template-columns:minmax(0,2.1fr) minmax(0,1.12fr) minmax(0,.91fr) minmax(0,1.12fr) minmax(0,1.06fr) auto;
+      gap:clamp(7px,.8cqi,13px);
+      padding:clamp(10px,1.6vh,18px) var(--cn-pad);
+      font-size:clamp(12px,1.13cqi,15px);
+      & :is(select,.cn-search) {
+        width:100%;
+        min-width:0;
+        max-width:none;
+        background:var(--pp-field);
+        border:1px solid transparent;
+        padding-inline:clamp(9px,.9cqi,14px) 5px;
+        border-radius:11px;
+      }
+      & .cn-search { gap:7px;padding-right:9px }
+      & .cn-search input { min-width:0;width:0;padding:0;background:none }
+      & .cn-search kbd { padding:0 5px;background:var(--pp-card);border-color:var(--pp-stroke) }
+      & .cn-search:focus-within {
+        border-color:var(--pp-blue);
+        box-shadow:0 0 0 3px color-mix(in srgb,var(--pp-blue) 12%,transparent);
+      }
+      & select.cn-filtered { color:var(--pp-blue);background:var(--pp-selected);border-color:var(--pp-blue) }
+      & .cn-reset {
+        padding-inline:6px;
+        color:var(--pp-blue);
+        border:0;
+        background:none;
+        box-shadow:none;
+        border-radius:10px;
+        &:disabled { color:var(--pp-sub) }
+        &:enabled:hover { background:var(--pp-selected) }
+      }
+    }
+    & .cn-scroll { min-width:0;scrollbar-gutter:stable;border-color:var(--pp-stroke) }
+    & table { min-width:710px;font-size:clamp(12px,1.04cqi,15px) }
+    & :is(th,td) { padding-inline:clamp(4px,.52cqi,9px) }
+    & :is(th,td):first-child { padding-left:var(--cn-pad) }
+    & :is(th,td):last-child { padding-right:max(4px,calc(var(--cn-pad) - 10px)) }
+    & th {
+      background:light-dark(#f5f8fc,#252e43);
+      font-weight:540;
+      & button { gap:3px;white-space:nowrap }
+    }
+    & .cn-initial { border-radius:32%;width:clamp(22px,2cqi,30px);margin-right:clamp(5px,.55cqi,10px) }
+    & td.cn-col-app .cn-text { max-width:calc(100% - clamp(22px,2cqi,30px) - clamp(5px,.55cqi,10px)) }
+    & .cn-why { padding-right:11px }
+    & .cn-why:after { right:3px }
+    & td.cn-col-network .cn-text { font-size:clamp(11px,.95cqi,13px);border-radius:6px }
+    & :is(.cn-state,.cn-protocol) { font-size:clamp(10.5px,.9cqi,13px) }
+    & .cn-bar { right:clamp(4px,.52cqi,9px);height:2px;bottom:calc(50% - 1em) }
+    & .cn-note { background:transparent;min-width:0;gap:6px }
+    & .cn-route { background:var(--pp-selected);border-radius:15px;border-color:transparent }
+    & :is(.cn-rule-name,.cn-mode,.cn-interval .cn-state) { border-radius:8px }
+    & .cn-detail-foot { background:var(--pt-tint) }
+    & .cn-detail-foot :is(.cn-keep,.cn-disconnect,.cn-commit) { border-radius:12px }
+  }
+
+  & #analyticsPage {
+    --an-gap:var(--pd-gap);
+    --an-pad:clamp(14px,1.75cqi,26px);
+    --an-small:clamp(12px,1.02cqi,14px);
+    --an-rule:var(--pp-stroke);
+    --an-soft:light-dark(#1b5caa0b,#a6cfff12);
+    --an-wash:var(--pp-selected);
+    & .an-wrap {
+      padding:3px max(4px,calc(var(--pp-gap) - 10px)) 5px var(--pp-gap);
+      grid-template-columns:minmax(0,1fr);
+      font-size:clamp(13px,1.1cqi,15px);
+    }
+    & .an-heading { flex-wrap:wrap }
+    & .an-period { font-size:var(--an-small);margin-left:2px }
+    & .an-sampled { padding-left:clamp(8px,1cqi,15px) }
+    & .an-range button { min-width:clamp(60px,6.8cqi,86px) }
+    & .an-card { padding:clamp(13px,1.7vh,20px) var(--an-pad) }
+    & .an-metrics { padding-inline:0 }
+    & .an-kpi { padding-inline:clamp(13px,1.8cqi,31px) }
+    & .an-note { gap:clamp(7px,1cqi,17px) }
+    & .an-label { gap:6px }
+    & .an-label svg { width:16px;height:16px }
+    & .an-head { gap:clamp(7px,.86cqi,15px) }
+    & .an-head h3 { font-size:clamp(16px,1.41cqi,20px);font-weight:640;letter-spacing:-.025em }
+    & .an-legend { gap:clamp(8px,1cqi,18px) }
+    & .an-legend .an-key { gap:5px }
+    & .an-key i { border-radius:3px }
+    & .an-read { gap:clamp(8px,1.08cqi,18px);flex-wrap:wrap;row-gap:5px }
+    & .an-columns { grid-template-columns:minmax(0,1.56fr) minmax(304px,1fr) }
+    & .an-plot { margin-top:clamp(14px,1.9vh,22px);column-gap:10px }
+    & .an-gridlines i { border-color:var(--pp-stroke) }
+    & .an-bars i {
+      background:linear-gradient(0deg,currentColor,color-mix(in srgb,currentColor 84%,white));
+      opacity:.96;
+    }
+    & .an-bars i:last-child { border-radius:5px 5px 0 0 }
+    & .an-bars button { border-radius:7px 7px 2px 2px }
+    & .an-preview { border-radius:12px;background:var(--surface);border-color:var(--pp-stroke);box-shadow:var(--pp-shadow) }
+    & .an-heatmap { gap:clamp(4px,.43cqi,7px) }
+    & .an-heatmap button { border-radius:8px;justify-content:center;padding-inline:0;white-space:nowrap }
+    & .an-heatmap button[data-tone]:not([data-tone=missing]) { background:color-mix(in srgb,var(--cell) 12%,transparent) }
+    & .an-heatmap button:is(.an-highlight,:focus-visible,:hover) {
+      border-color:var(--cell);
+      box-shadow:inset 0 0 0 .5px var(--cell);
+    }
+    & .an-heat .an-legend { justify-content:flex-start }
+    & .an-ranking,& .an-switches { padding-bottom:clamp(8px,1.2vh,14px) }
+    & :is(.an-link,.an-inspect) { color:var(--pp-blue) }
+    & :is(.an-inspect,.an-pages button) { background:var(--pp-field);border-radius:9px }
+    & .an-inspect[aria-pressed=true] { background:var(--pp-selected) }
+    & .an-reason { border-radius:7px;background:var(--pp-field);padding-inline:7px }
+    & .an-timeline li { gap:clamp(7px,.9cqi,15px);padding-left:14px }
+    & .an-timeline li:after { box-shadow:0 0 0 3px var(--surface) }
+    & .an-timeline li:first-child:after { box-shadow:0 0 0 3px var(--pp-selected) }
+    & .an-storage { flex-wrap:wrap;gap:8px 11px }
+    & .an-storage select { background:var(--pp-card);border-color:var(--pp-stroke);border-radius:11px }
+    & :is(.an-clear,.an-dialog button) { border-radius:11px }
+  }
+
+  @container pro-data (max-width:1130px) {
+    & #connectionsPage .cn-time { display:none }
+    & #connectionsPage .cn-tools .cn-search kbd { display:none }
+    & #connectionsPage .cn-head>button { padding-inline:9px;gap:5px }
+    & #connectionsPage :is(.cn-col-down,.cn-col-up) { width:9.8% }
+    & #connectionsPage :is(.cn-col-app,.cn-col-host) { width:14.5% }
+    & #analyticsPage .an-profile { padding-inline:2px;gap:3px }
+  }
+  @container pro-data (max-width:900px) {
+    & #connectionsPage .cn-head { gap:7px }
+    & #connectionsPage .cn-view button { padding-inline:9px }
+    & #connectionsPage .cn-head>button { padding-inline:8px;gap:4px }
+    & #connectionsPage .cn-totals { --stat-pad:12px }
+    & #connectionsPage .cn-sub { font-size:11px }
+    & #connectionsPage .cn-col-app { width:14.6% }
+    & #connectionsPage .cn-col-host { width:12.5% }
+    & #connectionsPage .cn-col-network { width:9% }
+    & #connectionsPage .cn-col-chain { width:11.8% }
+    & #connectionsPage .cn-col-rule { width:11% }
+    & #connectionsPage :is(.cn-col-down,.cn-col-up) { width:10% }
+    & #connectionsPage .cn-col-total { width:10.8% }
+    & #connectionsPage .cn-col-age { width:10.3% }
+    & #connectionsPage td:nth-child(n+6) .cn-text { font-size:11.5px }
+    & #analyticsPage .an-heat .an-legend { justify-content:flex-start }
+  }
+  @container pro-data (max-width:810px) {
+    & #connectionsPage .cn-head>button svg { display:none }
+    & #connectionsPage .cn-stat .cn-symbol { display:none }
+    & #connectionsPage .cn-stat>div>span:first-child { padding-left:0 }
+    & #connectionsPage .cn-head { flex-wrap:wrap }
+    & #connectionsPage .cn-tools { grid-template-columns:minmax(0,1.76fr) minmax(0,1fr) minmax(0,.9fr) minmax(0,1fr) minmax(0,1fr) auto }
+    & #analyticsPage .an-columns { grid-template-columns:minmax(0,1fr) }
+    & #analyticsPage .an-metrics { grid-template-columns:1fr 1fr;row-gap:14px }
+    & #analyticsPage .an-kpi:nth-child(3) { border-left:none }
+  }
+  @container pro-data (min-width:1210px) {
+    & #analyticsPage .an-heatmap button { gap:clamp(3px,.4cqi,10px);font-size:clamp(11.5px,.93cqi,14px) }
+    & #analyticsPage .an-heatmap button span:first-child { color:var(--pp-sub);font-weight:440 }
+    & #analyticsPage .an-heatmap .an-hour-rate { display:block }
+  }
+  @media(max-height:650px) {
+    & :is(#connectionsPage,#analyticsPage) { --pd-gap:9px;--pd-height:32px }
+    & #connectionsPage .cn-totals,& #analyticsPage .an-metrics { padding-block:8px }
+    & #connectionsPage .cn-tools { padding-block:8px }
+    & #connectionsPage .cn-note { padding-block:6px }
+  }
+}
+/* A single upload colour across the overview, active sockets and analysis.
+   Keep purple available for protocol and category chips. */
+body[data-pro-ui="1"] #shell :is(#analyticsPage,#connectionsPage){
+  --pp-upload:light-dark(#008274,#54dcc8);
+  & :is(.an-up,.cn-stat.cn-up,.cn-up .cn-sub,td.cn-col-up,.cn-interval .cn-tx,.cn-info div:nth-child(5) dd) {color:var(--pp-upload)}
+  & .cn-trace-up {stroke:var(--pp-upload)}
+  & .cn-bar i+i {background:var(--pp-upload)}
+}

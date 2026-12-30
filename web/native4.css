@@ -1,0 +1,68 @@
+/* The desktop, the profile library and the probe use the same native session. */
+#clientDialog[data-panel=clSettings]{width:min(704px,93vw)}
+#clientDialog #clSettings{gap:clamp(10px,1.4vh,15px)}
+#clientDialog #clientRules{height:clamp(88px,12vh,138px)}
+#clientDialog #clSettings p,#clientDialog .native-probe small{font-size:max(12px,.89em);line-height:1.65;color:var(--muted)}
+#sourceRouting,.native-probe{background:color-mix(in srgb,var(--cyan) 3%,var(--surface));border:1px solid var(--stroke);border-radius:13px;padding:14px 16px;min-width:0}
+.native-route-head,.native-probe-heading{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.native-route-head>div{display:flex;align-items:center;min-width:0;gap:10px}
+.native-route-head small{color:var(--muted);flex:none}
+.native-route-head strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#clientDialog #sourceRouting p{margin:8px 0 0}
+#sourceRouting[data-using=true]{border-color:color-mix(in srgb,var(--cyan) 38%,var(--stroke))}
+#clientDialog .native-toggle{position:relative;cursor:pointer;display:flex;flex-direction:row;gap:9px;align-items:center;color:var(--ink);flex:none}
+.native-toggle input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;margin:0}
+.native-toggle input:disabled{cursor:not-allowed}
+.native-toggle i{width:32px;height:18px;border-radius:12px;background:var(--stroke);box-shadow:0 0 0 1px var(--stroke);transition:background .18s}
+.native-toggle i::after{content:'';display:block;width:12px;height:12px;margin:3px;border-radius:50%;background:var(--sub);transition:transform .2s cubic-bezier(.2,.82,.3,1)}
+.native-toggle input:checked+i{background:var(--cyan)}
+.native-toggle input:checked+i::after{background:var(--surface);transform:translateX(14px)}
+.native-toggle input:focus-visible+i{outline:2px solid var(--cyan);outline-offset:3px}
+.native-toggle input:disabled~*{opacity:.62}
+#routeProblems{margin-top:8px;color:var(--sub);font-size:.92em;line-height:1.6}
+#routeProblems summary{cursor:pointer;color:var(--cyan);width:max-content}
+#routeIssues{margin:.4em 0 0;padding-inline-start:1.5em}
+.native-probe-heading,.native-test-inputs{margin-bottom:11px}
+.native-test-inputs{display:grid;grid-template-columns:.69fr .8fr 1.45fr;gap:10px}
+#clientDialog .native-test-inputs label{font-size:max(12px,.91em);color:var(--muted)}
+#clientDialog .native-test-inputs :is(input,select){color:var(--ink);margin-top:5px}
+#ruleOutput:not(:empty){border-top:1px solid var(--stroke);padding-top:10px;margin-top:12px;overflow-wrap:anywhere}
+#ruleOutput[data-maybe=true]{color:var(--sub)}
+#clNodeList .cl-node.is-unsupported .cl-node-label small,#clNodeList .cl-node.is-unsupported .cl-use{color:var(--muted)}
+#clNodeList .cl-node.is-unsupported .cl-test{opacity:.65}
+#clNodeList .cl-node.is-unsupported .cl-use{cursor:help;opacity:1;border-color:var(--stroke)}
+@media(max-width:570px){
+  .native-route-head,.native-probe-heading{align-items:flex-start;flex-direction:column;gap:6px}
+  .native-test-inputs{grid-template-columns:1fr 1fr}
+  .native-test-inputs label:last-child{grid-column:1/-1}
+}
+@media(prefers-reduced-motion:reduce){.native-toggle i,.native-toggle i::after{transition:none}}
+
+#nativeHealth{padding:14px 16px;border:1px solid var(--stroke);border-radius:13px;margin:10px 0 12px}
+#nativeHealth>div{display:flex;align-items:center;gap:10px}
+#nativeHealth #panelControls{flex-wrap:wrap;gap:7px 10px;margin-top:12px;border-top:1px solid var(--stroke);padding-top:12px}
+#panelControls .secondary{height:32px;min-width:60px;font-size:.96em;padding:0 12px}
+#panelAccess{margin-left:auto}
+#nativeHealth #panelState.on{color:var(--mint)}
+#panelHelp{margin:6px 0 0;line-height:1.6}
+#nativeHealth span{font-size:.92em;color:var(--muted)}
+#nativeHealth #selfCheck{margin-left:auto;height:34px;min-width:92px;font-size:.96em}
+#nativeHealth #nativeResult{margin:7px 0 0;line-height:1.6;overflow-wrap:anywhere}
+#nativeHealth [data-result=ok]{color:var(--mint)}
+#nativeHealth [data-result=working]{color:var(--cyan)}
+#nativeHealth [data-result=error]{color:var(--red,#ff977c)}
+#nativeDrop{pointer-events:none;position:fixed;inset:26px;z-index:10000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.8em;text-align:center;padding:1em;border-radius:18px;border:2px dashed var(--cyan);background:color-mix(in srgb,var(--surface) 96%,transparent);color:var(--sub);font-size:clamp(14px,1.3vw,20px);box-shadow:0 8px 65px #0004}
+#nativeDrop strong{font-weight:650;color:var(--cyan);font-size:1.58em}
+#nativeDrop[hidden]{display:none}
+#clientDialog #nativeDrop{position:absolute;inset:12px;font-size:14px}
+#clientDialog #nativeDrop strong{font-size:1.45em}
+#nativeHealth[hidden],#sourceRouting[hidden]{display:none}
+@media(max-width:1010px){#applyProfile{padding-inline:10px}.cl-detail-title .cl-actions{gap:5px}}
+
+#clientDialog .rule-actions{display:flex;align-items:center;gap:.85em;min-width:0;max-width:100%;overflow:hidden}
+#clientDialog #defaultAction{font-size:max(12px,.89em);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
+#clientDialog :is(#browseRoutes,#ruleGroup){display:inline-flex;flex:none;padding:.45em .75em;color:var(--cyan);border:1px solid var(--line);border-radius:8px;background:var(--cl-hi);font-size:max(12px,.9em);align-items:center;cursor:pointer}
+#clientDialog :is(#browseRoutes,#ruleGroup)::after{content:"↗";margin-left:.5em}
+#clientDialog :is(#browseRoutes,#ruleGroup):is(:focus-visible,:hover){border-color:var(--cyan)}
+#clientDialog :is(#browseRoutes,#ruleGroup)[hidden]{display:none}
+#clientDialog #ruleGroup{margin-top:.5em}

@@ -1,0 +1,117 @@
+/* Marker bodies follow the projection exactly. Only their ink reacts to input. */
+#earth .oc-globe{
+  --oc-sky:#0a2034;
+  --oc-ice:#9eddff;
+  --oc-mint:#78f2ce;
+  --oc-gold:#ffd486;
+  --oc-faint:#b8c9df;
+  --oc-rose:#ffadb2;
+  position:absolute;inset:0;pointer-events:none;overflow:hidden;
+  font:500 12px/1.45 "Segoe UI","Microsoft YaHei UI",sans-serif;
+  font-variant-numeric:tabular-nums;
+  color:#e8f5ff;letter-spacing:0;text-align:left;
+}
+body[data-theme=space] #earth .oc-globe{--oc-sky:#141934;--oc-ice:#abdfff}
+body[data-theme=aurora] #earth .oc-globe{--oc-sky:#072631;--oc-ice:#9deaff}
+body[data-theme=tactical] #earth .oc-globe{--oc-sky:#0a2523;--oc-ice:#a4e8ef}
+body[data-theme=glacier] #earth .oc-globe{--oc-sky:#0c243e;--oc-ice:#c7edff}
+#earth .oc-globe[hidden],#earth .oc-globe [hidden]{display:none!important}
+#earth .oc-radials{position:absolute;inset:0;z-index:1;width:100%;height:100%;pointer-events:none;fill:none;stroke-linecap:round}
+#earth .oc-beams{stroke:#bde9ffc2;stroke-width:1}
+#earth .oc-stars{stroke:#bde9ff;stroke-width:4;filter:none}
+#earth .oc-night{stroke:#061a2cdc;stroke-width:6}
+#earth .oc-chip{
+  position:absolute;left:0;top:0;z-index:2;
+  padding:0;margin:0;border:0;box-sizing:border-box;
+  height:26px;min-height:0;min-width:0;border-radius:22px;
+  appearance:none;background:none;box-shadow:none;
+  color:var(--oc-ice);opacity:1;cursor:pointer;
+  font:inherit;letter-spacing:0;pointer-events:auto;touch-action:manipulation;
+  display:flex;align-items:center;justify-content:center;
+  transition:none;overflow:visible
+}
+#earth .oc-chip[data-tone=live]{color:var(--oc-mint)}
+#earth .oc-chip[data-tone=failure]{color:var(--oc-rose)}
+#earth .oc-chip[data-tone=unread]{color:var(--oc-faint)}
+#earth .oc-chip .oc-face{
+  position:relative;pointer-events:none;display:flex;align-items:center;justify-content:center;gap:5px;
+  height:22px;width:100%;box-sizing:border-box;border-radius:18px;
+  background:var(--oc-sky);
+  border:1px solid color-mix(in srgb,currentColor 60%,transparent);
+  box-shadow:0 2px 5px #020c1978,0 0 0 1px #03152780;
+  font-size:12px;font-weight:650;line-height:1;font-variant-numeric:tabular-nums;
+}
+#earth .oc-code{color:#eaf5ff;font:600 10px/1 "Segoe UI",sans-serif;letter-spacing:.03em}
+#earth .oc-chip[data-compact] .oc-code{display:none}
+#earth .oc-chip[data-many] .oc-code{display:none}
+#earth .oc-chip[data-many] .oc-face:before{
+  content:"";width:5px;height:5px;border-radius:50%;background:currentColor;
+  box-shadow:3px -3px 0 -1px currentColor;opacity:.9
+}
+#earth .oc-chip[data-thin] .oc-face:before{display:none}
+#earth .oc-chip[data-thin] .oc-face{font-size:10px}
+#earth .oc-globe[data-micro] .oc-chip{height:22px}
+#earth .oc-globe[data-micro] .oc-face{height:20px;font-size:11px}
+#earth .oc-globe[data-micro] .oc-chip[data-thin] .oc-face{font-size:9px}
+#earth .oc-chip[data-tone=unread] .oc-face{border-style:dotted}
+#earth .oc-chip[data-tone=failure] .oc-face{border-style:dashed}
+#earth .oc-chip[data-tone=live] .oc-face{
+  border-color:var(--oc-mint);background:#093129;
+  box-shadow:0 0 0 1px #001d1a,0 0 12px #4beec533;
+}
+#earth .oc-chip[data-star] .oc-face:after{
+  content:"";position:absolute;right:-3px;top:-5px;
+  width:10px;height:10px;background:var(--oc-gold);
+  clip-path:polygon(50% 0,64% 34%,100% 38%,73% 62%,81% 99%,50% 79%,19% 99%,27% 62%,0 38%,36% 34%);
+  filter:drop-shadow(0 0 2px #1d1401);
+}
+#earth .oc-chip[data-pin] .oc-face{
+  border-color:var(--oc-ice);border-style:solid;background:#0d3654;
+  box-shadow:0 0 0 1px #052340,0 0 12px #3cbcff45;
+}
+#earth .oc-chip[data-cue] .oc-face,#earth .oc-chip[aria-pressed=true] .oc-face,
+#earth .oc-chip[aria-expanded=true] .oc-face,#earth .oc-chip:is(:hover,:focus-visible) .oc-face{
+  color:#032035;background:var(--oc-ice);border-color:#e1f7ff;
+  box-shadow:0 0 0 1px #061b31,0 0 12px #4dc8ff6b;
+}
+#earth .oc-chip[data-tone=live]:is([data-cue],[aria-pressed=true],:hover,:focus-visible) .oc-face{background:var(--oc-mint)}
+#earth .oc-chip:is(:hover,:focus-visible,[data-cue],[aria-pressed=true]) .oc-code{color:inherit}
+#earth .oc-chip:focus-visible{outline:2px solid white;outline-offset:2px}
+#earth .oc-chip:is(:hover,:focus-visible) .oc-face{scale:1.07}
+#earth .oc-chip:active .oc-face{scale:.94}
+#earth .oc-pop,#earth .oc-menu{
+  position:absolute;left:0;top:0;z-index:7;
+  width:192px;box-sizing:border-box;max-width:100%;
+  background:linear-gradient(125deg,#22547c47,transparent 72%),var(--oc-sky);
+  box-shadow:0 5px 22px #0005;border:1px solid #a6d6ff70;
+  border-radius:11px;overflow:hidden;padding:9px 12px;color:#e6f4ff;
+}
+#earth .oc-pop{display:grid;grid-template-columns:minmax(0,1fr);gap:3px;pointer-events:none}
+#earth .oc-pop b{font-size:13px;font-weight:650;line-height:18px;color:#f4fbff}
+#earth .oc-pop span{font-size:12px;line-height:17px;color:#c7daec}
+#earth .oc-pop small{font-size:12px;line-height:17px;color:var(--oc-ice)}
+#earth .oc-pop>*{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
+#earth .oc-globe[data-micro] .oc-pop{padding:6px 9px}
+#earth .oc-globe[data-micro] .oc-pop small{display:none}
+#earth .oc-menu{
+  pointer-events:auto;padding:4px;overflow-y:auto;touch-action:pan-y;overscroll-behavior:contain;
+  scrollbar-width:thin;scrollbar-color:#76b4d799 transparent;
+}
+#earth .oc-choice{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;
+  border-radius:7px;height:33px;width:100%;font:inherit;letter-spacing:0;padding:0 9px;
+  color:#e6f4ff;background:none;box-shadow:none;border:0;
+}
+#earth .oc-choice span{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#earth .oc-choice b{font-size:12px;font-weight:600;color:var(--oc-ice)}
+#earth .oc-choice:hover,#earth .oc-choice:focus-visible{background:#579ed338;color:white}
+#earth .oc-choice:focus-visible{outline:2px solid var(--oc-ice);outline-offset:-2px}
+@media(prefers-reduced-motion:no-preference){
+  html:not([data-motion=reduce]):not([data-suspended]) #earth:not(.no-motion):not(.paused) .oc-face{
+    transition:scale .14s cubic-bezier(.3,.76,.26,1),color .13s,background-color .13s,border-color .13s,box-shadow .13s;
+  }
+}
+@media(forced-colors:active){
+  #earth .oc-face,#earth .oc-pop,#earth .oc-menu{border:1px solid ButtonText}
+  #earth .oc-chip:is(:hover,:focus-visible,[data-cue],[aria-pressed=true]) .oc-face{outline:2px solid Highlight}
+}

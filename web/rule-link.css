@@ -1,0 +1,57 @@
+/* Group-only routing control. Keep the draft and its scroll position behind
+   the native modal, including when a long subscription label wraps. */
+#clientDialog .rl-card[hidden],#clientDialog #defaultAction[hidden]{display:none}
+#clientDialog .rl-card{
+  margin-top:10px;border-top:1px solid var(--stroke);padding-top:10px;
+  font-size:max(12px,.92em);color:var(--sub);line-height:1.56;overflow-wrap:anywhere
+}
+.rl-head,.rl-choice,.rl-row,.rl-foot{display:flex;align-items:center;gap:.62em}
+.rl-head{justify-content:space-between;flex-wrap:wrap;gap:4px 12px}
+.rl-head strong{font-weight:550;color:var(--ink)}
+.rl-head span,.rl-choice span{color:var(--muted)}
+.rl-card[data-kind=same] .rl-head span,.rl-card[data-kind=same] .rl-path bdi:last-child{color:var(--mint)}
+.rl-card[data-kind=other] .rl-head span{color:var(--yellow)}
+.rl-path{margin-top:.36em;max-height:8em;overflow:auto}
+.rl-path bdi:last-child,.rl-choice bdi{color:var(--cyan)}
+.rl-path bdi+bdi::before{content:'→';color:var(--muted);margin-inline:.55em}
+.rl-choice{margin-top:.4em;align-items:baseline}
+.rl-choice span{flex:none}
+.rl-row{margin-top:.58em}
+.rl-row span,.rl-row button{flex:none}
+#clientDialog .rl-row select{margin:0;min-width:0;flex:1;width:auto;text-overflow:ellipsis;height:34px;padding-block:.3em}
+.rl-action,#rlConfirm button{
+  min-height:34px;color:var(--cyan);border-radius:8px;padding:.45em .93em;font-size:inherit;
+  background:var(--chosen);border:1px solid color-mix(in srgb,var(--cyan) 28%,var(--stroke));cursor:pointer;
+  transition:border-color .14s ease,background-color .14s ease,transform .14s ease
+}
+.rl-action:hover:enabled,#rlConfirm button:hover{border-color:var(--cyan)}
+.rl-action:active:enabled,#rlConfirm button:active{transform:scale(.98)}
+.rl-action:disabled{opacity:.55;cursor:default}
+#clientDialog #rlReview{margin-top:.95em;align-self:flex-start}
+#clientDialog #rlReview[hidden]{display:none}
+#rlConfirm{inset:0;width:min(424px,92vw);height:fit-content;max-height:90vh;overflow:auto;
+  padding:clamp(16px,3vw,24px);margin:auto;
+  border:1px solid var(--stroke);border-radius:18px;background:var(--surface);color:var(--ink);
+  box-shadow:0 26px 110px #0008;font-size:clamp(13px,1.07vw,16px)}
+#rlConfirm[open]{display:grid;grid-template-columns:minmax(0,1fr);gap:.9em;animation:rl-show .16s ease-out}
+@keyframes rl-show{from{opacity:0;transform:translateY(5px)}}
+#rlConfirm::backdrop{background:#010713a3;backdrop-filter:blur(4px)}
+#rlTitle{font-weight:600;font-size:1.2em;margin:0}
+.rl-change{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:.55em 1em;
+  padding:1em;background:var(--soft);border-radius:11px;border:1px solid var(--stroke);line-height:1.5;overflow-wrap:anywhere}
+.rl-change span,#rlConfirm .rl-note{color:var(--muted);font-size:max(12px,.91em)}
+.rl-change bdi:last-child{color:var(--mint);font-weight:560}
+#rlConfirm p{color:var(--sub);margin:0;line-height:1.65}
+.rl-foot{justify-content:flex-end;margin-top:.35em}
+#rlConfirm .rl-apply{background:var(--cyan);color:var(--bg);font-weight:600}
+#rlConfirm button:focus-visible,.rl-action:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
+@media(max-width:460px){
+  .rl-row{display:grid;grid-template-columns:auto minmax(0,1fr)}
+  .rl-row button{grid-column:1/-1}
+}
+@media(prefers-reduced-motion:reduce){
+  #rlConfirm[open]{animation:none}
+  #rlConfirm button,.rl-action{transition:none}
+  .rl-action:active:enabled,#rlConfirm button:active{transform:none}
+}
+

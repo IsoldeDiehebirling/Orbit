@@ -1,0 +1,462 @@
+#if STANDBY_QA && ORBIT_TUN_NATIVE
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using Map=System.Collections.Generic.Dictionary<string,object>;
+
+namespace Orbit
+{
+#if ORBIT_COMPAT
+    internal sealed partial class NativeEngine
+    {
+        // Model maintenance without starting or stopping worker processes.
+        internal void StandbyMaintenanceFixture(bool refreshing,bool uncertain)
+        {
+            lock(gate){refreshingWorkers=refreshing;uncertainWorkers=uncertain;}
+        }
+    }
+#endif
+    // Real local engine, atomic route commit and private profile store. The
+    // test supplies HTTPS outcomes, network generation and proxy ownership.
+    // No OS proxy lease, internet access, live profile, TUN or LAN listener.
+    internal sealed partial class StandaloneController
+    {
+        private static int checks;
+        private static void Verify(bool ok,string label)
+        {
+            if(!ok)throw new Exception("Standby "+label);
+            checks++;
+        }
+        private static OrbitProfile Fake(string title,string first,string second)
+        {
+            return new OrbitProfile{
+                Name=title,Id=Guid.NewGuid().ToString("N"),Selected=first,
+                Content="proxies:\n"+
+                    "  - {name: "+first+", type: socks5, server: 127.0.0.1, port: 10523, udp: true}\n"+
+                    "  - {name: "+second+", type: http, server: 127.0.0.1, port: 10524}\n"+
+                    "proxy-groups:\n  - {name: Pool, type: select, proxies: ["+first+", "+second+", DIRECT]}\n"
+            };
+        }
+        private static void TraceChecks()
+        {
+            var route=new NativeTrace.Attempt{Rule="Global",Protocol="socks5"};
+            var t=new NativeTrace();
+            long start=Now()-5;
+            t.Record(false,route,new TimeoutException());
+            Verify(!t.StandbyFailures(start,Now()),"single failure");
+            t.Record(false,route,new TimeoutException());
+            Verify(!t.StandbyFailures(start,Now()),"coalesced failure");
+            t.Record(true,route,new IOException());
+            Verify(!t.StandbyFailures(start,Now()),"udp");
+            t.Record(false,route,new SocketException((int)SocketError.HostNotFound));
+            Verify(!t.StandbyFailures(start,Now()),"dns");
+            t.Record(false,route,new System.Security.Authentication.AuthenticationException());
+            Verify(!t.StandbyFailures(start,Now()),"certificate");
+            t.Record(false,route,new UnauthorizedAccessException());
+            Verify(!t.StandbyFailures(start,Now()),"policy rejection");
+            t.Record(false,route,new TimeoutException());
+            t.Record(false,route,new SocketException((int)SocketError.ConnectionRefused));
+            Verify(t.StandbyFailures(start,Now()),"recent failures");
+            Verify(!t.StandbyFailures(start,Now()+61000),"stale");
+            Verify(!t.StandbyFailures(Now(),Now()+1),"watermark");
+            t.Record(false,route,null);
+            Verify(!t.StandbyFailures(start,Now())&&t.StandbyRecovered(start),"successful flow");
+            Verify(!StandbyPolicy.Text("a\u202eb",80)&&!StandbyPolicy.Text("a\nb",80),"prompt injection");
+        }
+        private Map Op(string op)
+        {
+            return new Map{{"type","standby"},{"action",op},{"epoch",active.Epoch}};
+        }
+        private Map Arm(OrbitProfile a,OrbitProfile b)
+        {
+            var m=Op("arm");
+            m.Add("firstProfile",a.Id);m.Add("firstRevision",a.Revision);m.Add("firstNode","Backup");
+            m.Add("secondProfile",b==null?"":b.Id);m.Add("secondRevision",b==null?0:b.Revision);
+            m.Add("secondNode",b==null?"":"Other");
+            return m;
+        }
+        private void Send(Map m,Func<string,bool> confirm=null)
+        {
+            StandbyWindowRequest(m,()=>true,confirm).GetAwaiter().GetResult();
+        }
+        private void WaitStandby()
+        {
+            Verify(SpinWait.SpinUntil(()=>{
+                lock(standbySync)return standbyRun==null&&Volatile.Read(ref busy)==0;
+            },7000),"bounded completion");
+        }
+        private void TryStandby()
+        {
+            Send(Op("try"));WaitStandby();
+        }
+        private void FailTrace(Session s)
+        {
+            lock(standbySync)standby.Since=Now()-1;
+            var p=new NativeTrace.Attempt{Rule="Global",Protocol="socks5"};
+            s.Native.Trace.Record(false,p,new TimeoutException());
+            s.Native.Trace.Record(false,p,new SocketException((int)SocketError.ConnectionRefused));
+            CheckStandby(s);
+            WaitStandby();
+        }
+
+        private void EndCooling()
+        {
+            lock(standbySync){
+                Verify(standby!=null&&standby.Cooldown>0,"cooldown in effect");
+                standby.Cooldown=StandbyClock()-1;
+            }
+            CheckStandby(active);
+            Verify(standbyPhase=="armed"&&standby.Cooldown==0,"cooldown releases to armed");
+        }
+        private void ContinuousChecks()
+        {
+            var a=Fake("Guard-A","Primary","Backup");
+            var b=Fake("Guard-B","Original","Other");
+            store.Save(a);store.Save(b);
+            Start(store.Get(a.Id),false,active).GetAwaiter().GetResult();
+            var first=active;
+            var log=new List<string>();
+            string reachable="Backup",prompt="";
+            StandbyFixture=(engine,node,ct)=>{log.Add(node);return Task.FromResult(node==reachable?2:0);};
+            bool owns=true;
+            StandbyFixtureLease=()=>owns;
+            var m=Arm(a,b);m.Add("continuous",true);
+            Send(m,text=>{prompt=text;return false;});
+            Verify(prompt.Contains("持续守护")&&prompt.Contains("2 分钟")&&prompt.Contains("原主线")&&
+                prompt.Contains("Guard-A  /  Primary")&&prompt.Contains("Guard-A  /  Backup")&&
+                prompt.Contains("Guard-B  /  Other")&&standby==null,"declinable exact continuous grant");
+            Send(m,text=>true);
+            Verify(standby.Continuous&&standby.Transfers==0&&standby.Owner==first&&log.Count==0,"opt-in alone never probes");
+            var originalLease=standby.Lease;
+#if ORBIT_COMPAT
+            first.Native.StandbyMaintenanceFixture(true,true);
+            CheckStandby(first);TryStandby();
+            Verify(standby!=null&&standbyPhase=="paused"&&log.Count==0,"no probes during worker renewal");
+            first.Native.StandbyMaintenanceFixture(false,false);
+            CheckStandby(first);
+            Verify(standbyPhase=="armed"&&standby.Owner==first&&log.Count==0,"resume after worker renewal");
+#endif
+            FailTrace(first);
+            Verify(log.SequenceEqual(new[]{"Primary","Primary","Backup"})&&active!=first&&
+                active.Selected=="Backup"&&active.ProfileId==a.Id&&active.Port==first.Port,
+                "first validated transfer");
+            var second=active;
+            Verify(standby!=null&&standby.Owner==second&&standby.Continuous&&standby.Transfers==1&&
+                standby.Primary.Node=="Backup"&&standby.Choices.Select(c=>c.Node).SequenceEqual(new[]{"Other","Primary"})&&
+                standby.Lease==originalLease&&standbyPhase=="cooldown","exact rotation and lease retained");
+            var json=new JavaScriptSerializer().Serialize(StandbySnapshot(active));
+            var snapshot=new JavaScriptSerializer().Deserialize<Map>(json);
+            long remaining=StandbyPolicy.Number(snapshot,"remainingMs");
+            Verify(json.Contains("\"continuous\":true")&&json.Contains("\"cooling\":true")&&
+                json.Contains("\"transfers\":1")&&!json.Contains("127.0.0.1")&&
+                remaining>0&&remaining<=StandbyPolicy.CooldownMs,"public guard state");
+            log.Clear();
+            StandbyFixtureNetwork=-1;CheckStandby(second);TryStandby();
+            Verify(standby!=null&&standbyPhase=="paused"&&log.Count==0,"post-switch offline");
+            StandbyFixtureNetwork=12;CheckStandby(second);
+            Verify(standbyPhase=="cooldown"&&standby.Cooldown>StandbyClock(),"reconnect preserves cooldown");
+            Send(Op("try"));FailTrace(second);
+            Verify(log.Count==0&&standby.Transfers==1,"manual and automatic cooldown");
+            EndCooling();CheckStandby(second);
+            Verify(log.Count==0,"old failures cannot trigger after cooldown");
+            reachable="Other";
+            FailTrace(second);
+            Verify(log.SequenceEqual(new[]{"Backup","Backup","Other"})&&active!=second&&active.Selected=="Other"&&
+                active.ProfileId==b.Id&&active.Port==first.Port&&standby.Transfers==2&&
+                standby.Choices.Select(c=>c.Node).SequenceEqual(new[]{"Primary","Backup"})&&standby.Lease==originalLease,
+                "untried backup first across profiles");
+            var third=active;
+            CheckStandby(third);
+            EndCooling();
+            log.Clear();reachable="Primary";
+            CheckStandby(third);
+            Verify(log.Count==0&&active==third,"no proactive failback");
+            FailTrace(third);
+            Verify(log.SequenceEqual(new[]{"Other","Other","Primary"})&&standby.Transfers==3&&
+                active.Selected=="Primary"&&active.ProfileId==a.Id&&active.Port==first.Port&&
+                standby.Choices.Select(c=>c.Node).SequenceEqual(new[]{"Backup","Other"}),"return only after fresh failure");
+            Verify(store.Get(a.Id).Revision==a.Revision&&store.Get(b.Id).Revision==b.Revision&&
+                store.Get(a.Id).Selected=="Primary"&&store.Get(b.Id).Selected=="Original"&&
+                options.Last==a.Id&&PlanOptions.Load(root).Last==a.Id,"guard never rewrites route preferences");
+            var delayedStop=Op("stop");delayedStop["epoch"]=first.Epoch;
+            Send(delayedStop);
+            Verify(standby!=null,"unrelated stale stop ignored");
+            delayedStop["epoch"]=third.Epoch;
+            Send(delayedStop);log.Clear();
+            CheckStandby(active);TryStandby();
+            Verify(standby==null&&log.Count==0&&standbyPhase=="off","stop follows a simultaneous transfer");
+            m=Arm(a,b);m.Add("continuous",true);Send(m,text=>true);
+            Send(delayedStop);
+            Verify(standby!=null&&standby.Transfers==0,"new grant rejects previous stop");
+            reachable="";
+            FailTrace(active);
+            Verify(standby.Attempts==1,"failed guard cycle");
+            reachable="Primary";TryStandby();
+            Verify(standby.Attempts==0,"confirmed healthy resets failure streak");
+            reachable="Backup";TryStandby();CheckStandby(active);EndCooling();
+            var before=active;
+            log.Clear();owns=false;TryStandby();
+            Verify(standby==null&&log.Count==0&&active==before,"lost original lease blocks next probe");
+            owns=true;
+            m=Arm(a,b);m["firstNode"]="Primary";m.Add("continuous",true);
+            Send(m,text=>true);
+            b.Name="Guard-B-revised";store.Save(b);CheckStandby(active);
+            Verify(standby==null&&log.Count==0&&active==before,"revision change ends entire grant");
+#if ORBIT_COMPAT
+            m=Arm(a,null);m["firstNode"]="Primary";m.Add("continuous",true);
+            Send(m,text=>true);
+            active.Native.StandbyMaintenanceFixture(false,true);
+            CheckStandby(active);
+            Verify(standby==null&&log.Count==0,"uncertain worker cleanup revokes guard");
+            active.Native.StandbyMaintenanceFixture(false,false);
+#endif
+            m=Arm(a,null);m["firstNode"]="Primary";m.Add("continuous",true);
+            Send(m,text=>true);reachable="";
+            Verify(standby!=null&&standby.Continuous,"single backup repeatable grant");
+            for(int i=0;i<StandbyPolicy.Limit;i++){
+                lock(standbySync)standby.Next=0;
+                FailTrace(active);
+            }
+            Verify(standby==null&&active==before&&standbyPhase=="error"&&log.Count==StandbyPolicy.Limit*3,
+                "consecutive failed guard cycles retire permission");
+            // The importer reserves room for suffixes after 148 raw characters.
+            var primary=new string('主',148);
+            var backup=new string('备',148);
+            var other=new string('次',148);
+            var longA=Fake(new string('甲',64),primary,backup);
+            var longB=Fake(new string('乙',64),"Original",other);
+            store.Save(longA);store.Save(longB);
+            Start(store.Get(longA.Id),false,active).GetAwaiter().GetResult();
+            m=Arm(longA,longB);m["firstNode"]=backup;m["secondNode"]=other;m.Add("continuous",true);
+            Send(m,text=>{prompt=text;return false;});
+            Verify(standby==null&&prompt.Length<=1000&&prompt.Contains(primary)&&prompt.Contains(backup)&&
+                prompt.Contains(other)&&prompt.Contains(longA.Name)&&prompt.Contains(longB.Name),
+                "maximum labels displayed in full without losing scope");
+        }
+
+        private void Exercise(Func<string> lastList)
+        {
+            watch.Dispose();
+            Verify(test&&isolatedStore&&lease==null&&LibraryAccessible,"isolated controller");
+            var a=Fake("Alpha","Primary","Backup");
+            var b=Fake("Beta","Original","Other");
+            store.Save(a);store.Save(b);
+            options=new PlanOptions{Mode="global",Dns="alidns",IPv6=true};
+            lastReady="{\"type\":\"settings\",\"locate\":false,\"autoMeasure\":false}";
+            int prompts=0;
+            var log=new List<string>();
+            Func<string,bool> unexpected=text=>{prompts++;return true;};
+            StandbyFixture=(e,node,ct)=>{log.Add(node);return Task.FromResult(2);};
+            bool owns=true;
+            StandbyFixtureLease=()=>owns;
+            Start(store.Get(a.Id),false).GetAwaiter().GetResult();
+            ready=true;
+            var s=active;
+            Verify(Live(s)&&StandbyReason(s)=="ready","ready for grant "+StandbyReason(s));
+            Verify(standby==null&&standbyRun==null&&s.Selected=="Primary","off by default");
+            CheckStandby(s);
+            Send(Op("try"));
+            Verify(log.Count==0,"unarmed never probes");
+
+            var m=Op("list");
+            m.Add("id",b.Id);m.Add("requestId",117);m.Add("revision",b.Revision);
+            Send(m);
+            var json=lastList();
+            Verify(json.Contains("Other")&&json.Contains("117")&&!json.Contains("127.0.0.1")&&
+                !json.Contains("10524"),"isolated node labels");
+            m["revision"]=b.Revision+1;
+            Send(m);
+            Verify(lastList().Contains("[]")&&!lastList().Contains("Other"),"stale labels");
+            foreach(var value in new[]{"Primary","Pool","DIRECT","REJECT","Missing","Backup\nMore"}){
+                m=Arm(a,b);m["firstNode"]=value;Send(m,unexpected);
+            }
+            m=Arm(a,b);m["epoch"]=s.Epoch-1;Send(m,unexpected);
+            m=Arm(a,b);m["secondRevision"]=b.Revision+1;Send(m,unexpected);
+            m=Arm(a,b);m["firstRevision"]=a.Revision.ToString();Send(m,unexpected);
+            m=Arm(a,a);m["secondNode"]="Backup";Send(m,unexpected);
+            m=Arm(a,b);m["confirmed"]=true;Send(m,unexpected);
+            foreach(object value in new object[]{null,false,0,1,"true","yes"}){
+                m=Arm(a,b);m["continuous"]=value;Send(m,unexpected);
+            }
+            m=Arm(a,b);m["continuous"]=true;m["unknown"]=true;Send(m,unexpected);
+            m=Arm(a,b);m["continuous"]=true;m.Remove("secondRevision");Send(m,unexpected);
+            m=Arm(a,b);m["secondProfile"]="";Send(m,unexpected);
+            options.Mode="direct";Send(Arm(a,b),unexpected);options.Mode="global";
+            options.Dns=s.Applied.Dns="system";Send(Arm(a,b),unexpected);options.Dns=s.Applied.Dns="alidns";
+            proxy="external";Send(Arm(a,b),unexpected);proxy="off";
+            owns=false;Send(Arm(a,b),unexpected);owns=true;
+            StandbyFixtureNetwork=-1;Send(Arm(a,b),unexpected);StandbyFixtureNetwork=1;
+            Verify(prompts==0&&standby==null,"reject invalid grants before native prompt");
+            Send(Arm(a,b),text=>{prompts++;return false;});
+            Verify(prompts==1&&standby==null&&standbyPhase=="off","native decline");
+            Send(Arm(a,b),text=>{StandbyFixtureNetwork++;return true;});
+            Verify(standby==null,"stale consent");
+            string prompt="";
+            Send(Arm(a,b),text=>{prompt=text;return true;});
+            Verify(prompt.Contains("Alpha  /  Primary")&&prompt.Contains("Alpha  /  Backup")&&
+                prompt.IndexOf("Beta  /  Other",StringComparison.Ordinal)>prompt.IndexOf("Backup",StringComparison.Ordinal)&&
+                prompt.Contains("Hysteria 2")&&!prompt.Contains("127.0.0.1")&&standby!=null&&log.Count==0,"exact native scope");
+            CheckStandby(s);
+            Send(Arm(a,null),unexpected);
+            Verify(log.Count==0&&prompts==1&&standby.Choices.Length==2,"no background checks or replacement");
+
+            StandbyFixtureNetwork=-1;
+            CheckStandby(s);Send(Op("try"));
+            Verify(log.Count==0&&standbyPhase=="paused","no network");
+            StandbyFixtureNetwork=5;
+            CheckStandby(s);
+            Verify(standbyPhase=="armed"&&standby.Network==5,"resume after generation");
+            TryStandby();
+            Verify(log.SequenceEqual(new[]{"Primary"})&&Live(s)&&standby!=null,"healthy");
+            log.Clear();
+            StandbyFixture=(e,n,ct)=>{log.Add(n);return Task.FromResult(log.Count==1?0:1);};
+            TryStandby();
+            Verify(log.SequenceEqual(new[]{"Primary","Primary"})&&Live(s)&&standby!=null,"one surviving target");
+            log.Clear();
+            StandbyFixture=(e,n,ct)=>{log.Add(n);return Task.FromResult(n=="Primary"?0:1);};
+            TryStandby();
+            Verify(log.SequenceEqual(new[]{"Primary","Primary","Backup","Other"})&&
+                Live(s)&&standbyPhase=="error"&&standby!=null&&core.Current==s.Native,"failed candidates rollback");
+            log.Clear();
+            FailTrace(s);
+            Verify(log.Count==0,"automatic cooldown");
+            lock(standbySync)standby.Next=0;
+            FailTrace(s);
+            Verify(log.Count==4&&standby.Attempts==1&&Live(s),"automatic trigger");
+            for(int i=1;i<StandbyPolicy.Limit;i++){
+                lock(standbySync)standby.Next=0;
+                FailTrace(s);
+            }
+            Verify(standby==null&&standbyPhase=="error"&&Live(s)&&
+                log.Count==StandbyPolicy.Limit*4,"failed cycle limit");
+            Send(Arm(a,b),text=>true);
+            Send(Op("stop"));
+            Verify(standby==null&&Live(s),"revoke");
+            Send(Arm(a,b),text=>true);
+            StandbyFixture=(e,n,ct)=>{
+                if(n=="Backup"){StandbyFixtureNetwork++;CancelPendingStandby();}
+                return Task.FromResult(n=="Primary"?0:2);
+            };
+            TryStandby();
+            Verify(Live(s)&&standby!=null&&standbyPhase=="paused","network change during verification");
+            CheckStandby(s);
+            StandbyFixture=(e,n,ct)=>{
+                if(n=="Backup")StandbyFixtureUplink="replacement";
+                return Task.FromResult(n=="Primary"?0:2);
+            };
+            TryStandby();
+            Verify(Live(s)&&standby!=null&&standbyPhase=="paused","uplink changed before notification");
+            StandbyFixture=(e,n,ct)=>{
+                if(n=="Backup")s.Native.UdpVersion=new object();
+                return Task.FromResult(n=="Primary"?0:2);
+            };
+            TryStandby();
+            Verify(Live(s)&&standby==null,"changed routing context");
+            Send(Arm(a,b),text=>true);
+            Handle("{\"type\":\"failover\",\"enabled\":true,\"epoch\":"+s.Epoch+"}");
+            Verify(Live(s)&&standby==null,"monitor authorization cancels standby");
+            Send(Arm(a,b),text=>true);
+            StandbyFixture=(e,n,ct)=>{
+                if(n=="Backup")owns=false;
+                return Task.FromResult(n=="Primary"?0:2);
+            };
+            TryStandby();CheckStandby(s);
+            Verify(Live(s)&&standby==null,"lease changed before commit");
+            owns=true;
+            Send(Arm(a,b),text=>true);
+            StandbyFixture=(e,n,ct)=>{
+                if(n=="Backup")StandbyBeforeCommand("pick");
+                return Task.FromResult(n=="Primary"?0:2);
+            };
+            TryStandby();
+            Verify(Live(s)&&standby==null,"manual choice preempts automatic switch");
+            Send(Arm(a,b),text=>true);
+            StandbyFixture=(e,n,ct)=>{
+                if(n=="Backup")s.Native.Trace.Record(false,
+                    new NativeTrace.Attempt{Rule="Global",Protocol="socks5"},null);
+                return Task.FromResult(n=="Primary"?0:2);
+            };
+            TryStandby();
+            Verify(Live(s)&&standby!=null&&standbyPhase=="paused","primary recovered");
+            long recovered=Now();
+            SpinWait.SpinUntil(()=>Now()>recovered,100);
+            StandbyFixture=(e,n,ct)=>{
+                if(n=="Backup"){b.Name="Updated";store.Save(b);}
+                return Task.FromResult(n=="Primary"?0:2);
+            };
+            long before=b.Revision;
+            TryStandby();CheckStandby(s);
+            Verify(before!=b.Revision&&Live(s)&&standby==null,"candidate changed before commit");
+            using(var reached=new ManualResetEventSlim()){
+                Send(Arm(a,b),text=>true);
+                StandbyFixture=async (e,n,ct)=>{
+                    if(n=="Primary")return 0;
+                    reached.Set();
+                    await Task.Delay(3000,ct).ConfigureAwait(false);
+                    return 2;
+                };
+                Send(Op("try"));
+                Verify(reached.Wait(5000),"reached candidate");
+                Send(Op("stop"));WaitStandby();
+                Verify(standby==null&&Live(s)&&work=="","stop during candidate check");
+            }
+
+            log.Clear();
+            StandbyFixture=(e,n,ct)=>{log.Add(n);return Task.FromResult(n=="Other"?2:0);};
+            Send(Arm(a,b),text=>true);
+            FailTrace(s);
+            Verify(log.SequenceEqual(new[]{"Primary","Primary","Backup","Other"}),"ordered probes");
+            Verify(Live(active)&&active!=s&&active.ProfileId==b.Id&&active.Selected=="Other"&&
+                active.Port==s.Port&&!s.Native.Running&&standbyPhase=="switched"&&standby==null,"atomic cross-profile activation");
+            Verify(options.Last==a.Id&&PlanOptions.Load(root).Last==a.Id&&
+                store.Get(a.Id).Selected=="Primary"&&store.Get(b.Id).Selected=="Original"&&
+                store.Get(a.Id).Revision==a.Revision&&store.Get(b.Id).Revision==b.Revision,
+                "preferences and revisions unchanged");
+            log.Clear();
+            Send(Op("try"));CheckStandby(active);
+            Verify(log.Count==0&&standby==null,"one-shot authorization");
+            var previous=active;
+            m=Arm(b,null);m["firstNode"]="Original";
+            StandbyFixture=(e,n,ct)=>{log.Add(n);return Task.FromResult(n=="Original"?2:0);};
+            Send(m,text=>true);TryStandby();
+            Verify(log.SequenceEqual(new[]{"Other","Other","Original"})&&Live(active)&&
+                active.Selected=="Original"&&active.Port==previous.Port&&active!=previous&&
+                standby==null&&options.Last==a.Id,"single same-profile standby");
+            ContinuousChecks();
+        }
+        internal static int Main()
+        {
+            var directory=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"Standby-"+Guid.NewGuid().ToString("N")));
+            try{
+                TraceChecks();
+                string list="";
+                var local=new ProfileStore(directory.FullName,delegate{throw new IOException("Offline");},
+                    delegate{throw new IOException("Offline");},1000);
+                using(var host=new StandaloneController(message=>{
+                    var serializer=new JavaScriptSerializer();
+                    var json=serializer.Serialize(message);
+                    if(json.Contains("\"type\":\"standbyNodes\""))list=json;
+                },directory.FullName,local)){
+                    host.Exercise(()=>list);
+                }
+                Console.WriteLine("PASS standby: "+checks+" checks. Synthetic outcomes, private profiles and loopback only.");
+                return 0;
+            }catch(Exception error){
+                var ex=error.GetBaseException();
+                Console.Error.WriteLine("Stopped after "+checks+" checks: "+ex.GetType().Name+" "+
+                    (ex.Message.StartsWith("Standby")?ex.Message:"")+" "+ex.TargetSite.Name);
+                return 1;
+            }finally{
+                foreach(string file in Directory.GetFiles(directory.FullName))File.Delete(file);
+                directory.Delete();
+            }
+        }
+    }
+}
+#endif

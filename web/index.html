@@ -1,0 +1,900 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'none'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<title>ORBIT 6 · 星轨 6.0.0</title>
+<link rel="stylesheet" href="style.css?v=6.0.0">
+<link rel="stylesheet" href="panels.css?v=6.0.0">
+<link rel="stylesheet" href="mini.css?v=6.0.0">
+<link rel="stylesheet" href="analytics.css?v=6.0.0">
+<link rel="stylesheet" href="atlas.css?v=6.0.0">
+<link rel="stylesheet" href="deep.css?v=6.0.0">
+<link rel="stylesheet" href="compare.css?v=6.0.0">
+<link rel="stylesheet" href="focus.css?v=6.0.0">
+<link rel="stylesheet" href="connections.css?v=6.0.0">
+<link rel="stylesheet" href="client.css?v=6.0.0">
+<link rel="stylesheet" href="scores.css?v=6.0.0">
+<link rel="stylesheet" href="policies.css?v=6.0.0">
+<link rel="stylesheet" href="traffic.css?v=6.0.0">
+<link rel="stylesheet" href="observer.css?v=6.0.0">
+<link rel="stylesheet" href="commands.css?v=6.0.0">
+<link rel="stylesheet" href="insights.css?v=6.0.0">
+<link rel="stylesheet" href="motion.css?v=6.0.0">
+<link rel="stylesheet" href="refine.css?v=6.0.0">
+<link rel="stylesheet" href="polish.css?v=6.0.0">
+<link rel="stylesheet" href="duet.css?v=6.0.0">
+<link rel="stylesheet" href="link.css?v=6.0.0">
+<link rel="stylesheet" href="choices.css?v=6.0.0">
+<link rel="stylesheet" href="observelist.css?v=6.0.0">
+<link rel="stylesheet" href="watchmap.css?v=6.0.0">
+<link rel="stylesheet" href="constellation.css?v=6.0.0">
+<link rel="stylesheet" href="chronicle.css?v=6.0.0">
+<link rel="stylesheet" href="pulse.css?v=6.0.0">
+<link rel="stylesheet" href="studio.css?v=6.0.0">
+<link rel="stylesheet" href="desktop4.css?v=6.0.0">
+<link rel="stylesheet" href="transfer4.css?v=6.0.0">
+<link rel="stylesheet" href="native4.css?v=6.0.0">
+<link rel="stylesheet" href="lan-share.css?v=6.0.0">
+<link rel="stylesheet" href="udp-check.css?v=6.0.0">
+<link rel="stylesheet" href="routebook.css?v=6.0.0">
+<link rel="stylesheet" href="rule-link.css?v=6.0.0">
+<link rel="stylesheet" href="rule-merge.css?v=6.0.0">
+<link rel="stylesheet" href="proxy-watch.css?v=6.0.0">
+<link rel="stylesheet" href="standby.css?v=6.0.0">
+<link rel="stylesheet" href="vault4.css?v=6.0.0">
+<link rel="stylesheet" href="trace4.css?v=6.0.0">
+<link rel="stylesheet" href="tun4.css?v=6.0.0">
+<link rel="stylesheet" href="process-rules.css?v=6.0.0">
+<link rel="stylesheet" href="live-earth.css?v=6.0.0">
+<link rel="stylesheet" href="readiness.css?v=6.0.0">
+<link rel="stylesheet" href="overview43.css?v=6.0.0">
+<link rel="stylesheet" href="prism.css?v=6.0.0">
+<link rel="stylesheet" href="prism-tools.css?v=6.0.0">
+<link rel="stylesheet" href="prism-mini.css?v=6.0.0">
+<link rel="stylesheet" href="prism-core.css?v=6.0.0">
+<link rel="stylesheet" href="prism-globe.css?v=6.0.0">
+<link rel="stylesheet" href="prism-update.css?v=6.0.0">
+<link rel="stylesheet" href="prism-independence.css?v=6.0.0">
+<link rel="stylesheet" href="prism-linecheck.css?v=6.0.0">
+<link rel="stylesheet" href="prism-center.css?v=6.0.0">
+<link rel="stylesheet" href="prism-storage.css?v=6.0.0">
+<link rel="stylesheet" href="prism-ruleedit.css?v=6.0.0">
+<link rel="stylesheet" href="prism-rulelab.css?v=6.0.0">
+<link rel="stylesheet" href="prism-apptraffic.css?v=6.0.0">
+<link rel="stylesheet" href="prism-compare.css?v=6.0.0">
+<link rel="stylesheet" href="prism-hub.css?v=6.0.0">
+<link rel="stylesheet" href="prism-pro.css?v=6.0.0">
+<link rel="stylesheet" href="prism-pro-profiles.css?v=6.0.0">
+<link rel="stylesheet" href="prism-pro-data.css?v=6.0.0">
+<link rel="stylesheet" href="prism-pro-atlas.css?v=6.0.0">
+<link rel="stylesheet" href="prism-pro-studio.css?v=6.0.0">
+<link rel="stylesheet" href="prism-pro-dialogs.css?v=6.0.0">
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true"><defs>
+  <symbol id="ic-refresh" viewBox="0 0 24 24"><path d="M3 11a9 9 0 0 1 16-5l2 3m0-6v6h-6M21 13a9 9 0 0 1-16 5l-2-3m0 6v-6h6"/></symbol>
+  <symbol id="ic-close" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
+  <symbol id="ic-settings" viewBox="0 0 24 24"><path d="m9.4 3 .45-1h4.3l.5 2.1L17 5.5l2.2-.6 2.3 3.8-1.7 1.8v3l1.7 1.8-2.3 3.8-2.2-.6-2.35 1.35-.5 2.15h-4.3l-.5-2.15L7 18.5l-2.2.6-2.3-3.8 1.7-1.8v-3L2.5 8.7l2.3-3.8 2.2.6 2.35-1.4Z"/><circle cx="12" cy="12" r="3.4"/></symbol>
+  <symbol id="ic-target" viewBox="0 0 24 24"><path d="M12 1v5m0 12v5M1 12h5m12 0h5"/><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/></symbol>
+  <symbol id="ic-switch" viewBox="0 0 24 24"><path d="M3 7h17l-4-4M21 17H4l4 4"/></symbol>
+  <symbol id="ic-expand" viewBox="0 0 24 24"><path d="M14 4h6v6m-16 4v6h6m10-16-6 6M4 20l6-6"/></symbol>
+  <symbol id="ic-arrow" viewBox="0 0 24 24"><path d="M3 12h18m-6-6 6 6-6 6"/></symbol>
+  <symbol id="ic-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="ic-location" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.6"/></symbol>
+  <symbol id="ic-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+  <symbol id="ic-world" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M2.5 12h19"/></symbol>
+  <symbol id="ic-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m16.5 7.5-2.9 6.1-6.1 2.9 2.9-6.1 6.1-2.9Z"/></symbol>
+  <symbol id="ic-compact" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2.5"/><rect x="11" y="11" width="8" height="6" rx="1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="ic-pin" viewBox="0 0 24 24"><path d="m14 3 7 7-2 2-1.4-.3-4.3 4.4-.2 3.5-8.7-8.7 3.5-.2 4.4-4.3L12 5Z"/><path d="m8.7 15.3-6 6"/></symbol>
+  <symbol id="ic-star" viewBox="0 0 24 24"><path d="m12 2 3.1 6.3 7 1-5 4.9 1.1 7-6.2-3.3-6.2 3.3 1.1-7-5-4.9 7-1Z"/></symbol>
+  <symbol id="ic-undo" viewBox="0 0 24 24"><path d="m8 4-5 5 5 5M3 9h11a6 6 0 0 1 0 12h-3"/></symbol>
+  <symbol id="ic-screen" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></symbol>
+  <symbol id="ic-unscreen" viewBox="0 0 24 24"><path d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5"/></symbol>
+  <symbol id="ic-signal" viewBox="0 0 24 24"><path d="M2 13h5l3-9 5 16 3-7h4"/></symbol>
+  <symbol id="ic-compare" viewBox="0 0 24 24"><path d="M3 18V5m0 14h18M6 10l4-3 5 4 6-7M6 16l4-3 5 2 6-4"/></symbol>
+  <symbol id="ic-center" viewBox="0 0 24 24"><path d="M8 3H4a1 1 0 0 0-1 1v4m13-5h4a1 1 0 0 1 1 1v4M3 16v4a1 1 0 0 0 1 1h4m13-5v4a1 1 0 0 1-1 1h-4"/><circle cx="12" cy="12" r="4"/><path d="M12 6v3m0 6v3m-6-6h3m6 0h3"/></symbol>
+  <symbol id="ic-stack" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8ZM2 12l10 5 10-5M2 16l10 5 10-5"/></symbol>
+  <symbol id="ic-list" viewBox="0 0 24 24"><path d="M9 6H21M9 12H21M9 18H21M3 6h1m-1 6h1m-1 6h1"/></symbol>
+  <symbol id="ic-bars" viewBox="0 0 24 24"><path d="M4 20v-5m5 5V9m5 11V5m5 15V2"/></symbol>
+  <symbol id="ic-shield" viewBox="0 0 24 24"><path d="M12 2 3 6v5c0 5 4 9 9 11 5-2 9-6 9-11V6Z"/><path d="m8 12 3 3 5-6"/></symbol>
+</defs></svg>
+<section id="mini" aria-label="迷你监控" tabindex="-1" hidden>
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 50 36" width="28" height="21" fill="none" aria-hidden="true">
+        <g transform="rotate(-31 25 18)"><ellipse cx="25" cy="18" rx="23" ry="8.3" stroke="#85d9ff" stroke-width="3" stroke-dasharray="65 6 25 8"/><circle cx="40" cy="11.6" r="3.8" fill="#9ae5ff"/><circle cx="25" cy="18" r="2.3" fill="#66cdff"/></g>
+      </svg><b>ORBIT</b>
+    </div>
+    <div id="miniState" class="status"><i></i><span>检测中</span></div>
+    <div class="title-buttons">
+      <button data-win="pin" id="miniPin" aria-pressed="false" title="窗口置顶" aria-label="窗口置顶"><svg><use href="#ic-pin"/></svg></button>
+      <button data-win="minimize" title="最小化到托盘" aria-label="最小化到托盘"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+      <button data-win="compact" id="miniRestore" title="返回主窗口  Esc" aria-label="返回主窗口"><svg><use href="#ic-expand"/></svg></button>
+      <button data-win="close" title="退出" aria-label="退出"><svg><use href="#ic-close"/></svg></button>
+    </div>
+  </header>
+  <div class="mini-route">
+    <div class="mini-title"><strong id="miniNode"></strong><span class="tier" id="miniTier" hidden></span></div>
+    <div class="mini-places"><span id="miniFrom"></span><svg><use href="#ic-arrow"/></svg><span id="miniTo"></span></div>
+    <div id="miniLatency" aria-label="节点延迟"></div>
+  </div>
+  <div class="mini-rates">
+    <div id="miniDown" aria-label="下载速率"><svg><use href="#ic-arrow"/></svg><strong>—</strong><small></small><canvas aria-hidden="true"></canvas></div>
+    <div id="miniUp" aria-label="上传速率"><svg><use href="#ic-arrow"/></svg><strong>—</strong><small></small><canvas aria-hidden="true"></canvas></div>
+  </div>
+</section>
+<div id="o5prism" class="prism5" hidden tabindex="-1" lang="zh-CN" aria-label="星轨 6.0.0 · 澄境">
+ <div class="pm-wall pm-lightwall" aria-hidden="true"></div>
+ <div class="pm-wall pm-darkwall" aria-hidden="true"></div>
+ <div class="pm-desk">
+  <div class="pm-window" data-page="home" aria-label="星轨窗口">
+   <div class="pm-window-base"></div>
+   <div class="pm-lighting" aria-hidden="true"></div>
+   <button type="button" class="pm-cover" data-act="hidebar" aria-label="收起侧栏" hidden></button>
+     <div class="pm-traffic">
+      <button type="button" data-act="close" aria-label="关闭星轨"><span></span></button>
+      <button type="button" data-act="mini" aria-label="迷你监控"><span></span></button>
+      <button type="button" data-act="expand" aria-label="最大化或还原"><span></span></button>
+     </div>
+   <aside class="pm-rail" aria-label="侧边栏">
+    <div class="pm-titlebar">
+     <button type="button" class="pm-sidebar-key" data-act="hidebar" aria-label="收起侧栏" data-icon="side:21"></button>
+    </div>
+    <button type="button" class="pm-brand" data-act="home" aria-label="星轨 6.0.0，返回概览">
+     <img alt="" data-brand draggable="false"><b>星轨</b><span>6.0.0</span>
+    </button>
+    <nav class="pm-tabs" aria-label="主导航"></nav>
+    <section class="pm-quick" aria-label="常用线路">
+     <div class="pm-label">常用线路</div>
+     <div class="pm-faves"></div>
+    </section>
+    <div class="pm-footerbar"><button type="button" class="pm-navrow pm-preferences" data-act="settings"><span data-icon="cog:21"></span>设置</button><button type="button" data-act="minimize" aria-label="最小化到托盘" data-icon="tray:20" title="最小化到托盘"></button><button type="button" data-act="extras" aria-label="更多工具" aria-haspopup="menu" data-icon="more:20" title="更多工具"></button></div>
+   </aside>
+   <div class="pm-main">
+    <header class="pm-toolbar">
+     <button type="button" data-act="showbar" class="pm-sidebar-key pm-showbar" data-icon="side:22" aria-label="显示侧栏"></button>
+     <button type="button" data-act="showbar" class="pm-mobilebrand" aria-label="星轨，打开侧栏"><img alt="" data-brand draggable="false">星轨<span data-icon="down:14"></span></button>
+     <div class="pm-system">
+      <button type="button" data-act="toggle" role="switch" aria-checked="false" class="pm-switch" aria-label="系统代理"></button>
+      <button type="button" data-act="toggle" class="pm-system-label">系统代理</button>
+     </div>
+     <button class="pm-engine" data-act="power" hidden></button>
+     <h2 class="pm-page-title" hidden></h2>
+     <div class="pm-tools">
+      <div class="pm-segments" role="group" aria-label="代理模式">
+       <div class="pm-moving" aria-hidden="true"></div>
+       <button type="button" data-mode="0" aria-pressed="true">规则</button>
+       <button type="button" data-mode="1" aria-pressed="false">全局</button>
+       <button type="button" data-mode="2" aria-pressed="false">直连</button>
+      </div>
+      <button type="button" data-act="quick" class="pm-circle pm-find" data-icon="search:20" aria-label="快速切换线路" title="快速切换线路　/" aria-keyshortcuts="Control+k Meta+k /" aria-haspopup="dialog" aria-expanded="false"></button>
+      <button type="button" data-act="hubButton" class="pm-circle pm-hub-toggle" data-icon="hub:20" aria-label="控制中心" aria-keyshortcuts="Control+6" title="控制中心　Ctrl+6" hidden></button>
+      <button type="button" data-act="theme" class="pm-circle pm-theme" aria-label="切换为深色外观"></button>
+     </div>
+    </header>
+    <div class="pm-overview">
+     <div class="pm-world" aria-label="交互式地球"></div>
+     <div class="pm-caption">
+      <button type="button" class="pm-node" data-act="hero" aria-expanded="false" aria-label="选择线路"><strong>星轨</strong><span data-icon="down:17"></span></button>
+      <div class="pm-detail"><span class="pm-indicator"></span><span class="pm-status">正在读取本机状态</span><span class="pm-time"></span><i hidden></i><span class="pm-source"></span><button type="button" class="pm-inspect-entry" data-act="independence" data-icon="info:16" aria-label="独立运行检查" aria-haspopup="dialog" title="独立运行检查" hidden></button></div>
+     </div>
+     <div class="pm-stats" aria-label="网络概况"></div>
+     <button type="button" class="pm-veil" data-act="closeCity" aria-label="关闭目的地信息" hidden></button>
+     <article id="pmCityInfo" class="pm-map-card" role="dialog" aria-label="目的地与线路" hidden></article>
+    </div>
+    <section class="pm-screen" hidden aria-label="详情"></section>
+   </div>
+   <div class="pm-menu-shield" hidden><div class="pm-menu" role="menu" aria-label="更多工具"></div></div>
+   <div class="pm-origin-shade" hidden>
+    <section class="pm-originbox" role="dialog" aria-modal="true" aria-label="选择出发城市">
+     <div class="pm-origintop"><h2>出发城市</h2><button type="button" data-act="cancelOrigin" class="pm-circle" data-icon="close:16" aria-label="取消起点选择"></button></div>
+     <div class="pm-currentplace"></div>
+     <label class="pm-searchbox pm-place-search"><span data-icon="search:19"></span><input type="search" autocomplete="off" spellcheck="false" placeholder="搜索城市、拼音或输入经纬度" maxlength="64" aria-label="搜索城市或输入纬度、经度"><button type="button" class="pm-xinput" data-act="clearOrigin" data-icon="close:12" aria-label="清空搜索" hidden></button></label>
+     <div class="pm-cities-list" aria-label="可选起点"></div>
+     <button class="pm-pinpoint" data-act="mapOrigin"><span data-icon="aim:19"></span>在地图上精确选点</button>
+    </section>
+   </div>
+   <div class="pm-switcher" hidden>
+    <section class="pm-palette" role="dialog" aria-modal="true" aria-label="快速切换线路">
+     <div class="pm-keyrow"><span class="pm-keyglass" data-icon="search:25"></span><input class="pm-command" type="text" role="combobox" aria-expanded="true" aria-controls="pmMatches" aria-autocomplete="list" aria-label="搜索线路、城市、地区或协议" placeholder="搜索线路、城市或协议" spellcheck="false" autocomplete="off" maxlength="64" enterkeyhint="go"><button class="pm-keyclear" type="button" data-act="clearQuick" aria-label="清空关键词" data-icon="close:13" hidden></button><button class="pm-keyclose" data-act="cancelQuick" type="button" aria-label="关闭快速切换">取消</button></div>
+     <div class="pm-keybody">
+      <div class="pm-keypool"><div class="pm-keycount" aria-live="polite"></div><div id="pmMatches" class="pm-results" role="listbox" aria-label="匹配的线路"></div></div>
+      <div class="pm-keypreview"></div>
+     </div>
+     <div class="pm-keyfoot"><button type="button" data-act="showAllQuick">全部线路<span data-icon="chevron:13"></span></button><div><span>↑ ↓</span> 选择 <span>↵</span> 切换</div></div>
+    </section>
+   </div>
+  </div>
+ </div>
+</div>
+<div id="shell" tabindex="-1">
+<header id="top">
+  <div class="brand">
+    <svg viewBox="0 0 50 36" width="44" height="32" fill="none" aria-hidden="true">
+      <defs><linearGradient x1="0" y1="1" x2=".8" y2="0" id="orb"><stop stop-color="#27deff"/><stop offset=".55" stop-color="#c1e7ff"/><stop offset="1" stop-color="#5cafff"/></linearGradient></defs>
+      <g transform="rotate(-31 25 18)"><ellipse cx="25" cy="18" rx="23" ry="8.3" stroke="url(#orb)" stroke-width="2.6" stroke-dasharray="65 6 25 8"/><circle cx="40" cy="11.6" r="3.4" fill="#9ae5ff"/><circle cx="25" cy="18" r="2.2" fill="#66cdff"/></g>
+    </svg>
+      <b>ORBIT</b><i></i><span>星轨 6.0.0</span>
+  </div>
+  <nav aria-label="主导航">
+    <button id="overview" class="active">概览</button><button id="profilesNav">代理</button><button id="atlasNav">地图</button><button id="nodesNav">节点</button><button id="connectionsNav">连接</button><button id="analyticsNav">分析</button><button id="logNav">记录</button>
+  </nav>
+  <div class="title-buttons">
+    <button id="openCommands" title="快捷搜索  Ctrl+K" aria-label="快捷搜索" aria-keyshortcuts="Control+k" aria-haspopup="dialog"><svg><use href="#ic-search"/></svg></button>
+    <button data-win="compact" id="compactToggle" title="迷你监控  Ctrl+M" aria-label="迷你监控"><svg><use href="#ic-compact"/></svg></button>
+    <button id="options" title="设置" aria-label="设置" aria-keyshortcuts="Control+," aria-haspopup="dialog"><svg><use href="#ic-settings"/></svg></button>
+    <i></i>
+    <button data-win="minimize" title="最小化到托盘" aria-label="最小化到托盘"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+    <button data-win="maximize" title="最大化" aria-label="最大化"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="1"/><path visibility="hidden" d="M4 8h12v12H4zM8 8V4h12v12h-4"/></svg></button>
+    <button data-win="close" title="退出" aria-label="退出"><svg><use href="#ic-close"/></svg></button>
+  </div>
+</header>
+<main id="overviewBody">
+  <section id="hero" aria-label="当前代理与出口航线">
+    <div id="sky">
+      <div id="earth" tabindex="0" aria-label="拖动旋转地球，滚轮缩放，点击选择起点。方向键移动，回车选中中心，Home 回到航线">
+        <canvas class="earth-render"></canvas>
+        <img class="earth-fallback" alt="" hidden draggable="false">
+        <canvas class="earth-places" aria-hidden="true" hidden></canvas>
+        <svg class="route-layer" id="atlasBranches" width="100%" height="100%" aria-hidden="true"></svg>
+        <svg class="route-layer" width="100%" height="100%" aria-hidden="true">
+          <defs><path id="route" class="earth-line" pathLength="1000" /></defs>
+          <use href="#route" class="halo"/><use href="#route" class="filament"/><use href="#route" class="mover"/>
+        </svg>
+        <div class="start-mark pin" hidden><i></i><span></span></div>
+        <div class="end-mark pin" hidden><i></i><span></span></div>
+        <div id="atlasMarkers"></div>
+        <div id="atlasTip" role="tooltip" hidden></div>
+        <div class="crosshair"></div>
+      </div>
+    </div>
+    <div id="launchHero" hidden>
+      <div class="launch-kicker"><i></i><span id="launchStatus">独立内核待启动</span></div>
+      <h1 id="launchTitle">接入你的线路</h1>
+      <p id="launchDescription"></p>
+      <div class="launch-actions">
+        <button class="primary" id="launchMain"></button>
+        <button class="secondary" id="launchAlt"></button>
+        <button class="secondary" id="launchObserver" aria-haspopup="dialog" hidden><svg><use href="#ic-signal"/></svg>只读监控 Clash Verge</button>
+      </div>
+      <div id="samplePath" hidden>
+        <div class="launch-kicker"><i></i>示例航线 · 离线预览<span id="sampleIndex"></span></div>
+        <div class="sample-route">
+          <h1 id="sampleTitle" aria-live="polite" aria-atomic="true"></h1>
+          <div class="sample-controls" role="group" aria-label="切换示例航线">
+            <button id="prevSample" aria-label="上一条示例航线" aria-keyshortcuts="ArrowLeft"><svg><use href="#ic-right"/></svg></button>
+            <button id="nextSample" aria-label="下一条示例航线" aria-keyshortcuts="ArrowRight"><svg><use href="#ic-right"/></svg></button>
+          </div>
+        </div>
+        <p id="sampleDistance"><span id="sampleOrigin"></span><span id="sampleArrival"></span></p>
+        <div id="sampleStops" role="group" aria-label="跳转至示例航线"></div>
+        <div class="launch-actions">
+          <button class="primary" id="pickSample" aria-haspopup="dialog"><svg><use href="#ic-bars"/></svg>查看线路评分</button>
+          <button class="secondary" id="endSample">结束预览</button>
+        </div>
+      </div>
+      <div class="launch-links">
+        <button class="launch-location" id="launchOrigin"><svg><use href="#ic-location"/></svg><span></span><svg><use href="#ic-right"/></svg></button>
+        <button class="launch-location" id="launchStars" hidden><svg><use href="#ic-world"/></svg><span>离线体验星图</span><svg><use href="#ic-right"/></svg></button>
+        <button class="launch-location" id="launchSample" aria-haspopup="dialog" hidden><svg><use href="#ic-stack"/></svg><span>离线体验策略组</span><svg><use href="#ic-right"/></svg></button>
+        <button class="launch-location" id="idleObserver" aria-haspopup="dialog" hidden><svg><use href="#ic-signal"/></svg><span>只读监控 Clash Verge</span><svg><use href="#ic-right"/></svg></button>
+      </div>
+    </div>
+    <div class="hero-info">
+      <div class="state-line">
+        <span id="connection" class="status"><i></i><span>检测中</span></span>
+        <em></em><span id="mode">正在读取内核</span>
+        <button id="failBadge" title="已授权一次故障转移，点此管理" hidden><svg><use href="#ic-shield"/></svg>备用就绪</button>
+      </div>
+      <div class="heading"><h1 id="nodeTitle">连接中</h1><span class="tier" id="nodeTier" hidden></span></div>
+      <div class="route-info">
+        <button id="changeOrigin" title="在地图上选择起点"><svg><use href="#ic-location"/></svg><span id="fromPlace">上海 · 示例</span></button>
+        <svg><use href="#ic-arrow"/></svg>
+        <span id="toPlace">等待出口</span>
+      </div>
+      <div class="hero-stats">
+        <div id="latencyStat"><div><strong id="delay">—</strong><span> ms</span></div><label id="delayLabel">节点延迟</label></div>
+        <div id="successStat" title="当前代理的近期 HTTPS 检测成功率"><div><strong id="checkSuccess">—</strong><span id="checkPercent"> %</span></div><label>检测成功率</label></div>
+        <div><div><strong id="uptime">00:00:00</strong></div><label>监控时长</label></div>
+      </div>
+      <div class="hero-actions">
+        <button id="pickNode" class="primary"><svg><use href="#ic-switch"/></svg>切换节点</button>
+        <button id="pickOrigin" class="secondary"><svg><use href="#ic-target"/></svg>选择起点</button>
+        <button id="openCompare" class="secondary" title="对比当前及其他节点的测速历史" aria-label="线路对比"><svg><use href="#ic-compare"/></svg><span>对比</span></button>
+      </div>
+    </div>
+    <div class="map-actions">
+      <button id="ownedStarMap" aria-label="实时星图" title="本机代理流量与地球选线" hidden><svg><use href="#ic-signal"/></svg><span>实时星图</span></button>
+      <button id="launchLink" aria-label="离线体验地球选线" title="离线体验地球选线 · 不改变系统代理" aria-haspopup="dialog" hidden><svg><use href="#ic-switch"/></svg><span>地球选线</span></button>
+      <button id="launchPath" aria-label="预览离线示例航线" title="逐条预览示例航线 · 用左右方向键切换" hidden><svg viewBox="0 0 24 24"><circle cx="4" cy="16" r="2.5"/><circle cx="20" cy="8" r="2.5"/><path d="M4 13.5Q7-1 18 6.2M9 17.5h2m4 0h2"/></svg>预览航线</button>
+      <button id="openAtlas" title="查看全部代理地区" aria-label="全球节点"><svg><use href="#ic-world"/></svg>全球节点</button>
+      <button id="recenter" title="回到航线" aria-label="回到航线"><svg><use href="#ic-compass"/></svg></button>
+      <button id="expandMap" title="在地图上选点" aria-label="在地图上选点"><svg><use href="#ic-target"/></svg></button>
+      <button id="openFull" title="全屏地球  F11" aria-label="全屏地球"><svg><use href="#ic-screen"/></svg></button>
+    </div>
+    <div id="routeBadge" title="两点之间的球面距离，线路为示意"><span id="geoType">等待定位</span><i></i><span id="distance">—</span></div>
+  </section>
+  <div id="launchStatusBar" hidden>
+    <button id="launchProfiles"><i><svg><use href="#ic-switch"/></svg></i><span><small>配置库</small><b id="launchCount"></b></span><svg><use href="#ic-right"/></svg></button>
+    <button id="launchProxy"><i><svg><use href="#ic-shield"/></svg></i><span><small>系统代理</small><b id="launchLease"></b></span><svg><use href="#ic-right"/></svg></button>
+    <button id="launchNetwork"><i><svg><use href="#ic-settings"/></svg></i><span><small>网络设置</small><b id="launchRules"></b></span><svg><use href="#ic-right"/></svg></button>
+    <button id="hostMap" hidden><i><svg><use href="#ic-world"/></svg></i><span><small>航线地图</small><b>探索地球</b></span><svg><use href="#ic-right"/></svg></button>
+    <button id="hostInsights" aria-haspopup="dialog" hidden><i><svg><use href="#ic-bars"/></svg></i><span><small>线路推荐 · 示例</small><b>查看评分依据</b></span><svg><use href="#ic-right"/></svg></button>
+    <button id="hostShortcuts" aria-haspopup="dialog" hidden><i><svg><use href="#ic-search"/></svg></i><span><small>快捷搜索 · Ctrl K</small><b>查找功能</b></span><svg><use href="#ic-right"/></svg></button>
+  </div>
+  <div id="dataPanels">
+    <section class="panel traffic">
+      <div class="panel-title"><h2>实时流量</h2><span id="peakRate" title="图上有效下载样本的峰值和平均值"></span>
+        <label class="range"><select id="span" aria-label="流量时间范围"><option value="60">近 60 秒</option><option value="300">近 5 分钟</option><option value="3600">近 1 小时</option></select><svg><use href="#ic-right"/></svg></label>
+      </div>
+      <div class="rates">
+        <div class="rate down"><label><svg><use href="#ic-arrow"/></svg>下载</label><strong id="down">—</strong><small id="downUnit">KB/s</small></div>
+        <i></i>
+        <div class="rate up"><label><svg><use href="#ic-arrow"/></svg>上传</label><strong id="up">—</strong><small id="upUnit">KB/s</small></div>
+      </div>
+      <div class="plot" id="plot"><canvas id="chart" aria-label="星轨实时下载与上传速率"></canvas><div id="plotTip" hidden></div><div id="emptyChart">等待流量样本</div></div>
+    </section>
+    <section class="panel regions">
+      <div class="panel-title"><h2>地区最低延迟</h2><span class="region-key">成功 / 总数</span><button class="text-button measure" title="对五个常用地区组测速"><svg><use href="#ic-refresh"/></svg><span>地区测速</span></button></div>
+      <div id="regionRows"></div>
+    </section>
+  </div>
+</main>
+<section id="profilesPage" aria-label="代理与订阅" hidden>
+  <div class="cl-head">
+    <div class="cl-head-title"><h2>代理</h2><span id="coreState"></span><button class="cl-link" id="ownedFromProfile" hidden title="打开当前内核的节点地图">星图 ↗</button></div>
+    <div class="cl-actions">
+      <div id="modeSwitcher" role="group" aria-label="代理模式">
+        <button data-client-mode="global" title="全部流量经所选节点">全局</button>
+        <button data-client-mode="rule" title="按本地分流规则转发">规则</button>
+        <button data-client-mode="direct" title="星轨端口的请求均直连">直连</button>
+      </div>
+      <button class="cl-btn" id="editNetwork"><svg><use href="#ic-settings"/></svg>网络与规则</button>
+      <button class="cl-btn" id="systemProxy"></button>
+      <button class="cl-cta" id="powerToggle"></button>
+    </div>
+  </div>
+  <div id="clientBanner" aria-live="polite" hidden></div>
+  <div class="cl-work">
+    <aside class="cl-library">
+      <div class="cl-subhead"><h3>配置库 <span id="profileCount">0</span></h3><button class="cl-link" id="addProfile">＋ 添加</button></div>
+      <div id="profileList"></div>
+      <button type="button" class="cl-safe" id="openVault4" title="备份与恢复 · 仅本机当前 Windows 用户可解密"><svg><use href="#ic-shield"/></svg>备份与恢复</button>
+    </aside>
+    <div id="profileMain" class="cl-main">
+      <div id="clEmpty">
+        <div class="cl-orbit" aria-hidden="true"><i></i><i></i><i></i><svg><use href="#ic-world"/></svg></div>
+        <div id="emptyImport">
+        <h2>添加第一份配置</h2>
+        <p>支持订阅、本地配置和节点链接。<br>可拖入配置文件，预览节点、策略组和分流规则。</p>
+        <div class="cl-import-actions"><button class="cl-cta" id="emptyAdd">添加订阅或文件</button><button class="cl-btn" id="emptyVerge">从 Clash Verge 导入</button></div>
+        </div>
+        <div id="emptyControls" hidden>
+          <h2>体验路线切换</h2>
+          <p>试选 9 个策略组中的 40 个示例节点。<br>退出演示即可重置，不会保存或连接代理。</p>
+        </div>
+        <div id="libraryWelcome" hidden>
+          <h2>打开本机代理库</h2>
+          <p>查看已保存的节点、订阅和策略组。<br>仅在本次运行中打开，退出后自动关闭。</p>
+          <button class="cl-cta" id="openLibrary" aria-haspopup="dialog">打开代理库</button>
+        </div>
+        <div class="cl-examples">
+          <button class="cl-link" id="emptySample" aria-haspopup="dialog"><svg><use href="#ic-stack"/></svg>离线体验策略组<svg><use href="#ic-right"/></svg></button>
+          <button class="cl-link" id="emptyObserver" aria-haspopup="dialog" hidden><svg><use href="#ic-signal"/></svg>只读监控 Clash Verge<svg><use href="#ic-right"/></svg></button>
+        </div>
+      </div>
+      <div id="clDetail" hidden>
+        <div class="cl-detail-title">
+          <div><h2 id="profileName"></h2><p id="profileTimeInfo"></p><p id="refreshInfo" hidden></p></div>
+          <div class="cl-actions"><button class="cl-cta" id="applyProfile" hidden>切换配置</button><button class="cl-btn" id="refreshProfile" title="预览节点变化，再选择是否保存"><svg><use href="#ic-refresh"/></svg>检查更新</button><button class="cl-btn" id="manageProfile">管理</button></div>
+        </div>
+        <div class="cl-runtime-row">
+          <div id="profileDetails"></div>
+          <button id="refreshWorkers" class="cl-link" type="button" hidden aria-haspopup="dialog"><svg aria-hidden="true"><use href="#ic-refresh"/></svg><span>刷新节点地址</span></button>
+        </div>
+        <button id="clRoute" type="button" hidden aria-haspopup="dialog">
+          <span class="cl-route-icon"><svg><use href="#ic-stack"/></svg></span>
+          <strong id="clPolicyCount"></strong><span class="cl-route-separator"></span>
+          <span id="clRoutePath"></span><span id="clPolicyMode"></span><svg><use href="#ic-right"/></svg>
+        </button>
+        <div class="cl-nodes-head">
+          <div class="cl-search"><input id="quickFilter" type="search" placeholder="搜索节点或协议" autocomplete="off" spellcheck="false" maxlength="140" aria-label="搜索节点或协议"></div>
+          <select id="quickRegion" aria-label="地区"></select>
+          <select id="quickSort" aria-label="节点排序"><option value="source">订阅顺序</option><option value="available">仅兼容</option><option value="udp">支持 UDP</option><option value="blocked">查看受限</option><option value="latency">延迟优先</option><option value="name">按名称</option><option value="pinned" hidden>固定优先</option></select>
+          <select id="testSite" title="选择测速目标。评分基准可为任意地区的单个节点积累同目标样本。" aria-label="独立测速目标"><option value="cloudflare">Cloudflare</option><option value="baseline">评分基准</option><option value="google">Google</option><option value="github">GitHub</option><option value="chatgpt">ChatGPT</option><option value="youtube">YouTube</option></select>
+          <button class="cl-btn" id="quickLocate" title="定位到选中的节点"><svg><use href="#ic-target"/></svg><span>当前</span></button>
+        </div>
+        <div id="clNodeList" role="list" aria-label="代理节点"></div>
+        <div class="cl-node-foot"><span id="clVisibleCount"></span><span id="clHint"></span></div>
+      </div>
+    </div>
+  </div>
+</section>
+<section id="connectionsPage" aria-label="活动连接" hidden></section>
+<section id="atlasPage" aria-label="全球节点地图" hidden>
+  <div class="atlas-head atlas-ui">
+    <div class="atlas-group">
+      <button id="atlasList" aria-pressed="false" title="展开或收起代理地区"><svg><use href="#ic-list"/></svg>全球节点<span id="atlasTotal"></span></button>
+      <div class="atlas-projection"><button id="atlasSphere" aria-pressed="true">地球</button><button id="atlasPlane" aria-pressed="false">平面</button></div>
+    </div>
+    <div class="atlas-group">
+      <label class="atlas-style"><svg><use href="#ic-stack"/></svg><select id="atlasSurface" aria-label="地图底图"></select></label>
+      <button id="atlasLines" title="显示其他地区的示意航线" aria-pressed="true"><svg><use href="#ic-switch"/></svg>航线</button>
+      <button id="atlasOrigin" title="选择航线起点"><svg><use href="#ic-target"/></svg>选起点</button>
+      <button id="atlasFull" title="全屏  F11" aria-label="全屏"><svg><use href="#ic-screen"/></svg></button>
+    </div>
+  </div>
+  <aside class="atlas-ui" id="atlasDirectory" hidden>
+    <div class="atlas-subtitle"><strong>代理地区</strong><span id="atlasCount"></span></div>
+    <div id="atlasItems"></div>
+    <p>单击定位到地区，点右侧箭头查看节点。地区位置仅供示意。</p>
+  </aside>
+  <div class="atlas-zoom atlas-ui">
+    <button id="atlasNorth" title="正北朝上" aria-label="正北朝上"><svg viewBox="0 0 24 24"><path d="M12 2 20 21 12 17 4 21Z"/><path d="M12 2 12 17 4 21Z" fill="currentColor"/></svg></button>
+    <button id="atlasCenter" title="回到航线" aria-label="回到航线"><svg><use href="#ic-compass"/></svg></button>
+    <button id="atlasZoomIn" title="放大" aria-label="放大">+</button>
+    <button id="atlasZoomOut" title="缩小" aria-label="缩小">−</button>
+  </div>
+  <div class="atlas-tail atlas-ui">
+    <div class="atlas-info">
+      <div><button id="atlasFrom" title="定位到起点"></button><svg><use href="#ic-arrow"/></svg><button id="atlasTo" title="定位到代理出口"></button></div>
+      <small id="atlasDistance"></small>
+    </div>
+    <div class="atlas-key"><span class="current">当前出口</span><span class="good">可用</span><span class="slow">较慢</span><span class="bad">未测通</span><span class="unknown">待测</span></div>
+    <button id="atlasNode"><svg><use href="#ic-signal"/></svg><strong id="atlasName"></strong><span id="atlasDelay"></span></button>
+  </div>
+      <div id="atlasWatermark" aria-hidden="true">ORBIT <span>星轨 6.0.0</span></div>
+</section>
+<section id="analyticsPage" aria-label="线路分析" hidden></section>
+<footer id="bottom">
+  <button id="channelDetail">
+    <span id="clashState" class="status"><i></i>内核 <span id="mainPort">—</span> <span id="mainState">检测中</span></span>
+    <span id="tempState" hidden class="status"><i></i>临时通道 7899 <span id="auxState">检测中</span></span>
+  </button>
+  <button id="leaseStatus" hidden></button><div id="footRight"><span id="systemAlert"></span><button id="todayTraffic" title="查看分析与本机转发流量"><svg><use href="#ic-bars"/></svg><span>今日流量 —</span></button><button id="serviceOpen" title="手动检查网站的 HTTPS 响应"><svg><use href="#ic-signal"/></svg>服务检测</button><button id="refresh" class="text-button" title="刷新通道并重新定位出口"><svg><use href="#ic-refresh"/></svg><span id="countdown">检测中</span></button></div>
+</footer>
+<section id="mapEditor" aria-label="选择地图起点" hidden>
+  <aside class="origin-panel">
+    <div class="drawer-title"><h2>选择起点</h2><button id="cancelMap" class="icon" aria-label="取消选择"><svg><use href="#ic-close"/></svg></button></div>
+    <div class="search-wrap">
+      <label class="field"><svg><use href="#ic-search"/></svg><input type="search" id="city" placeholder="城市 / 拼音 / 经纬度" aria-label="按城市、拼音或坐标搜索起点" title="支持拼音首字母和坐标，如 31.23, 121.47（纬度在前）" aria-controls="cityResults" aria-expanded="false" autocomplete="off" maxlength="60"></label>
+      <button id="savedPlaces" title="常用起点" aria-controls="cityResults" aria-expanded="false"><svg><use href="#ic-star"/></svg>常用</button>
+      <div id="cityResults" aria-label="地点列表" hidden></div>
+    </div>
+    <div class="preset" id="preset"></div>
+    <div class="origin-details">
+      <div class="point-tools">
+        <h3><span class="dot"></span>起点</h3>
+        <button id="pointUndo" disabled title="撤销上次选点"><svg><use href="#ic-undo"/></svg>撤销</button>
+        <button id="pointRedo" disabled title="恢复撤销的选点"><svg><use href="#ic-undo"/></svg>重做</button>
+        <button id="savePlace" title="收藏到常用起点" aria-pressed="false"><svg><use href="#ic-star"/></svg><span>收藏</span></button>
+      </div>
+      <input type="text" id="pointName" maxlength="22" aria-label="起点名称" placeholder="自定义起点名称" autocomplete="off">
+      <div class="coords">
+        <label>纬度<input id="lat" inputmode="decimal" type="number" step="any" min="-90" max="90" required></label>
+        <label>经度<input id="lon" inputmode="decimal" type="number" step="any" min="-180" max="180" required></label>
+      </div>
+      <span id="coordWarning" role="alert" hidden>纬度须在 ±90° 内，经度须在 ±180° 内。</span>
+    </div>
+    <div class="dest-details">
+      <h3><span class="dot"></span>终点跟随代理</h3>
+      <div><strong id="destName">待定位</strong><span id="destNode"></span></div>
+      <small id="destSource"></small>
+    </div>
+    <div class="originSave">
+      <p id="originHelp">点击地图或拖动绿点选择起点。起点和收藏只保存在本机，连线为两地间的示意。</p>
+      <div class="map-confirm"><button id="resetOrigin" class="secondary">恢复示例</button><button id="saveOrigin" class="primary">设为起点</button></div>
+    </div>
+  </aside>
+  <div id="mapSpace">
+    <div class="map-prefs">
+      <div class="segments"><button id="globeMode" aria-pressed="true"><svg><use href="#ic-world"/></svg>地球</button><button id="flatMode" aria-pressed="false">平面地图</button></div>
+      <div class="edit-buttons">
+        <button class="secondary" id="toggleSurface" aria-pressed="false" title="在夜航和自然地貌之间切换"><svg viewBox="0 0 24 24"><path d="m2 19 7-13 5 8 3-5 5 10Z"/><path d="m6 12 3-1 3 1"/><circle cx="17" cy="5" r="2"/></svg>地貌</button>
+        <button class="secondary" id="showCities" aria-pressed="true" title="显示或隐藏地图上的城市参考点"><svg><use href="#ic-location"/></svg>城市</button>
+        <button class="secondary" id="routeView"><svg><use href="#ic-compass"/></svg>查看全线</button>
+      </div>
+    </div>
+    <div class="scale-tools">
+      <button id="northUp" aria-label="正北朝上" title="正北朝上"><svg viewBox="0 0 24 24"><path d="M12 2 20 21 12 17 4 21Z"/><path d="M12 2 12 17 4 21Z" fill="currentColor"/></svg></button>
+      <button id="zoomIn" aria-label="放大" title="放大">+</button>
+      <button id="zoomOut" aria-label="缩小" title="缩小">−</button>
+      <button id="frameOrigin" title="放大到所选起点" aria-label="放大到所选起点"><svg><use href="#ic-location"/></svg></button>
+    </div>
+    <div id="precision" role="group" aria-label="中心选点">
+      <button id="aimToggle" title="拖动或缩放地图，让准星对准想选的位置" aria-pressed="false"><svg><use href="#ic-center"/></svg>中心选点</button>
+      <span id="centerPoint" hidden></span>
+      <button id="takeCenter" hidden>选取此处</button>
+    </div>
+    <div class="map-hint"><span id="cursorPosition"></span><span id="editDistance"></span></div>
+  </div>
+</section>
+<dialog id="drawer" aria-labelledby="drawerTitle">
+  <div class="drawer-title">
+    <button id="drawerBack" class="icon" aria-label="返回上一页" aria-keyshortcuts="Alt+ArrowLeft" hidden><svg><use href="#ic-arrow"/></svg></button>
+    <h2 id="drawerTitle">切换节点</h2>
+    <div id="noticeSlot"></div>
+    <button id="dismiss" aria-label="关闭" class="icon"><svg><use href="#ic-close"/></svg></button>
+  </div>
+  <nav id="settingsRail" aria-label="设置分区" hidden>
+    <button aria-controls="lookHeading" aria-current="location">外观</button>
+    <button aria-controls="mapHeading" tabindex="-1">地球</button>
+    <button aria-controls="checkHeading" tabindex="-1">检测</button>
+    <button aria-controls="dataHeading" tabindex="-1">数据</button>
+  </nav>
+  <aside id="linkStage" hidden aria-label="地球航线对比">
+    <div class="link-heading">
+      <div class="link-kicker">
+        <svg viewBox="0 0 34 25" aria-hidden="true"><g transform="rotate(-31 17 12.5)"><ellipse cx="17" cy="12.5" rx="16" ry="6" stroke="currentColor" stroke-width="1.8" stroke-dasharray="46 4 17 7"/><circle cx="26" cy="7.7" r="2.6"/><circle cx="17" cy="12.5" r="1.6"/></g></svg>
+        <b>航线对比</b><span id="linkTag">仅预览</span>
+      </div>
+      <button type="button" id="linkEdit" class="link-origin" title="更改本机地图起点，返回后继续选线"><svg aria-hidden="true"><use href="#ic-location"/></svg><span id="linkOrigin"></span><svg aria-hidden="true"><use href="#ic-right"/></svg></button>
+    </div>
+    <div id="linkSpace" aria-hidden="true"></div>
+    <div class="link-footer">
+      <div id="linkReadout">
+        <button type="button" class="link-jump" id="linkCurrent">
+          <span class="link-legend"><i></i><span id="linkCurrentLabel">当前线路</span></span>
+          <strong id="linkActive"></strong>
+          <span class="link-reading"><span id="linkActivePlace"></span><span id="linkActiveMs"></span></span>
+        </button>
+        <svg class="link-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-6-6 6 6-6 6"/></svg>
+        <button type="button" class="link-jump" id="linkNext">
+          <span class="link-legend"><i></i><span id="linkLabel">候选线路</span></span>
+          <strong id="linkName"></strong>
+          <span class="link-reading"><span id="linkPlace"></span><span id="linkMs"></span></span>
+        </button>
+      </div>
+      <div class="link-feedback">
+        <div id="linkHint" aria-live="off"></div>
+        <button id="linkRecall" class="text-button" title="预选上一条线路，确认后才会切换" hidden><svg aria-hidden="true"><use href="#ic-undo"/></svg><span></span></button>
+      </div>
+    </div>
+    <button class="icon" id="linkPeek" title="收起对比详情" aria-expanded="true" aria-controls="linkReadout" hidden><svg><use href="#ic-right"/></svg></button>
+  </aside>
+  <section id="nodePage" hidden>
+    <div class="in-use"><span class="status up"><i></i>当前</span><strong id="activeName"></strong><span id="activeDelay"></span><button id="openInsights" class="text-button" aria-haspopup="dialog" title="查看各场景的推荐依据"><svg><use href="#ic-bars"/></svg>评分</button><button id="compareChoice" class="text-button" title="查看当前线路与候选节点的表现"><svg><use href="#ic-compare"/></svg>对比</button></div>
+    <div class="node-search">
+      <div class="field"><svg><use href="#ic-search"/></svg><input id="nodeQuery" type="search" placeholder="搜索地区、等级或编号" aria-label="搜索节点" aria-keyshortcuts="Control+f /" maxlength="60" autocomplete="off" spellcheck="false"><kbd aria-hidden="true">/</kbd><button id="nodeClear" aria-label="清空节点搜索" hidden><svg><use href="#ic-close"/></svg></button></div>
+      <select id="nodeOrder" aria-label="节点排序"><option value="quality">综合推荐</option><option value="delay">延迟优先</option><option value="stable">稳定优先</option><option value="premium">高级优先</option><option value="tier">按等级</option><option value="recent">最近使用</option></select>
+      <button id="nodesSaved" title="仅显示收藏的节点" aria-label="仅显示收藏的节点" aria-pressed="false"><svg><use href="#ic-star"/></svg></button>
+    </div>
+    <div id="nodeTabs"></div>
+    <button id="recommendation" title="仅选中此建议，点击下方按钮才会切换" hidden>
+      <span><small id="suggestTag">推荐</small><strong id="suggestName"></strong></span>
+      <span id="suggestReason"></span><svg><use href="#ic-right"/></svg>
+    </button>
+    <div class="node-tools"><span id="candidateHint">可用节点</span><label id="nodeSampleFlag" hidden><input type="checkbox" id="sampleFailure">模拟一次失败</label><button id="nodesFailover" title="提醒与故障转移" class="text-button"><svg><use href="#ic-shield"/></svg><span>故障提醒</span></button><button class="text-button measure" title="对五个常用地区组测速"><svg><use href="#ic-refresh"/></svg><span>地区测速</span></button></div>
+    <div id="nodeList"></div>
+    <div id="nodeConfirm"><div id="nodeDiff" role="status" aria-live="polite" aria-atomic="true"></div>
+      <div class="node-confirm-actions"><button id="cancelChoice" class="secondary" hidden>取消预选</button><button id="applyNode" class="primary" disabled>请选择节点</button></div>
+    </div>
+  </section>
+  <section id="logPage" hidden>
+    <p class="muted">仅保留本次运行的最近 80 条变化。</p>
+    <div id="events"></div>
+  </section>
+  <section id="networkPage" hidden>
+    <div id="channelCards"></div>
+    <p class="muted" id="ruleNote"></p>
+    <div class="inline-actions"><button id="retryNetwork" class="secondary"><svg><use href="#ic-refresh"/></svg>重新检测</button><button id="checkServices" class="secondary">服务检测</button></div>
+  </section>
+  <section id="settingsPage" hidden>
+    <h3 id="lookHeading">专业视图配色</h3>
+    <div id="themePicker" role="group" aria-labelledby="lookHeading"></div>
+    <label class="setting">界面动效<select id="motion" aria-describedby="motionNote"><option value="system">跟随系统</option><option value="reduce">减少动效</option></select></label>
+    <p class="muted" id="motionNote">跟随 Windows 的动画设置。减少动效会同时停止地图转场、惯性和云层漂移。</p>
+    <label class="setting">渲染质量<select id="quality"><option value="high">高画质</option><option value="balanced">均衡</option><option value="eco">节能</option></select></label>
+    <p class="muted">节能模式停用转场、动态云层和惯性。最小化、切到迷你窗口或分析页时，地球暂停渲染。</p>
+    <label class="setting">后台省内存<input type="checkbox" id="backgroundMemory" checked aria-describedby="backgroundHelp"></label>
+    <p class="muted" id="backgroundHelp">收起 12 秒后释放画布。约 3 分钟后，空闲概览、默认代理页和可恢复的起点编辑页可卸载。内置代理继续转发，草稿只保留在本次运行内。</p>
+    <h3 id="mapHeading">地球与航线</h3>
+    <label class="setting">地球底图<select id="surface"></select></label>
+    <label hidden><input type="checkbox" id="terrain">显示自然地貌</label>
+    <label class="setting">概览显示其他地区航线<input type="checkbox" id="routes"></label>
+    <label class="setting">选点时显示经纬网<input type="checkbox" id="grid"></label>
+    <label class="setting">显示云层<input type="checkbox" id="clouds"></label>
+    <label class="setting">航线与镜头动效<input type="checkbox" id="animate"></label>
+    <label class="setting">显示起点和终点名称<input type="checkbox" id="labels"></label>
+    <button id="editLocation" class="secondary"><svg><use href="#ic-target"/></svg>更改起点</button>
+    <h3 id="checkHeading">检测</h3>
+    <div id="nativeHealth" hidden>
+      <div><strong>内置引擎</strong><span id="runtimeVersion"></span><button class="secondary" id="selfCheck" type="button">本机自检</button></div>
+      <p id="nativeResult" role="status" class="muted">在本机验证 HTTP CONNECT、SOCKS5 TCP、UDP 多回包、分流与离线地理库。不连接节点，不更改系统代理。</p>
+      <div id="panelControls" hidden>
+        <strong>本机只读面板</strong><span id="panelState" role="status"></span>
+        <button class="secondary" type="button" id="panelAccess" aria-haspopup="dialog">开启接口</button>
+        <button class="secondary" type="button" id="panelEnd" hidden>关闭</button>
+      </div>
+      <p id="panelHelp" class="muted" hidden>仅限本机的只读接口，提供匿名连接与流量统计。内核停止或切换配置时自动关闭。</p>
+    </div>
+    <p class="muted" id="parallelScope" hidden>启动时检测到其他星轨窗口。本窗口仅提供离线体验和按次授权的只读监控，无法启动内核或接管系统代理。关闭监控或隐藏窗口后，需要重新授权。若需进入普通模式，请先退出所有星轨窗口，再打开新版。</p>
+    <label class="setting">通道检测间隔<select id="interval"><option value="30">30 秒</option><option value="60">60 秒</option><option value="120">2 分钟</option><option value="300">5 分钟</option></select></label>
+    <label class="setting">每 10 分钟测速五个常用地区<input type="checkbox" id="autoMeasure"></label>
+    <label class="setting">通过代理查询出口城市<input type="checkbox" id="locate"></label>
+    <p class="muted">通过当前全局代理向 ipwho.is 查询出口城市，切换线路时重新获取，平时每 10 分钟更新。关闭后只按节点名称显示地区示意。</p>
+    <div class="inline-actions"><button class="secondary" id="settingsServices">服务检测</button><button class="secondary" id="settingsAlerts">故障提醒与转移</button></div>
+    <h3 id="dataHeading">数据</h3>
+    <p class="muted" id="retentionNote">历史统计仅保存在此设备，可在分析页修改保留期或清空数据。</p>
+    <button id="settingsData" class="secondary">管理本机历史</button>
+    <h3>关于</h3>
+    <button id="keyboardGuide" class="keyboard-guide" aria-keyshortcuts="Control+/"><span>查看快捷键</span><kbd>Ctrl</kbd><kbd>/</kbd><svg><use href="#ic-right"/></svg></button>
+    <p class="muted">ORBIT · 星轨 6.0.0<br>地球和云层来自 NASA 历史卫星影像，云层飘动为视觉效果。昼夜边界依当前时间估算。城市参考点源自 Natural Earth 和 Wikidata。详细署名见程序目录中的说明文件。</p>
+  </section>
+  <section id="keysPage" hidden>
+    <p class="muted">在主窗口按 <kbd>Ctrl</kbd> <kbd>/</kbd> 查看，按 <kbd>Esc</kbd> 返回。</p>
+    <div id="shortcutList"></div>
+  </section>
+  <section id="servicesPage" hidden>
+    <div class="service-summary"><span id="serviceNode"></span><span>HTTPS · HEAD</span></div>
+    <p class="muted">点击一次检测一个站点。请求通过当前全局代理发送，不携带账号或 Cookie，不跟随跳转。结果仅说明本站的网络响应，无法判断登录权限、账号地区或功能是否可用。</p>
+    <div id="serviceChecks"></div>
+    <h3>自定义站点</h3>
+    <div class="domain-field">
+      <label class="field"><span>https://</span><input type="text" id="customDomain" maxlength="253" placeholder="www.example.org" spellcheck="false" autocomplete="off" aria-label="自定义公开域名"></label>
+      <button id="customCheck" class="secondary">检查</button>
+    </div>
+    <p class="muted" id="customResult">只填你信任的公开域名，不带路径、端口或查询参数。代理负责解析，程序无法预先核实解析后的 IP。每次发送前都要确认。</p>
+  </section>
+  <section id="alertsPage" hidden>
+    <h3>连接提醒</h3>
+    <label class="setting">连续失败达到<select id="failThreshold"><option value="2">2 次</option><option value="3">3 次</option><option value="5">5 次</option></select></label>
+    <label class="setting">在星轨内提醒<input type="checkbox" id="inAppNotify"></label>
+    <label class="setting">发送 Windows 桌面通知<input type="checkbox" id="desktopNotify"></label>
+    <p class="muted">只统计主代理明确失败的连续 HTTPS 检测。控制器离线、未启用或结果待确认时，不触发自动切换。</p>
+    <h3>一次性故障转移</h3>
+    <div class="safe-card">
+      <div class="service-summary"><span id="backupCurrent"></span><strong id="failState">未开启</strong></div>
+      <label>指定一个备用节点<select id="backupTarget" aria-label="选择备用节点"></select></label>
+      <p id="backupNote" class="muted"></p>
+      <button id="enableFailover" class="primary">确认启用条件</button>
+    </div>
+    <p class="muted">当前会话默认关闭。仅在指定线路连续失败、系统代理使用星轨、备用节点仍有近期成功测速时尝试一次。改变线路、控制器离线或关闭程序会解除授权。切换可能改变出口 IP。</p>
+  </section>
+</dialog>
+<dialog id="profileDialog" aria-labelledby="profileHeading">
+  <div class="cp-top">
+    <div><svg><use href="#ic-compare"/></svg><h2 id="profileHeading">线路对比</h2></div>
+    <div id="profileRanges" role="group" aria-label="对比时段">
+      <button data-hours="24">24 小时</button><button data-hours="168">7 天</button><button data-hours="720">30 天</button>
+    </div>
+    <button class="icon" id="closeProfile" aria-label="关闭线路对比" title="关闭  Esc"><svg><use href="#ic-close"/></svg></button>
+  </div>
+  <div class="cp-pair">
+    <div class="cp-route cp-a">
+      <div class="cp-pick"><i>A</i><select id="profileA" aria-label="线路 A"></select><span></span></div>
+      <div class="cp-big"><strong>—</strong><span></span><small>平均延迟</small><b></b></div>
+      <div class="cp-metrics"></div>
+    </div>
+    <div class="cp-route cp-b">
+      <div class="cp-pick"><i>B</i><select id="profileB" aria-label="线路 B"></select><span></span></div>
+      <div class="cp-big"><strong>—</strong><span></span><small>平均延迟</small><b></b></div>
+      <div class="cp-metrics"></div>
+    </div>
+  </div>
+  <div id="profileTrend">
+    <div class="cp-chart-title"><h3>测速记录</h3><span id="profileSpan"></span><small id="profileLegend"><i></i>未测通</small></div>
+    <div id="profileChartArea">
+      <canvas id="profileChart" tabindex="0" aria-label="测速记录，左右方向键查看相邻样本，Home 和 End 查看首尾"></canvas>
+      <div id="profileEmpty" hidden>所选时段还没有测速记录</div>
+    </div>
+    <div class="cp-read" aria-live="polite" title="显示所选时刻前后 30 秒内最近的实测记录">
+      <time id="profileTime"></time>
+      <span class="cp-a" id="profileReadA"></span><span class="cp-b" id="profileReadB"></span>
+      <small>前后 30 秒内</small>
+    </div>
+  </div>
+  <div class="cp-summary"><div><strong id="profileConclusion"></strong><p id="profileCoverage"></p></div>
+    <button id="chooseProfile" class="primary" title="只预选候选节点，实际切换前仍需点击确认">选中线路 B<svg><use href="#ic-right"/></svg></button>
+  </div>
+</dialog>
+<dialog id="clientDialog" aria-labelledby="clDialogTitle">
+  <div class="cl-dialog-head"><h2 id="clDialogTitle"></h2><button id="clClose" class="icon" aria-label="关闭"><svg><use href="#ic-close"/></svg></button></div>
+  <div class="cl-dialog-scroll">
+    <section id="clImport" hidden>
+      <div id="importTabs"><button data-source="remote">订阅链接</button><button data-source="file">本地文件</button><button data-source="text">粘贴配置</button><button data-source="verge">Clash Verge</button></div>
+      <label>配置名称 <small>可选</small><input id="importName" placeholder="例如 主力线路" maxlength="64" autocomplete="off"></label>
+      <label id="remoteLabel">订阅地址<input id="importUrl" type="password" autocomplete="new-password" spellcheck="false" placeholder="HTTPS 订阅地址或 Clash 安装链接" maxlength="8192"></label>
+      <div id="fileLabel" hidden><label>选择配置文件，或拖入单个文件<input id="importFile" type="file" accept=".yaml,.yml,.json,.txt"></label></div>
+      <div id="vergeLabel" hidden><div class="cl-copy-info"><svg><use href="#ic-stack"/></svg><div><strong>复制节点与策略组</strong><p>点击预览后，只读打开 Clash Verge 的运行配置。如有外部节点源，可逐项选择是否读取。</p></div></div><button class="cl-link" id="useVergeFile">手动选择其他配置文件 ↗</button></div>
+      <label id="textLabel" hidden>节点链接或配置正文<textarea id="importContent" spellcheck="false" placeholder="每行一个节点链接，或粘贴 YAML、JSON、Base64 配置" maxlength="2097152"></textarea></label>
+      <p id="importHelp"></p>
+    </section>
+    <section id="clSources" hidden>
+      <div class="cl-preview-title"><svg aria-hidden="true"><use href="#ic-stack"/></svg><strong id="sourceName"></strong><span id="sourceCount"></span></div>
+      <p id="sourceIntro"></p>
+      <div id="sourceRows"></div>
+      <p id="sourceStatus" role="status"></p>
+      <p id="sourceHelp">只连接你勾选的主机，最多读取 8 个 HTTPS 节点或规则来源。忽略配置中的本地路径、脚本和自定义检测地址。两分钟内有效。</p>
+    </section>
+    <section id="clStart" hidden>
+      <div class="cl-preview-title"><svg aria-hidden="true"><use href="#ic-signal"/></svg><strong id="startName"></strong></div>
+      <p id="startHint"></p>
+      <label class="cl-check" id="autoConsent"><input id="autoPolicies" type="checkbox"><div><b>本次启用自动策略</b><small id="autoHint"></small></div></label>
+      <p id="startFoot"></p>
+    </section>
+    <section id="clEdit" hidden>
+      <label>配置名称<input id="renameProfile" autocomplete="off" maxlength="64"></label>
+      <label id="scheduleLabel">自动更新<select id="intervalProfile"><option value="0">仅手动更新</option><option value="6">每 6 小时</option><option value="12">每 12 小时</option><option value="24">每 24 小时</option><option value="48">每 48 小时</option></select></label>
+      <p id="editHelp"></p>
+      <button class="cl-source-revoke" id="revokeSources" hidden>撤销外部来源授权</button>
+      <button class="cl-btn" id="previousProfile" hidden><svg><use href="#ic-undo"/></svg><span>查看上一版</span></button>
+      <button class="cl-btn" id="repairRules" hidden>预览修复 · 读取 Clash Verge 同源缓存</button>
+      <button class="cl-danger" id="deleteProfile">移除本地副本</button>
+    </section>
+    <section id="clSettings" hidden>
+      <div class="cl-pref-row">
+        <label>本机代理端口<input id="clientPort" type="number" min="0" max="65535" placeholder="0 自动"></label>
+        <label>内核 DNS<select id="clientDns"><option value="system">跟随系统</option><option value="alidns">阿里 DNS · DoH</option><option value="cloudflare">Cloudflare · DoH</option></select></label>
+        <label class="cl-ipv6">IPv6<input id="clientIPv6" type="checkbox"></label>
+      </div>
+      <p id="dnsHelp"></p>
+      <details id="dnsFilterPanel" hidden>
+        <summary>TUN DNS 例外<span id="dnsFilterCount"></span></summary>
+        <p id="dnsFilterState"></p>
+        <label>每行一条域名或本地映射<textarea id="clientDnsFilter" maxlength="4096" rows="4" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="dnsFilterState dnsFilterHelp" placeholder="example.org&#10;+.example.net&#10;printer.lan 192.168.1.20"></textarea></label>
+        <p id="dnsFilterHelp">最多 128 条。*.example.org 和 time.*.com 中的 * 匹配一级，+. 包含根域和子域。单独的 * 匹配所有公开域名。局域网映射沿用系统路由。不同域名共用一个 IP 时可能返回虚拟地址。</p>
+        <div id="dnsImport" hidden>
+          <button id="dnsPreview" class="cl-btn" type="button">预览 Clash Verge 的 DNS 例外</button>
+          <p id="dnsReport" role="status"></p>
+          <pre id="dnsPatterns" hidden></pre>
+          <button id="dnsMerge" class="cl-btn" type="button" hidden>合并到上方草稿</button>
+        </div>
+      </details>
+      <label class="native-toggle cl-close-old"><input id="clientCloseOld" type="checkbox" aria-describedby="closeOldHint"><i aria-hidden="true"></i><span>切换后关闭旧连接</span></label>
+      <p id="closeOldHint">手动更换节点、模式或策略后，让受影响的应用重新连接。下载和通话可能中断。保存后立即生效。</p>
+      <div id="sourceRouting" hidden>
+        <div class="native-route-head">
+          <div><small>配置分流</small><strong id="routeOwner"></strong></div>
+          <label class="native-toggle"><input id="clientRoutes" type="checkbox" aria-describedby="nativeSourceHelp"><i aria-hidden="true"></i><span>采用订阅规则</span></label>
+        </div>
+        <p id="nativeSourceHelp"></p>
+        <div class="rule-actions"><button type="button" id="browseRoutes" aria-haspopup="dialog" hidden>查看分流清单</button><span id="defaultAction"></span></div>
+        <details id="routeProblems" hidden><summary>查看兼容性提示</summary><ul id="routeIssues"></ul></details>
+      </div>
+      <label>本地规则 <small>在规则模式下优先匹配</small><textarea id="clientRules" spellcheck="false" maxlength="32768" placeholder="example.org DIRECT&#10;=api.example.com PROXY&#10;ads.example.net REJECT"></textarea></label>
+      <p id="localPriority">本机和私网优先直连。之后按顺序匹配本地规则，最多 256 条。域名默认包含子域，前加 = 仅匹配完整域名。</p>
+      <details id="ruleMerge" hidden>
+        <summary>合并 YAML 规则<span>仅本机预览</span></summary>
+        <p>用 prepend-rules 前置或 append-rules 追加，单独使用 rules 会替换本地规则。出口支持 PROXY、DIRECT、REJECT 和 REJECT-DROP。请勿粘贴整个订阅或密码。</p>
+        <textarea id="mergeYaml" maxlength="32768" spellcheck="false" autocomplete="off" aria-label="YAML 规则片段" placeholder="prepend-rules:&#10;  - DOMAIN-SUFFIX,example.org,PROXY"></textarea>
+        <p role="status" id="mergeNote"></p>
+        <textarea id="mergeResult" readonly spellcheck="false" aria-label="合并后的本地规则预览" hidden></textarea>
+        <div class="merge-actions"><button class="cl-btn" type="button" id="mergePreview">检查合并结果</button>
+          <button class="cl-btn" type="button" id="mergeApply" hidden>填入本地规则</button>
+          <button class="cl-btn" type="button" id="mergeUndo" hidden>撤销合并</button></div>
+      </details>
+      <div class="native-probe">
+        <div class="native-probe-heading"><strong>模拟分流</strong><small>本地匹配 · 不发送请求</small></div>
+        <div class="native-test-inputs">
+          <label>协议<select id="ruleNetwork"><option value="">任意</option><option value="TCP">TCP</option><option value="UDP">UDP</option></select></label>
+          <label>目标端口<input type="number" min="1" max="65535" placeholder="可留空" id="rulePort"></label>
+          <label>进程名称<input id="ruleProcess" maxlength="255" autocomplete="off" spellcheck="false" placeholder="例如 chrome.exe"></label>
+        </div>
+      <div class="cl-rule-test"><input id="previewHost" autocomplete="off" maxlength="254" placeholder="输入域名或 IP，在本机预览" spellcheck="false"><button id="previewRule" class="cl-btn">预览去向</button></div>
+        <div id="ruleOutput" role="status"></div>
+        <button type="button" id="ruleGroup" hidden>查看命中的策略组</button>
+      </div>
+    </section>
+    <section id="clConfirm" hidden><p id="clQuestion"></p></section>
+    <section id="clInspect" hidden>
+      <div class="cl-preview-title"><svg aria-hidden="true"><use href="#ic-stack"/></svg><strong id="inspectName"></strong><span>内核校验通过</span></div>
+      <div class="cl-preview-metrics">
+        <div><strong id="inspectCount"></strong><span>可导入节点</span></div>
+        <div><strong id="inspectRegions"></strong><span>已识别地区</span></div>
+        <div><strong id="inspectSkipped"></strong><span>跳过条目</span></div>
+      </div>
+      <div id="inspectProtocols" aria-label="可导入的节点协议"></div>
+      <div class="cl-import-policies" id="inspectPolicies" hidden></div>
+      <div class="cl-preview-choice"><svg aria-hidden="true"><use href="#ic-signal"/></svg><span>启动线路</span><strong id="inspectChoice"></strong></div>
+      <p id="inspectQuota" hidden></p>
+      <p id="inspectHelp"></p>
+    </section>
+    <section id="clChanges" hidden>
+      <p id="changeSummary" role="status"></p>
+      <div id="changeGroups"></div>
+      <div class="cl-import-policies" id="changedPolicies" hidden></div>
+      <p id="changePrevious" hidden></p>
+      <div id="changeChoice" hidden><svg><use href="#ic-signal"/></svg><span>启动线路</span><strong id="changeNode"></strong></div>
+      <p id="changeHelp"></p>
+    </section>
+    <p id="clDialogError" role="alert" hidden></p>
+    <details id="skipDetail" hidden>
+      <summary id="skipSummary"></summary>
+      <div class="cl-skip-body">
+        <p>按原始条目顺序编号。空行和注释不计入编号。</p>
+        <ul id="skipItems" aria-live="polite"></ul>
+        <div id="skipPager" hidden>
+          <button id="skipPrev" class="cl-btn" aria-label="上一页跳过原因">上一页</button>
+          <label><select id="skipPage" aria-label="跳转至跳过条目"></select></label>
+          <button id="skipNext" class="cl-btn" aria-label="下一页跳过原因">下一页</button>
+        </div>
+      </div>
+    </details>
+  </div>
+  <div class="cl-dialog-foot"><button class="cl-btn" id="clCancel">取消</button><button class="cl-cta" id="clAccept">确认</button></div>
+</dialog>
+<dialog id="confirmAction" aria-labelledby="confirmTitle" aria-describedby="confirmBody">
+  <h2 id="confirmTitle"></h2><p id="confirmBody"></p>
+  <div class="inline-actions"><button id="denyAction" class="secondary" autofocus>取消</button><button id="acceptAction" class="primary">确认</button></div>
+</dialog>
+<div id="notice" role="status" aria-live="polite" hidden></div>
+</div>
+<script src="motion.js?v=6.0.0"></script>
+<script src="geo.js?v=6.0.0"></script>
+<script src="cities.js?v=6.0.0"></script>
+<script src="regions.js?v=6.0.0"></script>
+<script src="places.js?v=6.0.0"></script>
+<script src="render.js?v=6.0.0"></script>
+<script src="duet.js?v=6.0.0"></script>
+<script src="earth.js?v=6.0.0"></script>
+<script src="location.js?v=6.0.0"></script>
+<script src="atlas.js?v=6.0.0"></script>
+<script src="history.js?v=6.0.0"></script>
+<script src="analytics.js?v=6.0.0"></script>
+<script src="quality.js?v=6.0.0"></script>
+<script src="scores.js?v=6.0.0"></script>
+<script src="compare.js?v=6.0.0"></script>
+<script src="checks.js?v=6.0.0"></script>
+<script src="traffic.js?v=6.0.0"></script>
+<script src="mini.js?v=6.0.0"></script>
+<script src="connections.js?v=6.0.0"></script>
+<script src="process-rules.js?v=6.0.0"></script>
+<script src="policies.js?v=6.0.0"></script>
+<script src="transfer4.js?v=6.0.0"></script>
+<script src="desktop4.js?v=6.0.0"></script>
+<script src="tun4.js?v=6.0.0"></script>
+<script src="lan-share.js?v=6.0.0"></script>
+<script src="udp-check.js?v=6.0.0"></script>
+<script src="native4.js?v=6.0.0"></script>
+<script src="routebook.js?v=6.0.0"></script>
+<script src="vault4.js?v=6.0.0"></script>
+<script src="trace4.js?v=6.0.0"></script>
+<script src="rule-link.js?v=6.0.0"></script>
+<script src="rule-merge.js?v=6.0.0"></script>
+<script src="proxy-watch.js?v=6.0.0"></script>
+<script src="standby.js?v=6.0.0"></script>
+<script src="client.js?v=6.0.0"></script>
+<script src="constellation.js?v=6.0.0"></script>
+<script src="chronicle.js?v=6.0.0"></script>
+<script src="pulse.js?v=6.0.0"></script>
+<script src="studio.js?v=6.0.0"></script>
+<script src="observelist.js?v=6.0.0"></script>
+<script src="watchmap.js?v=6.0.0"></script>
+<script src="observer.js?v=6.0.0"></script>
+<script src="commands.js?v=6.0.0"></script>
+<script src="insights.js?v=6.0.0"></script>
+<script src="refine.js?v=6.0.0"></script>
+<script src="choices.js?v=6.0.0"></script>
+<script src="polish.js?v=6.0.0"></script>
+<script src="link.js?v=6.0.0"></script>
+<script src="live-earth.js?v=6.0.0"></script>
+<script src="readiness.js?v=6.0.0"></script>
+<script src="overview43.js?v=6.0.0"></script>
+<script src="prism-icons.js?v=6.0.0"></script>
+<script src="prism-art.js?v=6.0.0"></script>
+<script src="prism-globe.js?v=6.0.0"></script>
+<script src="prism-catalog.js?v=6.0.0"></script>
+<script src="prism-verge-traffic.js?v=6.0.0"></script>
+<script src="prism-network.js?v=6.0.0"></script>
+<script src="prism-verge-filter.js?v=6.0.0"></script>
+<script src="prism-routes.js?v=6.0.0"></script>
+<script src="prism-update.js?v=6.0.0"></script>
+<script src="prism-independence.js?v=6.0.0"></script>
+<script src="prism-linecheck.js?v=6.0.0"></script>
+<script src="prism-diagnostics.js?v=6.0.0"></script>
+<script src="prism-center.js?v=6.0.0"></script>
+<script src="prism-storage.js?v=6.0.0"></script>
+<script src="prism-pro.js?v=6.0.0"></script>
+<script src="prism-ruleedit.js?v=6.0.0"></script>
+<script src="prism-rulelab.js?v=6.0.0"></script>
+<script src="prism-apptraffic.js?v=6.0.0"></script>
+<script src="prism-compare.js?v=6.0.0"></script>
+<script src="prism-hub.js?v=6.0.0"></script>
+<script src="prism-app.js?v=6.0.0"></script>
+<script src="ui.js?v=6.0.0"></script>
+</body>
+</html>
+

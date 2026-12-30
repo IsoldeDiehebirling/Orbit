@@ -1,0 +1,146 @@
+/* The original activity stream still owns #events. Keep the two scroll
+   positions local to this drawer without modifying its other sections. */
+#logPage .tr4-live{display:contents}
+#drawer:has(>#logPage.tr4-ready:not([hidden])){overflow:hidden}
+#logPage.tr4-ready{
+  --tr-gap:clamp(10px,1.6vh,17px);
+  --tr-font:clamp(13px,1.02vw,15px);
+  --tr-small:clamp(12px,.94vw,14px);
+  --tr-stroke:color-mix(in srgb,var(--line) 86%,var(--blue));
+  --tr-button:clamp(34px,4.35vh,43px);
+  display:flex;flex:1 1 0;flex-direction:column;gap:var(--tr-gap);min-height:0;
+  margin-top:clamp(13px,2.1vh,23px);font-size:var(--tr-font);font-variant-numeric:tabular-nums;
+}
+#logPage.tr4-ready :is(.tr4-live,.tr4-scroll){
+  display:block;min-height:0;overflow-y:auto;overscroll-behavior:contain;scroll-padding-block:4px;
+  flex:1;padding-right:4px;scrollbar-gutter:stable;
+}
+#logPage.tr4-ready :is(button,select,textarea):focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+#logPage.tr4-ready .tr4-live:focus-visible{outline:2px solid var(--cyan);outline-offset:3px;border-radius:5px}
+#logPage.tr4-ready .tr4-tabs{
+  display:grid;grid-template-columns:1fr 1fr;gap:4px;flex:none;
+  padding:4px;border:1px solid var(--tr-stroke);border-radius:12px;background:var(--field);
+}
+#logPage.tr4-ready .tr4-tab{
+  border-radius:8px;height:var(--tr-button);color:var(--muted);font-weight:550;gap:7px;
+  border:1px solid transparent;font-size:clamp(14px,1.1vw,16px);
+}
+#logPage.tr4-ready .tr4-tab:enabled:hover{background:var(--soft);color:var(--ink)}
+#logPage.tr4-ready .tr4-tab[aria-selected=true]{
+  background:var(--chosen);color:var(--cyan);border-color:color-mix(in srgb,var(--cyan) 27%,var(--line));
+}
+#logPage.tr4-ready .tr4-tab svg{width:1.16em;height:1.16em}
+#logPage.tr4-ready .tr4-panel{
+  display:flex;min-height:0;flex:1;flex-direction:column;gap:clamp(8px,1.26vh,14px);
+}
+#logPage.tr4-ready .tr4-open{--tone:var(--mint)}
+#logPage.tr4-ready .tr4-reject{--tone:var(--yellow)}
+#logPage.tr4-ready .tr4-fault{--tone:var(--red)}
+#logPage.tr4-ready .tr4-stats{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;
+  border:1px solid var(--tr-stroke);background:linear-gradient(120deg,var(--soft),var(--surface));
+  border-radius:13px;padding:6px;
+}
+#logPage.tr4-ready .tr4-stat{
+  position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:3px;
+  padding:clamp(5px,.94vh,11px) clamp(8px,.95vw,14px);color:var(--muted);font-size:var(--tr-small);
+  border:1px solid transparent;border-radius:8px;
+}
+#logPage.tr4-ready .tr4-stat+.tr4-stat:before{
+  position:absolute;content:"";width:1px;left:-5px;top:12%;bottom:12%;background:var(--tr-stroke);
+}
+#logPage.tr4-ready .tr4-stat span{display:inline-flex;align-items:center;gap:6px}
+#logPage.tr4-ready .tr4-stat svg{width:1.27em;height:1.27em;color:var(--tone)}
+#logPage.tr4-ready .tr4-number{display:flex;align-items:baseline;gap:5px}
+#logPage.tr4-ready .tr4-stat strong{
+  line-height:1.16;font-size:clamp(20px,1.8vw,28px);font-weight:600;color:var(--ink);letter-spacing:-.02em;
+}
+#logPage.tr4-ready .tr4-stat[aria-pressed=true],#logPage.tr4-ready .tr4-stat:enabled:hover{
+  color:var(--tone);background:color-mix(in srgb,var(--tone) 6%,transparent);
+  border-color:color-mix(in srgb,var(--tone) 34%,var(--line));
+}
+#logPage.tr4-ready .tr4-stat[aria-pressed=true] strong{color:var(--tone)}
+#logPage.tr4-ready .tr4-tools{
+  display:grid;align-items:center;gap:7px;grid-template-columns:1.14fr .9fr 1.1fr var(--tr-button);
+}
+#logPage.tr4-ready :is(.tr4-tools select,.tr4-reset){
+  height:var(--tr-button);min-width:0;padding:0 6px;
+  border:1px solid var(--tr-stroke);border-radius:8px;font-size:var(--tr-font);
+  color:var(--ink);background:var(--field);text-overflow:ellipsis;
+}
+#logPage.tr4-ready select.tr4-filtered{color:var(--cyan);background-color:var(--chosen);border-color:var(--cyan)}
+#logPage.tr4-ready option{color:var(--ink);background:var(--field)}
+#logPage.tr4-ready .tr4-reset{color:var(--muted);padding:0}
+#logPage.tr4-ready .tr4-reset:enabled:hover{color:var(--cyan);border-color:var(--cyan)}
+#logPage.tr4-ready :is(.tr4-bar,.tr4-info,.tr4-note){display:flex;align-items:center;gap:8px;color:var(--muted);font-size:var(--tr-small)}
+#logPage.tr4-ready :is(.tr4-refresh,.tr4-copy){
+  min-height:30px;margin-left:auto;gap:6px;padding-inline:8px;
+  color:var(--cyan);font-weight:550;border-radius:7px;
+}
+#logPage.tr4-ready :is(.tr4-refresh,.tr4-copy):enabled:hover{background:var(--hover);color:var(--cyan)}
+#logPage.tr4-ready :is(.tr4-refresh,.tr4-copy,.tr4-note) svg{width:1.17em;height:1.17em}
+#logPage.tr4-ready .tr4-scroll{border-block:1px solid var(--tr-stroke)}
+#logPage.tr4-ready .tr4-list{padding:0;margin:0;list-style:none}
+#logPage.tr4-ready .tr4-row{border-bottom:1px solid var(--line)}
+#logPage.tr4-ready .tr4-row:last-child{border-bottom-color:transparent}
+#logPage.tr4-ready .tr4-record{
+  width:100%;padding:clamp(10px,1.5vh,16px) 7px;
+  display:grid;grid-template-columns:1.3em minmax(0,1fr) 4.8em 6.4em 1em;
+  align-items:center;gap:4px 8px;text-align:left;border-radius:8px;outline-offset:-2px;
+}
+#logPage.tr4-ready .tr4-record:focus-visible{outline-offset:-2px}
+#logPage.tr4-ready .tr4-record:enabled:hover{background:var(--soft)}
+#logPage.tr4-ready .tr4-record svg:first-child{color:var(--tone);width:1.27em;height:1.27em}
+#logPage.tr4-ready .tr4-record svg:last-of-type{width:1.07em;height:1.07em;color:var(--muted)}
+#logPage.tr4-ready .tr4-result{display:flex;align-items:center;gap:7px;color:var(--tone);font-weight:600}
+#logPage.tr4-ready .tr4-count{
+  padding:1px 5px;border-radius:5px;font-size:var(--tr-small);font-weight:500;
+  background:color-mix(in srgb,var(--tone) 10%,transparent);
+}
+#logPage.tr4-ready .tr4-record time{color:var(--muted);font-size:var(--tr-small)}
+#logPage.tr4-ready .tr4-duration{text-align:right;font-weight:550}
+#logPage.tr4-ready .tr4-meta{
+  grid-column:2 / -2;display:flex;align-items:center;gap:9px;font-size:var(--tr-small);color:var(--muted);
+}
+#logPage.tr4-ready .tr4-meta span+span{padding-left:9px;border-left:1px solid var(--tr-stroke)}
+#logPage.tr4-ready .tr4-meta span:first-child{color:var(--cyan);font-weight:550}
+#logPage.tr4-ready .tr4-expanded{background:var(--soft);border-radius:9px}
+#logPage.tr4-ready .tr4-expanded .tr4-record svg:last-of-type{rotate:90deg;color:var(--cyan)}
+#logPage.tr4-ready .tr4-detail{
+  margin:0 9px 0 calc(1.3em + 15px);border-top:1px solid var(--tr-stroke);
+  padding:9px 0 8px;overflow-wrap:anywhere;
+}
+#logPage.tr4-ready .tr4-help{line-height:1.65}
+#logPage.tr4-ready .tr4-info{margin-top:5px;flex-wrap:wrap;gap:3px}
+#logPage.tr4-ready .tr4-copy{background:var(--chosen);padding-inline:10px}
+#logPage.tr4-ready .tr4-copy[aria-busy=true]{cursor:progress;opacity:.75}
+#logPage.tr4-ready .tr4-feedback:not(.tr4-manual){
+  position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;
+}
+#logPage.tr4-ready .tr4-manual{display:block;color:var(--yellow);font-size:var(--tr-small);margin-block:5px}
+#logPage.tr4-ready .tr4-fallback{
+  display:block;resize:none;width:calc(100% - 4px);border:1px solid var(--tr-stroke);
+  color:var(--ink);background:var(--field);border-radius:7px;padding:5px 8px;
+  font:inherit;line-height:1.5;user-select:text;
+}
+#logPage.tr4-ready .tr4-empty{
+  display:flex;align-items:center;justify-content:center;flex-direction:column;gap:7px;
+  text-align:center;min-height:100%;padding:14px;color:var(--muted);line-height:1.6;
+}
+#logPage.tr4-ready .tr4-empty svg{width:29px;height:29px;color:var(--cyan)}
+#logPage.tr4-ready .tr4-empty strong{font-size:1.16em;color:var(--ink)}
+#logPage.tr4-ready .tr4-note{line-height:1.55}
+@media(max-height:650px){
+  #logPage.tr4-ready{--tr-gap:9px;--tr-button:32px;margin-top:10px}
+  #logPage.tr4-ready .tr4-panel{gap:6px}
+  #logPage.tr4-ready .tr4-record{padding-block:8px}
+  #logPage.tr4-ready .tr4-stats{padding:4px}
+}
+@media(prefers-reduced-motion:no-preference){
+  html[data-motion=full]:not([data-suspended]) #logPage.tr4-ready .tr4-record svg:last-of-type{transition:rotate .16s var(--swift,ease-out)}
+  html[data-motion=full]:not([data-suspended]) #logPage.tr4-ready .tr4-detail{animation:tr4-open .16s var(--swift,ease-out)}
+  @keyframes tr4-open{from{opacity:.3;translate:0 -4px}}
+}
+@media(prefers-reduced-motion:reduce){
+  #logPage.tr4-ready :is(button,select){transition:none}
+}

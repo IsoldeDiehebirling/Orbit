@@ -1,0 +1,251 @@
+/* Quiet, short-lived cues. Keep the hit target fixed even when its artwork moves. */
+.orbit-hint,#drawer .orbit-hint{
+  position:fixed;inset:auto;margin:0;pointer-events:none;z-index:1200;
+  box-sizing:border-box;display:flex;align-items:center;gap:12px;
+  padding:7px 10px;max-width:min(310px,calc(100vw - 16px));border-radius:9px;
+  font:500 12.5px/1.55 "Segoe UI Variable","Microsoft YaHei UI",sans-serif;letter-spacing:.01em;
+  color:var(--ink);border:1px solid color-mix(in srgb,var(--cyan) 25%,var(--surface));
+  background:var(--raised);box-shadow:0 5px 21px #01071842,0 2px 7px #01071818;
+}
+.orbit-hint kbd,.node-search .field kbd,#notice button kbd{
+  color:var(--sub);border:1px solid var(--stroke);padding:1px 5px;border-radius:5px;
+  font:500 11px/1.36 "Segoe UI Variable","Segoe UI",sans-serif;background:var(--field);
+  white-space:nowrap;box-shadow:0 1px 0 var(--stroke);
+}
+#shell:has(#drawer[open]) .drawer-title{flex:none;gap:9px}
+#drawer .drawer-title h2{flex:none;line-height:1.4}
+#drawerBack svg,#prevSample svg{rotate:180deg}
+#drawerBack{flex:none;background:var(--soft)}
+#drawer .drawer-title :is(#drawerBack,#dismiss):hover{background:var(--hover);color:var(--cyan)}
+#dismiss{flex:none}
+#noticeSlot{min-width:0;flex:1;display:flex;justify-content:flex-end;align-items:center}
+#shell #notice[data-action]:not([hidden]){pointer-events:auto;overflow:hidden;cursor:default}
+#shell:has(#overviewBody:not([hidden])):has(#mapEditor[hidden])>#notice[data-action]{
+  left:calc(var(--gutter) + 2.25vw);top:calc(var(--bar) + 11px);bottom:auto;transform:none;
+  max-width:min(47vw,610px);padding:6px 9px 6px 12px;
+}
+#shell:has(#overviewBody:not([hidden])):has(#mapEditor[hidden])>#notice[data-action]>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#shell #notice .notice-time{
+  display:block;position:absolute;pointer-events:none;height:2px;background:var(--signal);
+  opacity:.74;inset:auto 0 0;border-radius:2px;transform-origin:left;
+}
+html:is([data-motion=reduce],[data-suspended]) #notice .notice-time{display:none}
+#shell #notice[data-paused]{border-color:color-mix(in srgb,var(--signal) 54%,var(--surface))}
+#shell #notice button{color:var(--cyan);flex:none;gap:7px;align-items:center}
+#shell #notice button kbd{color:inherit;border:none;box-shadow:none;background:var(--surface)}
+#shell #drawer #noticeSlot #notice{
+  display:flex;inset:auto;transform:none;position:relative;max-width:100%;min-width:0;
+  gap:7px;min-height:30px;line-height:1.45;font-size:12px;padding:3px 5px 3px 9px;
+  box-shadow:none;border-radius:9px;overflow:hidden;
+}
+#shell #drawer #noticeSlot #notice:not([data-action]){padding-right:9px}
+#noticeSlot #notice svg{height:16px;width:16px}
+#noticeSlot #notice button{min-height:24px;padding:0 7px}
+#noticeSlot #notice[data-action]>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#noticeSlot #notice:not([data-action])>span{max-height:6em;overflow-y:auto;pointer-events:auto}
+@media(max-width:1210px){#noticeSlot kbd{display:none}}
+/* The active section indicator slides between fixed-size targets. */
+#drawer:has(#settingsPage:not([hidden])){overflow:hidden}
+#drawer #settingsRail{
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;
+  flex:none;margin:clamp(10px,2vh,21px) 0 0;padding:4px;
+  background:var(--field);border:1px solid var(--stroke);border-radius:12px;
+}
+#drawer #settingsRail button{
+  position:relative;isolation:isolate;height:clamp(30px,4vh,40px);min-width:0;
+  color:var(--muted);font-size:clamp(13px,1.04vw,15px);border-radius:8px;
+}
+#drawer #settingsRail button:hover{background:var(--soft);color:var(--ink)}
+#drawer #settingsRail button[aria-current]{color:var(--cyan);font-weight:600}
+#drawer #settingsRail button[aria-current]::after{
+  content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;
+  border:1px solid color-mix(in srgb,var(--cyan) 23%,transparent);
+  background:var(--chosen);box-shadow:0 2px 5px #04162612;
+}
+#drawer #settingsPage{
+  flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;
+  margin:clamp(12px,2vh,23px) -12px -4px -4px;padding:4px 10px 5px 4px;
+  overflow-anchor:none;scrollbar-width:thin;scrollbar-color:var(--stroke) transparent;scroll-padding-block:5px;
+}
+#drawer #settingsPage h3{display:flex;align-items:center;gap:14px;margin-block:28px 13px;font-size:15px}
+#drawer #settingsPage h3::after{content:"";height:1px;background:var(--line);flex:1}
+#drawer #settingsPage h3:first-child{margin-top:0}
+#drawer #settingsPage .setting,#drawer #alertsPage .setting{border-radius:7px;cursor:pointer}
+#drawer .setting:has(input[type=checkbox]):hover{background:var(--soft)}
+#drawer .setting:has(select){cursor:default}
+#drawer #settingsPage label.setting:has(:disabled){color:var(--muted);cursor:default;gap:9px}
+#drawer #settingsPage label.setting:has(:disabled)::before{
+  content:attr(title);order:1;color:var(--muted);font-size:12px;margin-left:auto;
+}
+/* Constrain matching to setting controls. A universal :disabled descendant
+   also runs during focus and layout changes in long node lists. */
+#drawer #settingsPage label.setting > :is(input,select):disabled{order:2;cursor:not-allowed;opacity:.5}
+#drawer #settingsPage label.setting:focus-visible{outline:2px solid var(--cyan);outline-offset:1px}
+#drawer :is(#settingsPage,#alertsPage) label.setting:focus-within{color:var(--cyan)}
+#drawer :is(#settingsPage,#alertsPage) :is(select,input):focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+#drawer #settingsPage p{margin:10px 0 13px;line-height:1.73}
+#drawer #settingsPage .muted{font-size:clamp(12.5px,1vw,14px)}
+#drawer #themePicker{margin:0 0 7px}
+#drawer #themePicker button{position:relative;min-width:0;grid-template-columns:minmax(0,1fr);justify-content:stretch;overflow:hidden;gap:5px;padding:5px 5px 7px}
+#drawer #themePicker button:hover{border-color:var(--cyan)}
+#drawer #themePicker button[aria-pressed=true]::after{
+  content:"";position:absolute;top:9px;right:10px;width:13px;height:13px;
+  border-radius:50%;background:var(--tone);box-shadow:0 1px 5px #0107183d;
+}
+#drawer #themePicker button[aria-pressed=true]::before{
+  content:"";position:absolute;top:12.5px;right:13px;width:6px;height:3px;z-index:1;
+  border-bottom:2px solid var(--sky);border-left:2px solid var(--sky);transform:rotate(-45deg);
+}
+.theme-midnight{--sky:#051727;--tone:#8bdfff;--sphere:#145890}
+.theme-aurora{--sky:#002328;--tone:#65f7d0;--sphere:#066d7a}
+.theme-space{--sky:#180f34;--tone:#d7b7ff;--sphere:#6e4dc3}
+.theme-glacier{--sky:#eaf7ff;--tone:#055895;--sphere:#75b6e9}
+.theme-tactical{--sky:#102824;--tone:#ffcf82;--sphere:#266762}
+#drawer #themePicker button i{
+  position:relative;overflow:hidden;border-radius:7px;width:100%;height:clamp(32px,4.6vh,53px);
+  background:radial-gradient(ellipse at 31% 100%,var(--sphere),var(--sky) 84%);box-shadow:inset 0 0 0 1px #ffffff0f;
+}
+#drawer #themePicker i::before{
+  position:absolute;content:"";top:46%;left:-20%;width:124%;aspect-ratio:1;border-radius:50%;
+  background:radial-gradient(ellipse at 35% -20%,var(--sphere) 0%,var(--sky) 58%);
+  box-shadow:0 0 1px 1px var(--tone),0 0 8px var(--tone),inset 0 4px 7px -3px var(--tone);
+}
+#drawer #themePicker i::after{
+  position:absolute;content:"";width:3px;height:3px;left:26%;top:26%;border-radius:50%;
+  background:var(--tone);box-shadow:0 0 4px var(--tone),11px -4px 0 -1px var(--tone),-7px 6px 0 -1px var(--tone);
+}
+/* Keep the search, pager and bottom confirmation in their own lanes. */
+#nodePage .node-search .field{position:relative;min-width:0;padding-right:7px}
+#nodePage .node-search .field kbd{color:var(--muted);min-width:20px;text-align:center}
+#nodePage .node-search .field:has(#nodeClear:not([hidden])) kbd{display:none}
+#nodePage #nodeQuery::-webkit-search-cancel-button{appearance:none}
+#nodePage #nodeQuery{min-width:0;box-shadow:none}
+#nodeClear{width:25px;height:25px;border-radius:6px;flex:none;color:var(--muted);background:var(--soft)}
+#nodeClear svg{width:15px;height:15px}
+#nodeClear:hover{color:var(--ink);background:var(--hover)}
+#nodeList{overscroll-behavior:contain;overflow-anchor:none;scroll-padding-block:4px}
+#nodeList[data-paged]{scroll-padding-top:42px}
+#nodeList .node-pager{min-height:37px;top:-2px}
+#nodeList[data-paged] .node-line{content-visibility:auto;contain-intrinsic-block-size:auto clamp(40px,5.48vh,53px)}
+#nodeList .node-line button{scroll-margin-block:1px}
+#nodeList .node-line .node-fav,#nodeList .node-line .node-profile{border-radius:7px}
+#nodeList .node-line .n-time{border-radius:4px}
+#nodeList .node-line:has(:focus-visible){background:var(--chosen)}
+#nodeList .node-line .marker[hidden]{display:none!important}
+#candidateHint[data-held]{color:var(--cyan)}
+#nodeConfirm{grid-template-columns:minmax(0,1fr)}
+.node-confirm-actions{display:flex;gap:10px;min-width:0}
+#nodeConfirm #cancelChoice{font-size:14px;font-weight:500;padding:0 16px;flex:none}
+#nodeConfirm #applyNode{min-width:0;flex:1}
+#openInsights,#compareChoice{flex:none}
+#shell #nodeDiff:not([data-error])>span{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* The overview's preview rail never advances without user input. */
+.map-actions #launchPath{
+  width:auto;padding-inline:12px;color:var(--cyan);gap:7px;background:var(--glass);
+  border-color:color-mix(in srgb,var(--cyan) 32%,var(--surface));font-size:clamp(13px,1.04vw,16px)
+}
+.map-actions #launchPath:hover{background:var(--hover)}
+#samplePath .launch-kicker{letter-spacing:.08em;gap:10px}
+#sampleIndex{
+  margin-left:3px;padding:2px 8px;font-size:clamp(11px,.88vw,14px);border-radius:7px;
+  border:1px solid var(--stroke);color:var(--sub);background:var(--glass);letter-spacing:.065em;
+}
+.sample-route{display:flex;align-items:center;gap:clamp(14px,1.6vw,36px)}
+#sampleTitle{min-width:4.65em;font-variant-numeric:tabular-nums}
+.sample-controls{display:inline-flex;align-items:center;gap:6px}
+.sample-controls button{background:var(--glass);border:1px solid var(--stroke);border-radius:50%;color:var(--ink);width:clamp(31px,2.5vw,42px);aspect-ratio:1}
+.sample-controls button:hover{background:var(--hover);color:var(--cyan);border-color:var(--cyan)}
+.sample-controls button svg{width:17px;height:17px}
+#sampleDistance{display:flex;align-items:baseline;max-width:100%;white-space:nowrap}
+#sampleOrigin{overflow:hidden;text-overflow:ellipsis;min-width:0}
+#sampleArrival{flex:none;white-space:pre}
+#sampleStops{display:grid;grid-template-columns:repeat(10,1fr);width:clamp(267px,21vw,375px);max-width:100%;margin:clamp(1px,.6vh,8px) 0 0 -4px}
+#sampleStops button{position:relative;border-radius:6px;height:clamp(25px,3.3vh,34px)}
+#sampleStops button::before,#sampleStops button[aria-current]::after{
+  content:"";height:4px;inset-inline:4px;position:absolute;border-radius:9px;background:color-mix(in srgb,var(--muted) 46%,transparent)
+}
+#sampleStops button:is(:hover,:focus-visible)::before{background:var(--ink)}
+#sampleStops button[aria-current]::after{background:var(--cyan);box-shadow:0 0 9px color-mix(in srgb,var(--cyan) 55%,transparent)}
+#samplePath .launch-actions{margin-top:clamp(6px,1.3vh,18px)}
+#launchStatusBar{position:relative;isolation:isolate;--tile:0%;--glow:var(--cyan)}
+#launchStatusBar:has(:is(#hostInsights,#launchProxy):is(:hover,:focus-visible)){--tile:100%;--glow:var(--mint)}
+#launchStatusBar:has(:is(#hostShortcuts,#launchNetwork):is(:hover,:focus-visible)){--tile:200%;--glow:var(--purple)}
+#launchStatusBar::before{
+  content:"";position:absolute;z-index:-1;pointer-events:none;left:0;inset-block:0;width:calc(100% / 3);
+  border-radius:inherit;translate:var(--tile) 0;opacity:0;
+  background:radial-gradient(ellipse at 21% 100%,color-mix(in srgb,var(--glow) 16%,transparent),transparent 88%);
+}
+#launchStatusBar:has(button:enabled:is(:hover,:focus-visible))::before{opacity:1}
+#launchStatusBar #hostInsights i{color:var(--mint);background:color-mix(in srgb,var(--mint) 8%,transparent)}
+#launchStatusBar #hostShortcuts i{color:var(--purple);background:color-mix(in srgb,var(--purple) 8%,transparent)}
+#launchStatusBar button:enabled:is(:hover,:focus-visible) i{box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 32%,transparent)}
+#launchStatusBar button:enabled:is(:hover,:focus-visible) b{color:var(--ink)}
+#launchStatusBar button:enabled:focus-visible{outline-offset:-3px;border-radius:8px}
+@media(max-height:680px){
+  #drawer #settingsPage .setting{padding-block:8px}
+  #drawer #settingsPage h3{margin-bottom:10px}
+  #drawer #settingsPage p{margin-block:8px 10px}
+  #drawer #settingsPage{margin-top:9px}
+  #nodeConfirm #cancelChoice{padding:0 12px}
+}
+@media(prefers-reduced-motion:no-preference){
+  html[data-motion=full]:not([data-suspended]){
+    & #themePicker i::before{transition:translate .28s var(--swift)}
+    & #sampleStops button::before{transition:background-color .16s}
+    & #launchStatusBar::before{transition:translate .27s var(--swift),opacity .18s}
+    & #launchStatusBar button i svg{transition:scale .19s var(--swift),rotate .24s var(--swift)}
+    & #launchStatusBar button:enabled:is(:hover,:focus-visible) i svg{scale:1.12}
+    & #launchStatusBar :is(#hostMap,#launchNetwork):enabled:is(:hover,:focus-visible) i svg{rotate:-22deg}
+    & #launchStatusBar button:enabled:active i svg{scale:.9;transition-duration:.07s}
+    & #themePicker button:is(:hover,:focus-visible) i::before{translate:0 -8%}
+    & #themePicker button[aria-pressed=true]::after{animation:mark-selection .21s var(--swift)}
+    & #drawer :is(.setting,.node-profile,.node-fav){transition:background-color .16s,color .14s}
+    & #drawer .setting:has(input[type=checkbox]):active input[type=checkbox]::before{scale:.83}
+    & #drawer .setting input[type=checkbox]::before{transition:transform .18s var(--swift),scale .12s}
+    & :is(#drawerBack,#nodeClear,#prevSample,#nextSample) svg{transition:translate .2s var(--swift),scale .12s}
+    & :is(#drawerBack,#prevSample):hover svg{translate:-2px}
+    & #nextSample:hover svg{translate:2px}
+    & :is(#drawerBack,#nodeClear,#prevSample,#nextSample):active svg{scale:.8}
+  }
+}
+@keyframes mark-selection{from{scale:.5;opacity:.5}65%{scale:1.18}to{scale:1;opacity:1}}
+#drawer:has(#keysPage:not([hidden])){overflow:hidden}
+#drawer #keysPage{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;margin-top:16px;padding:0 5px 6px 0;margin-right:-6px}
+#drawer #keyboardGuide{display:flex;width:100%;min-height:43px;padding:8px 12px;border-radius:10px;background:var(--soft);color:var(--ink);gap:6px}
+#drawer #keyboardGuide:is(:hover,:focus-visible){color:var(--cyan);background:var(--hover)}
+#keyboardGuide span{margin-right:auto}
+#keyboardGuide svg{width:15px}
+:is(#keysPage,#keyboardGuide) kbd{
+  display:inline-flex;align-items:center;justify-content:center;min-width:24px;min-height:23px;
+  font:500 12px/1.3 "Segoe UI Variable","Segoe UI",sans-serif;color:var(--ink);padding:2px 6px;
+  background:var(--field);border-radius:6px;border:1px solid var(--stroke);box-shadow:0 1px var(--stroke)
+}
+#shortcutList h3{color:var(--cyan);margin:22px 0 10px}
+#shortcutList dl{display:grid;grid-template-columns:1fr auto;gap:0;margin:0;background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:0 14px}
+#shortcutList :is(dt,dd){display:flex;gap:6px;align-items:center;padding:8px 0;font-size:13px;min-height:40px;margin:0}
+#shortcutList :is(dt,dd):nth-child(n+3){border-top:1px solid var(--line)}
+#shortcutList dd{justify-content:flex-end}
+#shortcutList dt{color:var(--sub)}
+#shortcutList dt:hover,#shortcutList dt:has(+dd:hover){color:var(--cyan)}
+@media(max-height:585px){
+  #shell:has(#overviewBody:not([hidden])):has(#mapEditor[hidden])>#notice[data-action]{
+    top:calc(var(--bar) + 6px);font-size:12px;padding:3px 7px 3px 9px;
+  }
+  #launchHero.previewing{top:calc(50% + 14px)}
+  #launchHero.previewing #sampleTitle{font-size:35px;margin:7px 0 4px}
+  #launchHero.previewing #sampleDistance{font-size:14px}
+  #launchHero.previewing .launch-kicker{font-size:12px}
+  #launchHero.previewing .launch-actions{margin:5px 0 10px}
+  #launchHero.previewing .launch-actions button{height:36px}
+  #launchHero.previewing .launch-location{font-size:12px}
+  #launchHero.previewing .sample-controls button{width:31px}
+  #sampleStops button{height:24px}
+}
+@media(max-height:500px){
+  #shell #drawer:has(#nodePage:not([hidden])){padding-block:9px}
+  #drawer #nodePage{gap:6px;margin-top:6px}
+  #drawer #nodeList{min-height:88px}
+  #drawer #nodeConfirm{padding-top:5px;gap:4px}
+  #nodeConfirm .node-confirm-actions button{height:35px}
+  #drawer #recommendation{padding-block:5px}
+}

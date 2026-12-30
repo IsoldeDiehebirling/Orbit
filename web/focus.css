@@ -1,0 +1,86 @@
+/* The aiming reticle is fixed to the exact WebGL / flat picker coordinates. */
+#pointRedo svg{transform:scaleX(-1)}
+.point-tools{gap:11px}
+#pointRedo:disabled,#pointUndo:disabled{opacity:.42}
+#pointRedo:not(:disabled),#pointUndo:not(:disabled){color:var(--sub)}
+#precision{
+  position:absolute;z-index:2;bottom:59px;left:50%;transform:translateX(-50%);
+  display:flex;align-items:center;gap:10px;white-space:nowrap;
+  color:var(--ink);font-size:13px;line-height:1.25;
+  border:1px solid var(--stroke);background:var(--glass);border-radius:11px;
+  backdrop-filter:blur(14px);box-shadow:0 7px 32px #0002;
+}
+#aimToggle{gap:7px;border-radius:10px;min-height:36px;padding:0 13px}
+#aimToggle:hover,#aimToggle[aria-pressed=true]{background:var(--chosen);color:var(--cyan)}
+#precision #aimToggle svg{width:17px;height:17px}
+#precision #takeCenter{border-radius:7px;padding:7px 13px;background:var(--cyan);color:var(--accent-ink);font-weight:600}
+#precision #takeCenter:enabled:hover{background:var(--cyan);color:var(--accent-ink)}
+#centerPoint{min-width:189px;text-align:center;font:500 12px "Cascadia Mono",Consolas,monospace;letter-spacing:.01em}
+#mapSpace.aim #precision{padding:5px 5px 5px 0;gap:12px;border-color:color-mix(in srgb,var(--cyan) 40%,var(--surface))}
+#mapSpace.aim #aimToggle{height:30px;min-height:0;padding-inline:12px;border-radius:8px;margin-left:5px}
+#mapSpace.aim #earth:not(.dragging){cursor:grab}
+#mapSpace.aim #earth .crosshair{
+  display:block;position:absolute;left:50%;top:50%;width:37px;height:37px;
+  pointer-events:none;border:1.3px solid #d0ffff;border-radius:50%;
+  transform:translate(-50%,-50%);box-shadow:inset 0 0 0 1px #0004,0 0 0 2px #020b1f44,0 0 15px #42d7fe38;
+  background:radial-gradient(circle at center,white 0 1.6px,#60dffc 1.7px 2.5px,#030c1933 3px,transparent 7px);
+}
+#mapSpace.aim #earth .crosshair:before,#mapSpace.aim #earth .crosshair:after{
+  content:"";position:absolute;left:50%;top:50%;width:53px;height:1.6px;
+  transform:translate(-50%,-50%);background:linear-gradient(90deg,#baf6ff 0 32%,transparent 32% 68%,#baf6ff 68% 100%);
+  filter:drop-shadow(0 0 2px #071325)
+}
+#mapSpace.aim #earth .crosshair:after{transform:translate(-50%,-50%) rotate(90deg)}
+#mapSpace.aim .pin span{opacity:.72}
+#mapSpace.aim #cursorPosition{color:#adf4ff}
+#shell:has(#mapEditor:not([hidden]))>#notice{
+  left:calc(50% + clamp(309px,27vw,400px)/2);bottom:auto;top:calc(var(--bar) + 66px);
+  width:max-content;max-width:calc(100% - clamp(309px,27vw,400px) - 60px);
+  font-size:13px;padding:9px 16px;text-align:center;
+}
+#mapSpace:not(.aim) #precision{bottom:17px}
+#mapSpace:not(.aim) .map-hint{bottom:19px}
+#mapSpace:not(.aim) #cursorPosition{max-width:calc(50% - 85px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#frameOrigin{margin-top:5px;color:var(--mint)}
+#frameOrigin svg{width:18px;height:18px}
+#atlasPage:not(.immersive) .atlas-info{pointer-events:auto}
+#atlasPage .atlas-info button{background:none;box-shadow:none;backdrop-filter:none;border:none;border-radius:4px;min-width:0;height:auto;position:relative;display:inline-block;overflow:hidden;text-overflow:ellipsis;font:inherit;padding:0}
+#atlasPage .atlas-info button:first-child{color:var(--mint)}
+#atlasPage .atlas-info button:last-child{color:var(--cyan)}
+#atlasPage .atlas-info button:hover:enabled{text-decoration:underline;text-underline-offset:3px}
+#atlasPage .atlas-info button:disabled{opacity:.85;color:var(--muted)}
+#atlasPage .atlas-info button:focus-visible{outline-offset:1px}
+#atlasPage .atlas-info>div{min-width:0}
+#atlasPage .atlas-info small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#atlasPage .atlas-tail .atlas-info{min-width:0}
+#atlasPage .atlas-tail #atlasNode strong{overflow:hidden;text-overflow:ellipsis}
+#atlasPage .atlas-tail #atlasNode span{flex-shrink:0}
+body[data-theme=glacier] .origin-panel .preset button{background:var(--field);border-color:var(--line);color:var(--sub)}
+body[data-theme=glacier] .origin-panel .preset button:hover{background:var(--hover)}
+body[data-theme=glacier] .origin-panel .point-tools button,body[data-theme=glacier] #savedPlaces{color:var(--cyan)}
+body[data-theme=glacier] #savedPlaces{background:var(--chosen);border-color:var(--stroke)}
+body[data-theme=glacier] .origin-panel .point-tools button:disabled{color:var(--dim)}
+@media(max-width:1090px){
+  .point-tools{gap:8px}
+  .point-tools button{gap:3px;font-size:12px}
+  .map-hint #cursorPosition,.map-hint #editDistance{padding-inline:8px;font-size:12px}
+  #mapSpace:not(.aim) #precision{bottom:17px}
+  #mapSpace:not(.aim) #cursorPosition{max-width:calc(50% - 68px)}
+  #mapSpace.aim #precision{gap:7px}
+}
+@media(max-height:725px){
+  .origin-panel{gap:11px;padding-block:15px}
+  .origin-details,.dest-details{gap:8px;padding-top:11px}
+  .originSave{gap:10px}
+  .originSave p{line-height:1.5}
+  #mapSpace.aim #precision{bottom:53px}
+  .map-hint{bottom:13px}
+  #mapSpace:not(.aim) .map-hint{bottom:14px}
+  #mapSpace:not(.aim) #precision{bottom:12px}
+}
+@media(max-height:625px){
+  .origin-panel{gap:8px;padding-block:12px}
+  .originSave p{display:none}
+  .origin-details,.dest-details{gap:6px;padding-top:8px}
+  .origin-details>input{padding-block:7px}
+}

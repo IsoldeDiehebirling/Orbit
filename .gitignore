@@ -1,0 +1,17 @@
+/build/
+/release/
+/vendor/wv2/
+/vendor/geo/*.dat
+/vendor/wintun/wintun.dll
+/node_modules/
+/updates/latest.json
+/updates/*.exe
+*.dpapi
+*.orbitbackup
+*.pfx
+*.p12
+*.log
+*.pdb
+*.lnk
+.env
+.env.*

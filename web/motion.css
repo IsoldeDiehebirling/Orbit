@@ -1,0 +1,110 @@
+/* Motion preserves the final hit target, native dialog semantics and keyboard focus. */
+:root{--swift:cubic-bezier(.2,.8,.2,1);--veil:color-mix(in srgb,var(--cyan) 14%,transparent)}
+:where(button,select,input,textarea,summary){-webkit-tap-highlight-color:transparent}
+button:enabled:active{opacity:.95}
+#shell :is(button,summary):focus-visible,#mini button:focus-visible,dialog button:focus-visible{
+  outline:2px solid var(--cyan);outline-offset:2px
+}
+#shell :is(#top,#nodeTabs,.cl-row-wrap,#profileList,#nodeList,.title-buttons) button:focus-visible{outline-offset:-3px}
+#shell input[aria-invalid=true]:not([type=checkbox]),#shell textarea[aria-invalid=true]{
+  border-color:var(--red);box-shadow:0 0 0 3px color-mix(in srgb,var(--red) 12%,transparent)
+}
+#shell :where(select,input:not([type=checkbox]),textarea,.field):focus-within{
+  box-shadow:0 0 0 3px var(--veil)
+}
+#shell .field>input:focus{box-shadow:none}
+#nodeDiff{overflow-wrap:anywhere;line-height:1.55}
+#nodeDiff strong{white-space:nowrap}
+#nodeDiff[data-error]{color:var(--red)}
+#nodeDiff[data-error] span{max-height:4.7em;overflow-y:auto}
+#nodeDiff .retry-node{flex:none;border-radius:7px;padding:4px 10px;color:var(--cyan);background:var(--soft)}
+#nodeList .node-clear{font-size:13px;color:var(--cyan);padding:.42em .85em;border-radius:8px;background:var(--chosen);margin-top:5px}
+#nodeList .node-clear:hover{background:var(--hover)}
+#nodeList button.node-row[aria-pressed=true]{box-shadow:inset 2px 0 var(--cyan);background:var(--chosen)}
+#nodeList .node-row .radio{transition:border-color .15s,box-shadow .15s}
+#nodeList .node-row[aria-pressed=true] .radio{box-shadow:0 0 0 3px var(--veil)}
+#nodeList .node-line:focus-within,#nodeList .node-line:hover{background:var(--soft);border-radius:9px}
+.cl-node:hover,.cl-node:focus-within{background-color:var(--soft)}
+.cl-node .cl-test[aria-busy=true]{opacity:1;color:var(--cyan)}
+#clientDialog #clDialogError:not([hidden]){border:1px solid color-mix(in srgb,var(--red) 28%,transparent);border-radius:10px;padding:9px 12px;overflow-wrap:anywhere;background:color-mix(in srgb,var(--red) 6%,transparent)}
+#clientDialog .cl-dialog-foot{position:relative}
+#clientDialog[data-working] .cl-dialog-foot::after,#nodeConfirm:has(#applyNode[aria-busy=true])::after{
+  content:"";height:2px;position:absolute;inset:0 0 auto;background:linear-gradient(90deg,transparent 10%,var(--cyan),transparent 90%)
+}
+#nodeConfirm{position:relative}
+#shell #notice{
+  --signal:var(--cyan);border:1px solid color-mix(in srgb,var(--signal) 29%,var(--surface));
+  background:color-mix(in srgb,var(--surface) 96%,var(--signal));
+  box-shadow:0 10px 45px #01081340,inset 0 1px #ffffff0a;color:var(--ink);
+  border-radius:12px;padding:11px 16px;line-height:1.55;font-size:clamp(12px,1.04vw,15px);
+  width:max-content;display:flex;align-items:center;gap:10px;overflow-wrap:anywhere;text-align:left;
+}
+#shell #notice[data-tone=ok]{--signal:var(--mint)}
+#shell #notice[data-tone=error]{--signal:var(--red)}
+#shell #notice[data-tone=warn]{--signal:var(--yellow)}
+#shell #notice svg{width:18px;height:18px;flex:none;color:var(--signal);stroke-width:1.8}
+#shell #notice[data-tone=ok] svg .tick{stroke-width:2}
+#shell #notice>span{min-width:0}
+#shell #notice button{cursor:pointer;color:var(--cyan);font-weight:550;min-height:26px;padding:0 8px;border-radius:6px;background:var(--chosen);pointer-events:auto}
+#shell #notice button:hover{background:var(--hover)}
+#shell #notice button:focus-visible{outline-offset:0}
+#shell #drawer #notice{max-width:calc(100% - 38px)}
+#shell #notice:not([hidden]){pointer-events:none}
+#shell #notice:focus-visible{outline:2px solid var(--cyan)}
+:where(#nodeQuery,#quickFilter){caret-color:var(--cyan)}
+:where(input,textarea)::selection{background:color-mix(in srgb,var(--cyan) 30%,transparent)}
+:where(.node-row,.cl-test,.cl-use,.node-fav,.node-profile,#applyNode,.cl-btn,.cl-cta,#clRoute){touch-action:manipulation}
+@media(prefers-reduced-motion:no-preference){
+  html[data-motion=full]:not([data-suspended]){
+    & :is(.primary,.secondary,.cl-cta,.cl-btn,.cl-use,.cl-test,.map-actions button,#allChoices,#shortcuts button){
+      position:relative;isolation:isolate;
+      transition:color .14s,background-color .15s,border-color .15s,box-shadow .19s,scale .19s var(--swift);
+    }
+    & :is(.primary,.secondary,.cl-cta,.cl-btn,.cl-use,.cl-test,.map-actions button,#allChoices,#shortcuts button):enabled:active{scale:.978;transition-duration:.075s}
+    & :is(.primary,.secondary,.cl-cta,.cl-btn,.cl-use,.cl-test,.map-actions button,#allChoices,#shortcuts button)::after{
+      pointer-events:none;position:absolute;inset:0;content:"";border-radius:inherit;opacity:0;
+      background:radial-gradient(circle 85px at var(--touch-x,50%) var(--touch-y,50%),#fff6,transparent);
+      transition:opacity .28s var(--swift)
+    }
+    & :is(.primary,.secondary,.cl-cta,.cl-btn,.cl-use,.cl-test,.map-actions button,#allChoices,#shortcuts button):enabled:active::after{opacity:.85;transition-duration:.05s}
+    & :is(.map-actions,.title-buttons,.atlas-ui,.scale-tools,#themePicker) button>svg,
+    & :is(.region-row .right-hint,#launchStatusBar button>svg,.launch-location svg:last-child,#clRoute>svg:last-child,#recommendation>svg,#launchAlt>svg){
+      transition:translate .18s var(--swift),rotate .24s var(--swift),scale .2s var(--swift)
+    }
+    & :is(.map-actions,.title-buttons,.atlas-ui,.scale-tools) button:enabled:active>svg{scale:.84}
+    & :is(#options:enabled:hover,#options:focus-visible) svg{rotate:25deg}
+    & :is(.region-row:hover .right-hint,#launchStatusBar button:enabled:hover>svg,.launch-location:hover svg:last-child,#clRoute:enabled:hover>svg:last-child,#recommendation:enabled:hover>svg,#launchAlt:enabled:hover>svg){translate:3px 0}
+    & #launchStatusBar button>i{transition:translate .2s var(--swift),background-color .16s}
+    & #launchStatusBar button:enabled:hover>i{translate:0 -2px}
+    & .node-fav:enabled:hover svg,& #savePlace:enabled:hover svg{scale:1.13}
+    & :is(input:not([type=checkbox]),textarea,select,.field,.cl-check,.cl-source-row){transition:box-shadow .16s,border-color .16s,background-color .16s}
+    & input[type=checkbox]::before{transition:transform .21s cubic-bezier(.25,1.28,.5,1),background-color .14s}
+    & dialog[open]:not(#drawer){animation:orbit-dialog .19s var(--swift)}
+    & #drawer[open]{animation:orbit-drawer .205s var(--swift)}
+    & dialog[open]::backdrop{animation:orbit-shade .16s ease-out}
+    & :is(#clientDialog[data-working] .cl-dialog-foot,#nodeConfirm:has(#applyNode[aria-busy=true]))::after{
+      background-size:49% 100%;background-repeat:no-repeat;animation:orbit-processing 1.35s ease-in-out infinite
+    }
+    & #notice[data-tone=ok] svg .tick{stroke-dasharray:16;animation:orbit-tick .24s ease-out}
+  }
+}
+@keyframes orbit-dialog{from{opacity:.5;translate:0 5px;scale:.989}to{opacity:1;translate:0 0;scale:1}}
+@keyframes orbit-drawer{from{opacity:.54;translate:20px 0}to{opacity:1;translate:0 0}}
+@keyframes orbit-shade{from{opacity:.22}to{opacity:1}}
+@keyframes orbit-processing{from{background-position:-100% 0}to{background-position:200% 0}}
+@keyframes orbit-tick{from{stroke-dashoffset:16}to{stroke-dashoffset:0}}
+#clNodeList .cl-placeholder button{margin:0 .6em}
+#clNodeList .cl-node:focus-visible{outline:1.5px solid var(--cyan);outline-offset:-3px;border-radius:8px}
+#clNodeList .cl-test[aria-busy=true]{background:var(--soft)}
+#clHint{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+#clVisibleCount{white-space:nowrap;flex:none}
+/* The fallback state always communicates the same information without movement. */
+:is(html[data-motion=reduce],html[data-suspended]) *,
+:is(html[data-motion=reduce],html[data-suspended]) *::before,
+:is(html[data-motion=reduce],html[data-suspended]) *::after,
+:is(html[data-motion=reduce],html[data-suspended]) dialog::backdrop{
+  transition:none!important;animation:none!important;scroll-behavior:auto!important
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after,dialog::backdrop{transition:none!important;animation:none!important;scroll-behavior:auto!important}
+}

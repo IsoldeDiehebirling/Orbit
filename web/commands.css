@@ -1,0 +1,110 @@
+/* Compact, anchored palette. Filtering leaves both field and pointer in place. */
+#commandsDialog{
+  --cmd-row:64px;--cmd-height:min(84vh,648px);--cmd-trim:136px;
+  --cmd-edge:color-mix(in srgb,var(--cyan) 22%,var(--surface));
+  inset:calc((100vh - var(--cmd-height)) * .39) 0 auto;margin:0 auto;
+  padding:0;width:min(628px,calc(100vw - 44px));height:auto;max-height:var(--cmd-height);
+  border:1px solid var(--cmd-edge);border-radius:20px;overflow:hidden;
+  background:linear-gradient(164deg,var(--raised),var(--surface) 45%);
+  box-shadow:0 26px 96px #01091073,inset 0 1px #ffffff0a;
+  color:var(--ink);font-size:15px;
+}
+#commandsDialog::backdrop{background:#0209168a;backdrop-filter:blur(4px)}
+:root[data-theme=glacier] #commandsDialog{box-shadow:0 24px 88px #19385947}
+:root[data-theme=glacier] #commandsDialog::backdrop{background:#233e5e4a}
+#commandsDialog .cmd-field,#commandsDialog .cmd-foot,#commandsDialog .cmd-keys{display:flex;align-items:center;flex:none}
+#commandsDialog .cmd-field{
+  gap:13px;padding:0 19px 0 24px;height:69px;border-bottom:1px solid var(--stroke);
+  background:radial-gradient(ellipse 55% 180% at 0 0,var(--soft),transparent)
+}
+#commandsDialog .cmd-field:focus-within{border-color:var(--cmd-edge)}
+#commandsDialog .cmd-field>svg{width:21px;height:21px;color:var(--cyan);stroke-width:1.9}
+#commandQuery{
+  flex:1;min-width:0;border:0;border-radius:0;padding:0;outline:none;
+  background:none;color:var(--ink);height:100%;font-size:17px;caret-color:var(--cyan)
+}
+#commandQuery::placeholder{color:var(--muted)}
+#commandsDialog button{min-height:30px;border-radius:8px;color:var(--sub)}
+#commandsDialog kbd{
+  display:inline-flex;justify-content:center;align-items:center;min-width:22px;height:22px;padding:0 6px;
+  font:500 12px/1 "Segoe UI Variable Text","Segoe UI",sans-serif;
+  color:var(--sub);border-radius:6px;border:1px solid var(--stroke);background:var(--soft)
+}
+#commandsDialog .cmd-exit kbd{height:26px;min-width:39px;font-size:13px}
+#commandsDialog .cmd-clear{width:30px}
+#commandsDialog .cmd-clear svg{width:15px;height:15px;stroke-width:2}
+#commandsDialog :is(.cmd-exit:hover kbd,.cmd-clear:hover,.cmd-reset:hover){color:var(--cyan);background:var(--hover)}
+#commandResults{
+  flex:0 1 auto;min-height:0;max-height:calc(8 * var(--cmd-row));margin:9px 4px 9px 9px;
+  padding-right:5px;overflow:auto;overscroll-behavior:contain;overflow-anchor:none;
+  scrollbar-width:thin;scrollbar-color:var(--stroke) transparent
+}
+#commandResults:focus{outline:none}
+@supports(height:round(down,110px,45px)){
+  #commandResults{max-height:min(calc(8 * var(--cmd-row)),round(down,var(--cmd-height) - var(--cmd-trim),var(--cmd-row)))}
+}
+.cmd-track{position:relative;height:calc(var(--cmd-size) * var(--cmd-row))}
+#commandResults .cmd-option{
+  position:absolute;inset-inline:0;display:flex;align-items:center;gap:14px;cursor:pointer;
+  height:calc(var(--cmd-row) - 2px);margin-top:1px;border-radius:11px;padding:0 15px;
+  color:var(--ink);border:1px solid transparent;touch-action:manipulation
+}
+#commandResults .cmd-icon{
+  flex:none;display:grid;place-items:center;color:var(--sub);height:35px;width:35px;border-radius:10px;background:var(--soft)
+}
+#commandResults .cmd-copy{display:grid;flex:1;min-width:0;gap:3px}
+#commandResults :is(strong,small,.cmd-group){overflow:hidden;text-overflow:ellipsis;white-space:nowrap;unicode-bidi:isolate}
+#commandResults strong{font-weight:530}
+#commandResults small{font-size:12px;color:var(--muted)}
+#commandResults mark{color:var(--cyan);font-weight:650;background:none}
+#commandResults .cmd-group{max-width:23%;font-size:12px;color:var(--muted)}
+#commandResults .cmd-option>svg{opacity:0;width:17px;height:17px;color:var(--cyan);translate:-4px 0}
+#commandResults [aria-selected=true]{
+  background:linear-gradient(95deg,var(--chosen),var(--soft));
+  border-color:color-mix(in srgb,var(--cyan) 13%,transparent)
+}
+#commandResults [aria-selected=true] .cmd-icon{
+  color:var(--cyan);background:color-mix(in srgb,var(--cyan) 11%,var(--surface))
+}
+#commandResults [aria-selected=true] .cmd-group{color:var(--cyan)}
+#commandResults [aria-selected=true]>svg{opacity:1;translate:0}
+#commandResults .cmd-option:active{background-color:var(--hover)}
+#commandsDialog .cmd-foot{
+  justify-content:space-between;gap:12px;min-height:47px;padding:8px 21px;
+  border-top:1px solid var(--line);color:var(--muted);font-size:12px;background:color-mix(in srgb,var(--surface) 75%,var(--bg))
+}
+.cmd-keys{gap:4px}
+.cmd-keys span{margin:0 12px 0 3px}
+#commandsDialog .cmd-empty:not([hidden])+.cmd-foot .cmd-keys{display:none}
+#commandsDialog .cmd-keys kbd:nth-child(-n+2){font-size:15px;padding:0 3px}
+.cmd-status{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#commandsDialog .cmd-empty{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;
+  min-height:0;overflow:auto;padding:clamp(14px,5.4vh,58px) 14px;color:var(--sub)
+}
+#commandsDialog .cmd-empty>svg{width:28px;height:28px;stroke-width:1.55;color:var(--muted)}
+#commandsDialog .cmd-reset{background:var(--soft);font-size:13px;color:var(--cyan);padding:0 13px}
+@media(max-height:760px){
+  #commandsDialog{--cmd-row:58px;--cmd-trim:121px}
+  #commandsDialog .cmd-field{height:59px}
+  #commandsDialog .cmd-foot{min-height:42px}
+}
+@media(max-height:580px),(max-width:560px){
+  #commandsDialog{--cmd-row:54px;--cmd-height:88.5vh;--cmd-trim:115px;font-size:14px;width:min(584px,calc(100vw - 28px))}
+  #commandsDialog .cmd-field{height:53px;padding:0 13px 0 17px}
+  #commandQuery{font-size:16px}
+  #commandResults .cmd-option{gap:10px;padding:0 11px}
+  #commandResults .cmd-icon{height:30px;width:30px;border-radius:9px}
+  #commandResults .cmd-copy{gap:1px}
+  #commandsDialog .cmd-foot{padding-inline:15px}
+}
+@media(max-width:420px){
+  #commandsDialog .cmd-group,#commandsDialog .cmd-keys{display:none}
+  #commandsDialog .cmd-field{gap:8px}
+  #commandQuery{font-size:14px}
+}
+@media(prefers-reduced-motion:no-preference){
+  html[data-motion=full]:not([data-suspended]) #commandResults .cmd-option>svg{
+    transition:translate .16s var(--swift),opacity .12s
+  }
+}

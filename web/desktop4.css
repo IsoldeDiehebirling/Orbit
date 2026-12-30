@@ -1,0 +1,135 @@
+/* Windows-specific controls live outside the WebView's preference store. */
+#desktopSettings{
+  display:flex;align-items:center;justify-content:flex-start;gap:12px;width:100%;margin:16px 0 2px;
+  color:var(--ink);background:var(--soft);border:1px solid var(--stroke);
+  padding:13px 14px;border-radius:13px;text-align:left;white-space:normal
+}
+#desktopSettings>svg:first-child{color:var(--cyan);width:22px;height:22px}
+#desktopSettings>svg:last-child{margin-left:auto;color:var(--muted)}
+#desktopSettings:enabled:hover{border-color:color-mix(in srgb,var(--cyan) 48%,var(--stroke));background:var(--hover)}
+#desktopSettings .dp-entry-text{display:grid;gap:3px;min-width:0}
+#desktopSettings .dp-entry-text strong{font-size:14px}
+#desktopSettings .dp-entry-text small{font-size:12px;color:var(--muted)}
+
+#desktopDialog{
+  --edge:color-mix(in srgb,var(--cyan) 16%,var(--stroke));
+  --band:color-mix(in srgb,var(--bg) 62%,var(--surface));
+  --pad:clamp(16px,3vw,26px);--gutter-x:clamp(17px,2.9vw,26px);
+  inset:0;margin:auto;padding:0;width:min(748px,calc(100vw - 34px));max-width:100vw;
+  height:fit-content;max-height:calc(100vh - 34px);border:1px solid var(--edge);border-radius:20px;
+  overflow:hidden;background:var(--surface);color:var(--ink);font-size:14px;line-height:1.5;
+  animation:none;box-shadow:0 30px 110px #0007187d,inset 0 1px #ffffff0f
+}
+#desktopDialog::backdrop{background:rgba(1,8,17,.54);backdrop-filter:blur(4px)}
+:root[data-theme=glacier] #desktopDialog{box-shadow:0 25px 95px #1938594d}
+:root[data-theme=glacier] #desktopDialog::backdrop{background:#233e5e4a}
+#desktopDialog :is(.dp-head,.dp-footer,.dp-option,.dp-field,.dp-presets,.dp-field>span,h3){display:flex;align-items:center}
+#desktopDialog :is(.dp-head,.dp-footer){flex:none}
+#desktopDialog .dp-head{
+  padding:19px var(--pad);gap:13px;border-bottom:1px solid var(--stroke);
+  background:radial-gradient(ellipse 71% 130% at 0 0,var(--soft),transparent)
+}
+#desktopDialog .dp-badge{
+  width:42px;height:42px;display:grid;place-items:center;flex:none;
+  background:var(--chosen);color:var(--cyan);border:1px solid var(--edge);border-radius:13px
+}
+#desktopDialog .dp-badge svg{width:23px;height:23px}
+#desktopDialog h2{font-size:20px;letter-spacing:.02em}
+#desktopDialog #dpIntro{margin-top:3px;color:var(--muted);font-size:13px}
+#desktopDialog :is(button,input[type=checkbox],select):focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
+#dpClose{margin-left:auto;min-width:34px;height:34px;border-radius:10px;color:var(--muted)}
+#dpClose:enabled:hover{color:var(--ink);background:var(--hover)}
+#desktopDialog .dp-body{min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:21px var(--pad)}
+#desktopDialog .dp-body[data-loading] .dp-grid{visibility:hidden}
+#desktopDialog .dp-body[data-loading]{position:relative;overflow:hidden}
+#desktopDialog .dp-body[data-loading]::after{content:"正在读取桌面设置…";position:absolute;inset:0;display:grid;place-items:center;color:var(--muted)}
+#desktopDialog .dp-alert{margin:0 0 16px;color:var(--yellow);background:color-mix(in srgb,var(--yellow) 7%,transparent);padding:9px 12px;border-radius:9px;font-size:13px;line-height:1.65}
+#desktopDialog .dp-grid{
+  margin:0;padding:0;min-width:0;border:none;display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,1.04fr);
+  gap:var(--gutter-x)
+}
+#desktopDialog .dp-grid section{min-width:0}
+#desktopDialog .dp-keys{border-left:1px solid var(--stroke);padding-left:var(--gutter-x)}
+#desktopDialog h3{font-size:16px;line-height:24px;justify-content:space-between;gap:8px;margin:0 0 12px;padding:0;letter-spacing:.01em}
+#desktopDialog .dp-total{font-weight:400;font-size:12px;color:var(--cyan);padding:2px 9px;border-radius:12px;background:var(--soft)}
+#desktopDialog .dp-option{justify-content:space-between;gap:18px;padding:13px 0;border-bottom:1px solid var(--line);cursor:pointer}
+#desktopDialog .dp-option:last-child{border-bottom:none;padding-bottom:0}
+#desktopDialog .dp-option:first-of-type{padding-top:7px}
+#desktopDialog .dp-option strong{font-size:14px;font-weight:550;line-height:1.65}
+#desktopDialog .dp-option small{display:block;margin-top:4px;font-size:13px;line-height:1.65;color:var(--muted)}
+#desktopDialog .dp-option:has(input:disabled){cursor:default}
+#desktopDialog .dp-option:has(input:disabled) strong{color:var(--muted)}
+#desktopDialog .dp-option input[type=checkbox]{flex:none;margin:0;padding:0}
+#desktopDialog .dp-option input:disabled{opacity:.55;cursor:default}
+#desktopDialog .dp-option input:enabled:hover{box-shadow:0 0 0 4px var(--hover)}
+#desktopDialog .dp-option:has(input:checked) strong{color:var(--cyan)}
+#desktopDialog .dp-option:has(input:focus-visible) strong{color:var(--cyan)}
+#desktopDialog .dp-field{justify-content:space-between;gap:10px;padding:4px 0;min-height:41px;color:var(--ink)}
+#desktopDialog .dp-field>span{font-size:14px;gap:9px}
+#desktopDialog .dp-field svg{width:17px;height:17px;color:var(--muted)}
+#desktopDialog .dp-field:focus-within svg{color:var(--cyan)}
+#desktopDialog .dp-field select{
+  color:var(--ink);font-size:13px;padding:4px 9px;height:33px;min-width:80px;
+  border:1px solid var(--stroke);border-radius:8px;background-color:var(--field);cursor:pointer
+}
+#desktopDialog .dp-field select:hover:enabled{border-color:var(--edge);background-color:var(--hover)}
+#desktopDialog .dp-field select option{background:var(--surface);color:var(--ink)}
+#desktopDialog .dp-mods{padding-top:0;margin-bottom:8px;border-bottom:1px solid var(--line);padding-bottom:13px}
+#desktopDialog .dp-mods select{min-width:min(152px,60%)}
+#desktopDialog .dp-field[data-conflict] select{color:var(--yellow);border-color:var(--yellow)}
+#desktopDialog .dp-field select[aria-invalid=true]{border-color:var(--red);color:var(--red)}
+#desktopDialog .dp-presets{gap:8px;margin:8px 0 9px}
+#desktopDialog .dp-presets button{color:var(--cyan);background:var(--soft);padding:5px 10px;min-height:30px;border-radius:8px;font-size:13px}
+#desktopDialog .dp-presets button:enabled:hover{background:var(--hover)}
+#desktopDialog .dp-footnote{color:var(--muted);font-size:12px;line-height:1.65}
+#desktopDialog .dp-footer{background:var(--band);border-top:1px solid var(--stroke);gap:10px;padding:15px var(--pad)}
+#desktopDialog .dp-live{flex:1;min-width:0;max-height:min(114px,22vh);overflow-y:auto;overflow-wrap:anywhere}
+#dpStatus{color:var(--muted);font-size:13px;line-height:1.65}
+#dpStatus[data-tone=new]{color:var(--cyan)}
+#dpStatus[data-tone=ok]{color:var(--mint)}
+#dpStatus[data-tone=error]{color:var(--red)}
+#desktopDialog .dp-footer button{flex:none;color:var(--ink);padding:6px 16px;border:1px solid var(--stroke);border-radius:10px;min-height:38px;background:var(--surface)}
+#desktopDialog .dp-footer button:enabled:hover{background:var(--hover);border-color:var(--edge)}
+#desktopDialog #dpSave{background:var(--cyan);color:var(--accent-ink);font-weight:600;border-color:transparent}
+#desktopDialog #dpSave:enabled:hover{filter:brightness(1.06);box-shadow:0 4px 20px var(--chosen)}
+#desktopDialog #dpSave:disabled{opacity:1;color:var(--muted);background:var(--soft);border-color:var(--line)}
+@media(max-width:700px){
+  #desktopDialog{width:min(480px,calc(100vw - 24px));max-height:calc(100vh - 24px);border-radius:16px}
+  #desktopDialog .dp-grid{grid-template-columns:minmax(0,1fr);gap:20px}
+  #desktopDialog .dp-keys{padding:16px 0 0;border-left:none;border-top:1px solid var(--stroke)}
+  #desktopDialog .dp-option{padding:11px 0}
+  #desktopDialog .dp-head{gap:10px;padding-block:15px}
+  #desktopDialog h2{font-size:18px}
+  #desktopDialog #dpIntro{font-size:12px}
+  #desktopDialog .dp-body{padding-block:16px}
+}
+@media(max-width:510px){
+  #desktopDialog .dp-footer{flex-wrap:wrap;justify-content:flex-end;gap:7px 9px;padding-block:12px}
+  #desktopDialog .dp-live{flex:0 0 100%;max-height:min(85px,19vh)}
+  #desktopDialog .dp-footer button{padding-inline:14px}
+}
+@media(max-width:374px){
+  #desktopDialog .dp-badge{display:none}
+  #desktopDialog .dp-field{gap:6px}
+  #desktopDialog .dp-field select{font-size:12px}
+}
+@media(max-height:610px){
+  #desktopDialog .dp-head{padding-block:10px}
+  #desktopDialog .dp-footer{padding-block:10px}
+  #desktopDialog .dp-body{padding-block:13px}
+  #desktopDialog .dp-option{padding-block:10px}
+  #desktopDialog .dp-field{min-height:36px;padding-block:3px}
+  #desktopDialog .dp-mods{padding-bottom:8px;margin-bottom:6px}
+  #desktopDialog .dp-presets{margin-block:6px}
+}
+@media(max-height:400px){
+  #desktopDialog{max-height:calc(100vh - 8px)}
+  #desktopDialog #dpIntro,#desktopDialog .dp-badge{display:none}
+}
+@media(forced-colors:active){
+  #desktopDialog .dp-option input[type=checkbox]{appearance:auto}
+  #desktopDialog .dp-option input[type=checkbox]::before{display:none}
+  #desktopDialog .dp-field select[aria-invalid=true]{border:2px solid Highlight}
+  #desktopDialog .dp-footer button:disabled{color:GrayText}
+}

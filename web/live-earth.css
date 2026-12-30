@@ -1,0 +1,91 @@
+/* Only sampled native traffic gets moving marks. A static dashed path is
+   the selected route, which can differ from the paths of open connections. */
+#sky #earth[data-live-earth] :is(.halo,.mover){display:none}
+#sky #earth[data-live-earth] .filament{stroke-dasharray:3 6;opacity:.56;stroke-width:1.25}
+#sky #earth[data-live-earth] #atlasBranches{opacity:.4}
+.le-net,.le-card,.le-toggle{--le-dn:#89f1ff;--le-up:#ceb1ff;--le-muted:#9eb9d2;--le-fail:#ff9a9a;--le-slow:#ffd18d}
+.le-net{overflow:hidden;isolation:isolate}
+.le-link{--le-tone:#85d6ff}
+.le-link[data-state=idle],.le-link[data-state=ended]{--le-tone:var(--le-muted)}
+.le-link[data-state=slow],.le-row[data-state=slow]{--le-tone:var(--le-slow)}
+.le-link[data-state=fail],.le-row[data-state=fail]{--le-tone:var(--le-fail)}
+.le-base{stroke:var(--le-tone);stroke-width:1.8;opacity:.82}
+.le-link[data-state=idle] .le-base,.le-link[data-state=ended] .le-base{stroke-width:1.25;opacity:.65;stroke-dasharray:7 10}
+.le-hit{stroke:transparent;stroke-width:13;pointer-events:stroke;cursor:pointer}
+.le-ring{cursor:pointer;pointer-events:all}
+.le-edge{fill:#132f48;fill-opacity:.84;stroke:var(--le-tone);stroke-width:1.3}
+.le-dot{fill:var(--le-tone)}
+.le-link.le-focus .le-base{stroke-width:2.9;opacity:1}
+.le-link.le-focus .le-edge{stroke-width:2.5}
+.le-link.le-focus .le-dot{fill:white}
+.le-moving{animation:le-transfer linear infinite;stroke:var(--le-up)}
+.le-moving.le-down{stroke:var(--le-dn);animation-direction:reverse;animation-delay:-.65s}
+@keyframes le-transfer{from{stroke-dashoffset:0}to{stroke-dashoffset:-1000}}
+.le-net.le-still .le-moving,#earth:is(.dragging,[data-unfocused]) .le-moving,
+.paused .le-moving,.no-motion .le-moving,:root[data-motion=reduce] .le-moving{animation:none}
+.le-net.le-still .le-down,#earth[data-unfocused] .le-down,:root[data-motion=reduce] .le-down{stroke-dashoffset:-610}
+.le-net.le-still .le-up,#earth[data-unfocused] .le-up,:root[data-motion=reduce] .le-up{stroke-dashoffset:-350}
+#routeBadge .le-toggle{
+  pointer-events:auto;display:inline-flex;align-items:center;gap:7px;white-space:nowrap;
+  height:30px;padding:0 11px;border:1px solid color-mix(in srgb,var(--cyan) 34%,var(--surface));
+  background:color-mix(in srgb,var(--surface) 92%,transparent);border-radius:9px;
+  color:var(--ink);font-size:12px;font-weight:550;font-variant-numeric:tabular-nums;
+}
+.le-toggle[data-state=busy] .le-light{background:var(--mint);box-shadow:0 0 7px color-mix(in srgb,var(--mint) 54%,transparent)}
+.le-light{width:6px;height:6px;background:var(--muted);border-radius:50%}
+.le-chevron{width:6px;height:6px;border:solid currentColor;border-width:1.5px 1.5px 0 0;transform:translateY(1px) rotate(-45deg)}
+.le-toggle[aria-expanded=true] .le-chevron{transform:translateY(-1px) rotate(135deg)}
+#routeBadge .le-toggle:is(:hover,[aria-expanded=true]),.le-close:hover,.le-row[aria-disabled=false]:is(:focus-visible,:hover){background:var(--hover);color:var(--cyan)}
+.le-card{
+  position:absolute;z-index:6;box-sizing:border-box;text-align:left;
+  border:1px solid color-mix(in srgb,var(--cyan) 24%,var(--surface));border-radius:15px;
+  background:color-mix(in srgb,var(--surface) 97%,transparent);color:var(--ink);
+  font-size:13px;box-shadow:0 12px 36px #020a1961,0 1px 0 #ffffff0b inset;
+}
+.le-card strong,.le-card b,.le-header span,.le-desc{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#liveRoutes{right:calc(var(--gutter) + 4px);bottom:calc(6.5% + 37px);width:min(354px,46%);
+  max-height:calc(93.5% - 100px);display:flex;flex-direction:column;overflow:hidden}
+.le-header{display:flex;align-items:center;gap:10px;padding:7px 8px 7px 15px;border-bottom:1px solid var(--line)}
+.le-header strong{font-size:14px;flex:none}
+.le-header span{font-size:12px;color:var(--sub);flex:auto}
+.le-close{color:var(--sub);width:27px;height:27px;border-radius:8px;flex:none;font-size:19px}
+.le-list{min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.le-row{
+  --le-tone:var(--mint);display:grid;gap:2px;justify-content:stretch;text-align:left;
+  width:100%;padding:8px 14px 9px 29px;color:var(--ink);position:relative;border-radius:0;
+}
+.le-row+.le-row{border-top:1px solid var(--line)}
+.le-row::before{content:"";position:absolute;left:15px;top:15px;width:6px;height:6px;border-radius:50%;background:var(--le-tone)}
+.le-row[data-state=idle],.le-row[data-state=ended]{--le-tone:var(--muted)}
+.le-row[aria-disabled=true]{cursor:default}
+.le-row:focus-visible{outline:2px solid var(--cyan);outline-offset:-2px}
+.le-row-title,.le-rates{display:flex;align-items:baseline;gap:10px;font-variant-numeric:tabular-nums}
+.le-row-title{justify-content:space-between;min-width:0}
+.le-delay{flex:none;font-size:12px;color:var(--le-tone)}
+.le-desc,.le-note{color:var(--sub);font-size:12px;line-height:1.5}
+.le-rates{margin-top:2px;font-size:12px;font-weight:550;gap:16px}
+.le-rates .le-down{color:var(--cyan)}
+.le-rates .le-up{color:var(--purple)}
+.le-note{padding:8px 14px;border-top:1px solid var(--line);background:var(--soft);text-wrap:balance}
+#liveRouteHint{top:0;left:0;pointer-events:none;width:260px;padding:10px 13px;border-radius:11px}
+#liveRouteHint strong{display:block;margin-bottom:3px}
+#liveRouteHint .le-rates{margin-top:5px}
+#liveRoutes[hidden],#liveRouteHint[hidden],#routeBadge .le-toggle[hidden]{display:none}
+:root[data-theme=glacier] .le-card{--le-fail:#a42636;--le-slow:#8a5000}
+:root[data-theme=glacier] #liveRoutes{bottom:calc(6.5% + 46px)}
+@media(max-width:970px),(max-height:620px){
+  #routeBadge:has(.le-toggle:not([hidden])){gap:8px;font-size:12px}
+  #routeBadge .le-toggle{height:27px;padding-inline:8px}
+  #liveRoutes{bottom:calc(5% + 35px);max-height:calc(95% - 90px)}
+  .le-header{padding-block:3px}
+  .le-row{padding-block:6px;gap:0}
+  .le-note{padding-block:5px}
+}
+@media(max-height:660px){
+  #liveRoutes{max-height:calc(95% - 42px)}
+  :root[data-theme=glacier] #liveRoutes{max-height:calc(93.5% - 50px)}
+  #liveRoutes .le-row{grid-template-columns:minmax(0,1fr) 78px;column-gap:10px}
+  #liveRoutes .le-rates{grid-column:2;grid-row:1/3;flex-direction:column;gap:2px;align-items:end}
+  .le-note:not(:only-child){font-size:11px;padding-block:4px}
+}
+@media(prefers-reduced-motion:reduce){.le-moving{animation:none}}

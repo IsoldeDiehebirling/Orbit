@@ -1,0 +1,217 @@
+/* Session-only virtual adapter. Keep the toolbar target stationary. */
+#tun4,#tun4Dialog{--t4-ink:var(--cyan)}
+:is(#tun4,#tun4Dialog)[data-tone=on]{--t4-ink:var(--mint)}
+:is(#tun4,#tun4Dialog)[data-tone=warn]{--t4-ink:var(--yellow)}
+#tun4{flex:none;gap:8px;padding-inline:clamp(10px,1vw,19px);font-variant-numeric:tabular-nums}
+#tun4 i{width:7px;height:7px;border:1px solid var(--muted);border-radius:50%;box-shadow:0 0 0 3px transparent}
+#tun4:is([data-tone=on],[data-tone=warn],[aria-expanded=true]){
+  color:var(--t4-ink);border-color:color-mix(in srgb,var(--t4-ink) 30%,var(--surface));
+  background:color-mix(in srgb,var(--t4-ink) 8%,var(--surface))
+}
+#tun4:is([data-tone=on],[data-tone=warn],[aria-busy=true]) i{
+  border-color:var(--t4-ink);background:var(--t4-ink);box-shadow:0 0 0 3px color-mix(in srgb,var(--t4-ink) 13%,transparent)
+}
+#tun4Dialog{
+  --cl-size:clamp(13px,1.05vw,16px);--t4-pad:clamp(16px,2vw,27px);
+  width:min(495px,calc(100vw - 30px));height:fit-content;min-height:0;max-height:calc(100dvh - 36px);max-width:none;
+  padding:0;inset:0;margin:auto;overflow:hidden;color:var(--ink);border-radius:20px;background:var(--surface);
+  border:1px solid color-mix(in srgb,var(--t4-ink) 19%,var(--stroke));box-shadow:0 22px 90px #00071360;
+  font-size:var(--cl-size);line-height:1.6;letter-spacing:normal
+}
+#tun4Dialog[open]{display:flex;flex-direction:column;gap:0}
+#tun4Dialog::backdrop{background:#0107139e;backdrop-filter:blur(6px)}
+:root[data-theme=glacier] #tun4Dialog::backdrop{background:#20365947}
+#tun4Dialog .t4-head,#tun4Dialog .t4-actions{display:flex;align-items:center;gap:12px;padding:15px var(--t4-pad);flex:none}
+#tun4Dialog .t4-head{padding-right:calc(var(--t4-pad) - 6px)}
+#tun4Dialog .t4-head h2{font-size:clamp(18px,1.5vw,23px);letter-spacing:.015em}
+#tun4Dialog .t4-head small{font-size:12px;color:var(--sub);border:1px solid var(--stroke);border-radius:20px;padding:1px 9px}
+#tun4Dialog .t4-head .icon{margin-left:auto;color:var(--sub)}
+#tun4Dialog .t4-head .icon:hover{color:var(--ink);background:var(--hover)}
+#tun4Dialog .t4-content{padding:0 var(--t4-pad) 12px;overflow:auto;min-height:0;overscroll-behavior:contain}
+#tun4Dialog .t4-band{overflow:hidden;border-radius:14px;border:1px solid var(--stroke);background:var(--field)}
+#tun4Dialog .t4-path{
+  display:flex;align-items:flex-start;justify-content:space-between;padding:21px 7% 18px;margin:0;
+  background:radial-gradient(ellipse 58% 180% at 50% 0%,color-mix(in srgb,var(--t4-ink) 16%,transparent),transparent),
+    linear-gradient(165deg,var(--soft),transparent);border-bottom:1px solid var(--stroke)
+}
+#tun4Dialog .t4-point{display:grid;grid-template-rows:42px auto;justify-items:center;gap:8px;min-width:56px}
+#tun4Dialog .t4-point span{
+  width:41px;height:41px;border-radius:50%;display:grid;place-items:center;color:var(--sub);
+  border:1px solid var(--stroke);background:var(--raised)
+}
+#tun4Dialog .t4-point b{font-weight:500;font-size:13px;color:var(--sub)}
+#tun4Dialog .t4-point:nth-child(3) span{
+  color:var(--t4-ink);background:var(--field);border-color:color-mix(in srgb,var(--t4-ink) 48%,transparent);
+  box-shadow:0 0 0 5px color-mix(in srgb,var(--t4-ink) 8%,transparent),0 0 20px color-mix(in srgb,var(--t4-ink) 14%,transparent)
+}
+#tun4Dialog .t4-point:nth-child(3) b{color:var(--t4-ink)}
+#tun4Dialog .t4-path>i{flex:1;margin-top:20px;height:1px;border-top:1px dashed color-mix(in srgb,var(--t4-ink) 46%,transparent);position:relative}
+#tun4Dialog[data-tone=on] .t4-path>i{border-top-style:solid}
+#tun4Dialog[data-tone=on] .t4-point span{color:var(--t4-ink)}
+#tun4Dialog .t4-info{padding:16px 18px}
+#tun4Dialog .t4-info h3{font-size:1.16em;font-weight:590;color:var(--ink)}
+#tun4Dialog .t4-info p{color:var(--sub);line-height:1.78;margin:6px 0 0}
+#tun4Dialog[data-tone=warn] h3{color:var(--yellow)}
+#tun4Dialog[data-integrated=true]{width:min(534px,calc(100vw - 30px))}
+#tun4Dialog .t4-checklist{margin:14px 0 0;border:1px solid var(--stroke);border-radius:13px;padding:0 14px;background:var(--field)}
+#tun4Dialog .t4-check-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:39px}
+#tun4Dialog .t4-check-head b{font-size:.96em;font-weight:560}
+#tun4Dialog .t4-row{display:flex;gap:9px;align-items:center;min-height:34px;border-top:1px solid var(--stroke);font-size:.94em}
+#tun4Dialog .t4-key{color:var(--sub)}
+#tun4Dialog .t4-val{margin-left:auto;color:var(--ink);overflow-wrap:anywhere}
+#tun4Dialog .t4-row i{
+  flex:none;display:grid;place-items:center;height:13px;width:13px;border-radius:50%;
+  color:var(--muted);border:1px solid currentColor
+}
+#tun4Dialog .t4-row i::after{content:"";display:block;border-top:1px solid currentColor;width:5px}
+#tun4Dialog .t4-row[data-state=ok] i{color:var(--mint);background:color-mix(in srgb,var(--mint) 11%,transparent)}
+#tun4Dialog .t4-row[data-state=ok] i::after{
+  width:6px;height:3px;border:solid currentColor;border-width:0 0 1.5px 1.5px;transform:translateY(-1px) rotate(-45deg)
+}
+#tun4Dialog .t4-row[data-state=fix] :is(i,.t4-val){color:var(--yellow)}
+#tun4Dialog .t4-row[data-state=fix] i::after{width:3px;height:3px;border:none;border-radius:50%;background:currentColor}
+#tun4Dialog .t4-link{
+  color:var(--cyan);font-size:.96em;line-height:1.4;display:inline-flex;align-items:center;justify-content:center;
+  gap:5px;background:transparent;min-height:28px;padding:4px 7px;border-radius:7px;white-space:normal
+}
+#tun4Dialog .t4-link svg{width:14px;height:14px;flex:none}
+#tun4Dialog .t4-link:enabled:hover{background:color-mix(in srgb,var(--cyan) 11%,transparent)}
+#tun4Dialog .t4-link:disabled{color:var(--muted);cursor:default;opacity:.82}
+#tun4Dialog .t4-link[hidden],#tun4Dialog .t4-checklist[hidden]{display:none}
+#tun4Dialog .t4-success{margin:10px 0 0;color:var(--mint)}
+#tun4Dialog[data-integrated=true] .t4-path{padding:14px 7% 12px}
+#tun4Dialog[data-integrated=true] .t4-info{padding:12px 15px}
+#tun4Dialog[data-integrated=true] .t4-info p{line-height:1.6;margin-top:4px}
+#tun4Dialog .t4-details{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:9px 18px;margin:16px 0}
+#tun4Dialog[data-integrated=true] .t4-details{gap:5px 18px;margin:12px 0}
+#tun4Dialog .t4-item{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}
+#tun4Dialog .t4-item span{font-size:.96em;color:var(--muted)}
+#tun4Dialog .t4-item b{font-weight:530;color:var(--ink);white-space:nowrap;line-height:1.6}
+#tun4Dialog .t4-hint{font-size:.94em;color:var(--muted);line-height:1.75}
+#tun4Dialog .t4-error{margin:10px 0 0;color:var(--yellow)}
+#tun4Dialog .t4-actions{justify-content:flex-end;border-top:1px solid var(--stroke);background:var(--raised)}
+#tun4Dialog .t4-actions button{min-width:78px;min-height:37px;font-weight:540;padding-inline:17px}
+#tun4Dialog .t4-actions .cl-btn:hover{color:var(--ink)}
+#tun4Dialog .t4-actions .cl-cta:enabled:hover{color:var(--accent-ink);background:var(--cyan)}
+#tun4Dialog .t4-actions .cl-danger:enabled:hover{color:var(--red);background:color-mix(in srgb,var(--red) 19%,var(--surface))}
+#tun4Dialog #tun4Trial{
+  margin-right:auto;color:var(--cyan);border-color:color-mix(in srgb,var(--cyan) 38%,var(--stroke));
+  background:color-mix(in srgb,var(--cyan) 6%,var(--surface));padding-inline:13px
+}
+#tun4Dialog #tun4Trial svg,#tun4Dialog .t4-trial-head svg{width:16px;height:16px;color:var(--cyan);flex:none}
+#tun4Dialog #tun4Trial:enabled:hover{background:color-mix(in srgb,var(--cyan) 16%,var(--surface))}
+#tun4Dialog #tun4Trial:disabled{color:var(--muted);opacity:.8;border-color:var(--stroke);background:transparent}
+#tun4Dialog #tun4Trial:disabled svg{color:inherit}
+#tun4Dialog[data-retained=true] #tun4Trial:enabled{
+  color:var(--accent-ink);border-color:var(--cyan);background:var(--cyan)
+}
+#tun4Dialog[data-retained=true] #tun4Trial:enabled svg{color:inherit}
+#tun4Dialog[data-retained=true] #tun4Trial:enabled:hover{
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--cyan) 14%,transparent)
+}
+#tun4Dialog .t4-trial{
+  --t4-accent:var(--cyan);
+  border:1px solid color-mix(in srgb,var(--t4-accent) 28%,var(--stroke));border-radius:13px;
+  background:linear-gradient(110deg,color-mix(in srgb,var(--t4-accent) 5%,var(--field)),var(--field));
+  padding:0 14px;margin-top:12px
+}
+#tun4Dialog .t4-trial[data-status=ok]{--t4-accent:var(--mint)}
+#tun4Dialog .t4-trial[data-status=warn]{--t4-accent:var(--yellow)}
+#tun4Dialog .t4-trial-head{display:flex;align-items:center;gap:7px;min-height:40px;flex-wrap:wrap;padding:6px 0}
+#tun4Dialog .t4-trial-head svg,#tun4Dialog .t4-trial-head span{color:var(--t4-accent)}
+#tun4Dialog .t4-trial-head b{font-weight:570}
+#tun4Dialog .t4-trial-head span{font-variant-numeric:tabular-nums;font-weight:530;margin-left:auto;font-size:.95em}
+#tun4Dialog .t4-trial table{border-spacing:0;border-collapse:collapse;width:100%;table-layout:fixed}
+#tun4Dialog .t4-trial :is(th,td){height:33px;text-align:center;font-weight:500;vertical-align:middle}
+#tun4Dialog .t4-trial th:first-child{width:26%;text-align:left}
+#tun4Dialog .t4-trial thead th{color:var(--muted);font-size:.92em;height:29px;border-block:1px solid var(--stroke)}
+#tun4Dialog .t4-trial tbody th{font-variant-numeric:tabular-nums;letter-spacing:.02em;color:var(--sub)}
+#tun4Dialog .t4-result{display:inline-flex;align-items:center;gap:6px;color:var(--muted);vertical-align:middle}
+#tun4Dialog .t4-result b{font-weight:530}
+#tun4Dialog .t4-result i{width:6px;height:6px;flex:none;border-radius:50%;box-shadow:0 0 0 1px currentColor inset}
+#tun4Dialog .t4-result[data-state=busy]{color:var(--cyan)}
+#tun4Dialog .t4-result[data-state=pass]{color:var(--mint)}
+#tun4Dialog .t4-result[data-state=timeout]{color:var(--yellow)}
+#tun4Dialog .t4-result[data-state=fail]{color:var(--red)}
+#tun4Dialog .t4-result:not([data-state=unknown]) i{
+  background:currentColor;box-shadow:0 0 0 3px color-mix(in srgb,currentColor 10%,transparent)
+}
+#tun4Dialog .t4-recovery{border-top:1px solid var(--stroke);display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 0;margin:0}
+#tun4Dialog .t4-recovery div{display:flex;gap:7px;align-items:center;margin:0;font-size:.93em}
+#tun4Dialog .t4-recovery dt{color:var(--sub)}
+#tun4Dialog .t4-recovery :is(dd,dt){margin:0}
+#tun4Dialog .t4-recovery i{display:none}
+#tun4Dialog .t4-recovery div[hidden]{display:none}
+#tun4Dialog:has(.t4-trial:not([hidden])) .t4-hint{margin-top:10px}
+#tun4Dialog:has(.t4-trial:not([hidden])):not([data-tone=trial]) .t4-path{display:none}
+#tun4Dialog:has(.t4-trial:not([hidden])) .t4-details{display:none}
+#tun4Dialog button:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
+@media(max-width:453px){
+  #tun4Dialog{--t4-pad:14px;max-height:calc(100dvh - 20px);width:calc(100vw - 20px)}
+  #tun4Dialog[data-integrated=true]{width:calc(100vw - 20px)}
+  #tun4Dialog .t4-checklist{padding-inline:10px}
+  #tun4Dialog .t4-row{gap:6px;flex-wrap:wrap;padding-block:3px}
+  #tun4Dialog .t4-link{margin-left:auto}
+  #tun4Dialog .t4-link:not([hidden]){flex-shrink:0}
+  #tun4Dialog .t4-key{white-space:nowrap}
+  #tun4Dialog .t4-check-head{gap:2px}
+  #tun4Dialog .t4-details{grid-template-columns:1fr;gap:7px}
+  #tun4Dialog .t4-path{padding-inline:5%}
+  #tun4Dialog .t4-info{padding:14px}
+  #tun4Dialog .t4-actions:has(#tun4Trial:not([hidden])){gap:6px}
+  #tun4Dialog .t4-actions:has(#tun4Trial:not([hidden])) button{min-width:0;padding-inline:9px;flex:none}
+  #tun4Dialog .t4-actions #tun4Trial svg{display:none}
+  #tun4Dialog .t4-trial{padding:0 10px}
+  #tun4Dialog .t4-trial-head{gap:5px}
+  #tun4Dialog .t4-recovery{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:0}
+  #tun4Dialog .t4-recovery div{display:grid;justify-items:center;gap:1px}
+  #tun4Dialog .t4-recovery div+div{border-left:1px solid var(--stroke)}
+}
+@media(max-height:560px){
+  #tun4Dialog .t4-head,#tun4Dialog .t4-actions{padding-block:10px}
+  #tun4Dialog .t4-path{padding-block:12px 8px}
+  #tun4Dialog .t4-info{padding-block:10px}
+  #tun4Dialog .t4-details{margin-block:10px}
+}
+@media(max-height:680px){
+  #tun4Dialog[data-integrated=true] .t4-path{display:none}
+  #tun4Dialog .t4-checklist{margin-top:9px}
+  #tun4Dialog .t4-row{min-height:31px}
+}
+@media(max-width:1030px){
+  .cl-head:has(#tun4:not([hidden])) #coreState{max-width:17vw;white-space:nowrap;overflow:hidden}
+  .cl-head:has(#tun4:not([hidden])) .cl-head-title{flex-shrink:1;overflow:hidden}
+  .cl-head:has(#tun4:not([hidden])) .cl-actions{flex-shrink:0}
+}
+@media(max-width:850px){
+  .cl-head:has(#tun4:not([hidden])){gap:7px;align-items:flex-start;flex-wrap:wrap}
+  .cl-head:has(#tun4:not([hidden])) .cl-actions{flex-wrap:wrap;width:100%}
+  .cl-head:has(#tun4:not([hidden])) #coreState{max-width:none}
+  .cl-head:has(#tun4:not([hidden])) .cl-actions button{padding-inline:9px}
+}
+@media(prefers-reduced-motion:no-preference){
+  #tun4 i{transition:background-color .18s,border-color .18s,box-shadow .18s}
+  #tun4Dialog .t4-link{transition:color .16s,background .16s,transform .16s}
+  #tun4Dialog .t4-link:enabled:active{transform:translateY(1px)}
+  #tun4Dialog .t4-row i,#tun4Dialog .t4-val{transition:color .2s,background .2s}
+  #tun4Dialog .t4-link[aria-busy=true] svg{animation:t4-turn .82s linear infinite}
+  #tun4Dialog .t4-trial:not([hidden]){animation:t4-in .18s ease-out both}
+  #tun4Dialog .t4-result[data-state=busy] i{animation:t4-beat .8s ease-in-out infinite alternate}
+  #tun4Dialog .t4-trial td:nth-child(3) i{animation-delay:.16s}
+  #tun4Dialog .t4-trial tr:nth-child(2) td i{animation-delay:.32s}
+  #tun4Dialog .t4-trial tr:nth-child(2) td:nth-child(3) i{animation-delay:.48s}
+  #tun4Dialog #tun4Trial:enabled:active{transform:translateY(1px)}
+  #tun4Dialog[data-working=true] .t4-point:nth-child(3) span{animation:t4-pulse 1.3s ease-in-out infinite alternate}
+  #tun4Dialog .t4-success:not([hidden]){animation:t4-in .2s ease-out}
+  #tun4Dialog[open]{animation:t4-in .18s ease-out}
+  #tun4Dialog[data-tone=on] .t4-path>i::after{
+    content:"";position:absolute;top:-3px;left:0;width:5px;height:5px;border-radius:50%;background:var(--mint);
+    box-shadow:0 0 8px var(--mint);animation:t4-check .77s ease-out both;
+  }
+  #tun4Dialog[data-tone=on] .t4-path>i:nth-of-type(2)::after{animation-delay:.51s}
+}
+@keyframes t4-turn{to{transform:rotate(360deg)}}
+@keyframes t4-beat{from{opacity:.35;transform:scale(.85)}to{opacity:1;transform:scale(1.25)}}
+@keyframes t4-pulse{to{box-shadow:0 0 0 8px color-mix(in srgb,var(--t4-ink) 17%,transparent),0 0 20px color-mix(in srgb,var(--t4-ink) 20%,transparent)}}
+@keyframes t4-in{from{opacity:.35;translate:0 5px}to{opacity:1;translate:0}}
+@keyframes t4-check{0%{left:0;opacity:0}28%,73%{opacity:1}100%{left:100%;opacity:0}}

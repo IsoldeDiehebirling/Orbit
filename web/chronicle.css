@@ -1,0 +1,128 @@
+/* One persistent timeline for both monitoring surfaces. Keep the plot's hit
+   rectangle stationary when switching between real time and inspection. */
+.oc-rail{
+  --oc-mark:var(--mint);--oc-base:color-mix(in srgb,var(--surface) 78%,var(--bg));
+  position:relative;isolation:isolate;z-index:3;container:chronicle / inline-size;
+  flex:none;min-width:0;height:38px;padding:2px 8px;border-radius:12px;
+  border:1px solid var(--stroke);background:var(--oc-base);color:var(--ink);
+  font-size:12px;line-height:1.35;font-variant-numeric:tabular-nums;user-select:none;
+  -webkit-app-region:no-drag;app-region:no-drag
+}
+.oc-rail[data-open]{height:74px}
+.oc-rail[data-replay]{
+  --oc-mark:var(--yellow);
+  border-color:color-mix(in srgb,var(--oc-mark) 40%,var(--stroke));
+  background:linear-gradient(90deg,color-mix(in srgb,var(--oc-mark) 6%,transparent),transparent 50%),var(--oc-base)
+}
+.oc-main,.oc-actions,.oc-current,.oc-detail{display:flex;align-items:center;min-width:0}
+.oc-main{gap:clamp(7px,1cqw,17px);height:32px}
+.oc-rail[data-open] .oc-main{height:36px}
+.oc-actions{gap:2px;flex:none}
+.oc-rail button{
+  flex:none;min-width:28px;height:28px;color:var(--sub);gap:6px;line-height:1;
+  padding:0 6px;border-radius:8px;touch-action:manipulation
+}
+.oc-rail button:enabled:hover,.oc-field[aria-disabled=false]:hover{background:var(--soft);color:var(--ink)}
+.oc-rail button:enabled:active{background:var(--hover)}
+.oc-rail button:disabled{opacity:.36}
+.oc-rail button:focus-visible,.oc-field:focus-visible{outline:2px solid var(--cyan);outline-offset:0}
+.oc-rail button svg:not(.route-layer){width:16px;height:16px;stroke-width:1.7}
+.oc-rail .oc-fold{font-weight:540;font-size:13px;color:var(--ink)}
+.oc-rail .oc-fold svg:first-child{color:var(--cyan);width:18px;height:18px}
+.oc-rail .oc-fold svg:last-child{width:13px;height:13px;color:var(--muted)}
+.oc-fold[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+.oc-rail .oc-actions .oc-play{
+  color:var(--cyan);background:color-mix(in srgb,var(--cyan) 11%,transparent);border-radius:50%
+}
+.oc-rail .oc-actions .oc-play:enabled:hover{background:color-mix(in srgb,var(--cyan) 22%,transparent)}
+.oc-rail .oc-actions .oc-play svg{fill:currentColor}
+.oc-rail[data-playing] .oc-actions .oc-play svg{stroke-width:3}
+.oc-rail .oc-pace{width:36px;font-weight:560;padding-inline:2px}
+.oc-field{
+  position:relative;flex:1;min-width:0;margin-inline:5px;touch-action:none;cursor:crosshair;
+  height:28px;border-radius:5px;background:linear-gradient(90deg,var(--stroke),var(--stroke)) center calc(100% - 1px) / 100% 1px no-repeat
+}
+.oc-field[aria-disabled=true]{cursor:default}
+.oc-rail .oc-field svg.oc-plot{
+  position:absolute;inset:0;width:100%;height:100%;overflow:visible;fill:none;stroke:none;
+  pointer-events:none;stroke-width:1.25;stroke-linejoin:round;stroke-linecap:round
+}
+.oc-path-break{fill:color-mix(in srgb,var(--yellow) 13%,transparent)}
+.oc-path-down{stroke:var(--cyan)}
+.oc-path-up{stroke:var(--purple)}
+.oc-path-area{fill:color-mix(in srgb,var(--cyan) 10%,transparent)}
+.oc-path-event{stroke:var(--mint);stroke-width:2.15}
+.oc-head,.oc-aim{position:absolute;inset-block:1px;pointer-events:none;width:1px;transform:translateX(-50%);background:var(--oc-mark)}
+.oc-head:before{
+  content:'';position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:7px;height:7px;
+  border-radius:50%;background:var(--oc-mark);box-shadow:0 0 0 3px color-mix(in srgb,var(--oc-mark) 20%,transparent)
+}
+.oc-aim{background:none;border-left:1px dashed var(--ink)}
+.oc-rail .oc-tip{
+  --oc-width:min(286px,92cqw);position:absolute;bottom:calc(100% + 6px);
+  left:clamp(calc(var(--oc-width) * .5),var(--oc-x),calc(100% - var(--oc-width) * .5));
+  width:var(--oc-width);margin-left:calc(-.5 * var(--oc-width));border-radius:10px;
+  padding:9px 12px;pointer-events:none;white-space:nowrap;overflow:hidden;font-size:12px;
+  background:var(--raised);box-shadow:0 5px 24px #0003;border:1px solid var(--stroke)
+}
+.oc-tip strong,.oc-tip span{display:block;text-overflow:ellipsis;overflow:hidden;unicode-bidi:isolate}
+.oc-tip strong{font-size:13px;font-weight:580;color:var(--ink);margin-bottom:3px}
+.oc-tip span{color:var(--sub)}
+.oc-current{flex:none;gap:8px;color:var(--oc-mark)}
+.oc-state{width:38px;text-align:right}
+.oc-time{width:52px;text-align:center;font-weight:550;color:var(--ink)}
+.oc-rail .oc-now{width:86px;padding-inline:4px;gap:4px}
+.oc-rail .oc-now:disabled{opacity:1;cursor:default;color:var(--mint);font-weight:550}
+.oc-rail .oc-now:disabled svg{display:none}
+.oc-now:disabled:before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor}
+.oc-rail .oc-now:enabled{background:color-mix(in srgb,var(--mint) 10%,transparent);color:var(--mint);font-weight:550}
+.oc-rail .oc-now:enabled:hover{background:color-mix(in srgb,var(--mint) 20%,transparent)}
+.oc-detail{
+  height:32px;gap:clamp(10px,1.6cqw,24px);overflow:hidden;white-space:nowrap;color:var(--sub);
+  border-top:1px solid var(--line);padding-inline:8px
+}
+.oc-rail:not([data-open]) .oc-detail{display:none}
+.oc-name{min-width:0;max-width:28%;color:var(--oc-mark);font-weight:560;text-overflow:ellipsis;overflow:hidden;unicode-bidi:isolate}
+.oc-down{color:var(--cyan)}
+.oc-up{color:var(--purple)}
+.oc-window{margin-left:auto}
+.oc-switches,.oc-gaps{display:flex;gap:7px;align-items:center}
+.oc-switches:before{content:'';height:10px;border-left:2px solid var(--mint)}
+.oc-gaps{color:var(--yellow)}
+.oc-gaps:before{content:'';width:9px;height:9px;border-radius:2px;background:color-mix(in srgb,currentColor 31%,transparent)}
+@container chronicle (width < 750px){
+  .oc-current{gap:4px}
+  .oc-rail .oc-pace{width:30px}
+  .oc-rail .oc-fold{gap:3px;padding-inline:3px}
+  .oc-detail{padding-inline:4px}
+}
+@container chronicle (width < 655px){
+  .oc-window,.oc-fold span{display:none}
+  .oc-switches{margin-left:auto}
+  .oc-state{width:35px}
+  .oc-rail .oc-now{width:68px}
+  .oc-rail .oc-now:enabled svg{display:none}
+  .oc-main{gap:4px}
+}
+@container chronicle (width < 500px){
+  .oc-rail .oc-pace,.oc-state,.oc-switches{display:none}
+  .oc-detail{gap:7px}
+  .oc-name{max-width:none}
+  .oc-down{margin-left:auto}
+  .oc-rail .oc-now{width:66px}
+  .oc-rail .oc-actions button{padding-inline:3px}
+  .oc-rail .oc-tip{--oc-width:min(245px,90cqw)}
+}
+@container chronicle (width < 405px){
+  .oc-time{display:none}
+}
+@container chronicle (width < 365px){
+  .oc-actions{gap:0}
+  .oc-rail .oc-fold svg:last-child,.oc-gaps:before{display:none}
+  .oc-main{gap:2px}
+  .oc-detail{font-size:11px;padding-inline:0}
+}
+@media(prefers-reduced-motion:no-preference){
+  html:not([data-motion=reduce]):not([data-suspended]) .oc-fold svg:last-child{transition:transform .16s var(--swift,ease)}
+  html:not([data-motion=reduce]):not([data-suspended]) .oc-rail button{transition:color .12s,background-color .14s}
+}

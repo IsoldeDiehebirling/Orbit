@@ -1,0 +1,613 @@
+// Compile with src/DesktopPreferences.cs and System.Windows.Forms,
+// System.Web.Extensions, System.Security. For the isolated startup cases also
+// include src/StartupResume.cs and /define:DESKTOP_RESUME_TEST (no live core).
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using Map=System.Collections.Generic.Dictionary<string,object>;
+
+namespace Orbit
+{
+    internal sealed class DesktopPreferencesTest
+    {
+        private sealed class Mock : IDesktopEnvironment
+        {
+            internal Map file;
+            internal bool missingAccess,accept=true,failed,failUndo;
+            internal DesktopLogin login;
+            internal int confirms,logins,saves,replies,reads,failChord,invalidUnregister;
+            internal Action onConfirm;
+            internal string question="";
+            internal readonly Dictionary<int,int> keys=new Dictionary<int,int>();
+            internal Map response;
+            public Map Load(){
+                if(missingAccess) throw new IOException();
+                return file==null?null:new Map(file);
+            }
+            public void Save(Map value){
+                saves++;
+                if(failed) throw new IOException();
+                file=new Map(value);
+            }
+            public DesktopLogin Login(){reads++;return login;}
+            public void SetLogin(DesktopLogin before,bool enabled){
+                if(before!=login || before!=(enabled?DesktopLogin.Off:DesktopLogin.Own)) throw new InvalidOperationException();
+                if(!enabled&&failUndo){login=DesktopLogin.Other;throw new IOException();}
+                logins++;
+                login=enabled?DesktopLogin.Own:DesktopLogin.Off;
+            }
+            public bool Register(int id,int chord){
+                if(chord==failChord || keys.ContainsValue(chord)) return false;
+                keys.Add(id,chord);return true;
+            }
+            public void Unregister(int id){if(!keys.Remove(id))invalidUnregister++;}
+            public bool Confirm(string text){confirms++;question=text;if(onConfirm!=null)onConfirm();return accept;}
+            internal void Publish(object item){
+                replies++;
+                var json=new JavaScriptSerializer { RecursionLimit=8 };
+                response=json.Deserialize<Map>(json.Serialize(item));
+            }
+        }
+
+        private static int count,request;
+        private static Mock fake;
+        private static DesktopPreferences desktop;
+        internal static void Check(bool ok,string note)
+        {
+            if(!ok)throw new Exception("Desktop preferences "+note+" ("+count+")");
+            count++;
+        }
+        private static Map Read(){
+            desktop.Handle(new Map {{"type","desktop"},{"requestId",++request},{"action","read"}},true);
+            Check((bool)fake.response["ok"] && (int)fake.response["requestId"]==request &&
+                (string)fake.response["type"]=="desktopState","read response");
+            return new Map((Map)fake.response["value"]);
+        }
+        private static Map Packet(Map draft){
+            return new Map {{"type","desktop"},{"action","save"},{"confirmed",true},
+                {"requestId",++request},{"ticket",fake.response["ticket"]},{"value",draft}};
+        }
+        private static void Save(Map draft,bool ok){
+            desktop.Handle(Packet(draft),true);
+            Check((bool)fake.response["ok"]==ok && (int)fake.response["requestId"]==request,
+                "save response "+fake.response["message"]);
+        }
+        private static int PacketFor(char ch,int mods){return (ch<<16)|mods;}
+        private static int Which(int chord){
+            foreach(var row in fake.keys)if(row.Value==chord)return row.Key;
+            throw new Exception("Missing key");
+        }
+        private static string Send(int id,int combo){
+            return desktop.HotKey(new IntPtr(id),new IntPtr(combo));
+        }
+        private static void Begin(Mock env){
+            if(desktop!=null)desktop.Dispose();
+            fake=env;desktop=new DesktopPreferences(fake,fake.Publish);
+        }
+        private static void TestDefaults(){
+            // Validate the compiled product identities without opening a
+            // registry key, registering a shortcut or loading user settings.
+            const System.Reflection.BindingFlags flags=System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static;
+            Check(Object.Equals(typeof(WindowsDesktop).GetField("RunName",flags).GetRawConstantValue(),"Orbit5"),
+                "login name isolated from version 4");
+            Check(System.Text.Encoding.ASCII.GetString((byte[])typeof(WindowsDesktop).GetField("Salt",flags).GetValue(null))=="Orbit5.Desktop.v1",
+                "desktop settings isolated from version 4");
+            Check(WindowsDesktop.ValidExe(@"C:\Program Files\星轨 5\Orbit5.exe"),"local path");
+            Check(WindowsDesktop.ValidExe(@"C:\Users\Test\AppData\Local\Programs\Orbit5-6.0.0\Orbit5.exe"),"per-user installer path");
+            foreach(var name in new[]{"",null,@"\\host\share\Orbit5.exe",@"\\?\C:\Orbit5.exe",@"C:Orbit5.exe",
+                @"C:\test\Orbit3.exe",@"C:\Program Files\星轨 4\Orbit4.exe",@"C:\portable\Orbit4.exe",
+                @"C:\Orbit5.exe:Other",@"C:\portable\..\Orbit5.exe",
+                "C:\\\"extra\\Orbit5.exe","C:\\line\n\\Orbit5.exe","C:\\"+new String('a',240)+"\\Orbit5.exe"})
+                Check(!WindowsDesktop.ValidExe(name),"reject invalid launch path");
+            Begin(new Mock());
+            Check(fake.reads==0&&fake.logins==0&&fake.keys.Count==0&&!desktop.CloseToTray&&!desktop.ResumeLast&&!desktop.StartMinimized,"default inert");
+            var initial=Read();
+            Check(initial.Count==11 && !(bool)initial["launch"] && !(bool)initial["resumeProxy"] &&
+                !desktop.ResumeProxyAtLogin && (string)initial["refresh"]=="","all off by default");
+            desktop.Handle(new Map{{"type","desktop"},{"action","read"},{"requestId",0}},true);
+            desktop.Handle(new Map{{"type","client"},{"action","read"},{"requestId",2}},true);
+            Check(fake.replies==1&&fake.logins==0&&fake.saves==0,"non-desktop events ignored");
+            foreach(var key in new[]{"toggle","search","profiles","connections","refresh"}){
+                foreach(object v in new object[]{"0","AB","a","A\n","Ctrl+K",null,100,true,"F12"}){
+                    var bad=new Map(initial);bad[key]=v;Save(bad,false);
+                }
+            }
+            foreach(object mode in new object[]{1,2,4,5,8,0x4000,3.0,"3"}){
+                var bad=new Map(initial);bad["modifiers"]=mode;Save(bad,false);
+            }
+            var duplicate=new Map(initial);
+            duplicate["toggle"]=duplicate["search"]="O";
+            Save(duplicate,false);
+            var noLogin=new Map(initial);
+            noLogin["startMinimized"]=true;Save(noLogin,false);
+            foreach(var invalid in new object[]{null,"true",1,true}){
+                var draft=new Map(initial);draft["resumeProxy"]=invalid;Save(draft,false);
+            }
+            var incomplete=new Map(initial);incomplete.Remove("resumeProxy");Save(incomplete,false);
+            var proxyOnly=new Map(initial);proxyOnly["resumeProxy"]=true;
+            proxyOnly["launch"]=true;Save(proxyOnly,false);
+            proxyOnly["launch"]=false;proxyOnly["resumeLast"]=true;Save(proxyOnly,false);
+            var message=Packet(initial);
+            message["confirmed"]=false;desktop.Handle(message,true);
+            Check(!(bool)fake.response["ok"],"explicit confirmation required");
+            desktop.Handle(Packet(initial),false);
+            Check(!(bool)fake.response["ok"],"hidden cannot write");
+            message=Packet(initial);message["path"]=@"D:\temp";
+            desktop.Handle(message,true);
+            Check(!(bool)fake.response["ok"]&&fake.logins==0&&fake.saves==0&&fake.confirms==0&&fake.keys.Count==0,"forged arguments rejected");
+        }
+        private static void TestLoginProxy(){
+            Begin(new Mock());
+            var old=Read();
+            old.Remove("resumeProxy");old["launch"]=true;old["resumeLast"]=true;old["search"]="T";
+            Begin(new Mock{file=old,login=DesktopLogin.Own,accept=false});
+            var values=Read();
+            Check(!(bool)fake.response["damaged"] && !(bool)values["resumeProxy"] && !desktop.ResumeProxyAtLogin &&
+                desktop.ResumeLast && (string)values["search"]=="T" && fake.saves==0,"old file upgrades in memory without a grant");
+            values["resumeProxy"]=true;
+            Save(values,false);
+            Check(fake.confirms==1 && fake.saves==0 && !desktop.ResumeProxyAtLogin &&
+                fake.question.Contains("HTTP") && fake.question.Contains("接管") && fake.question.Contains("不会开启 TUN"),
+                "native default-no proxy prompt on top of existing login permission");
+            fake.accept=true;Save(values,true);
+            Check(desktop.ResumeProxyAtLogin && fake.confirms==2 && fake.logins==0 && fake.saves==1 && (bool)fake.file["resumeProxy"],
+                "explicit approval recorded, current login entry reused");
+            Begin(fake);
+            Check(desktop.ResumeProxyAtLogin && desktop.RuleHttpsAtLogin &&
+                Object.Equals(fake.file["resumeRuleHttps"],true) && fake.question.Contains("规则") &&
+                fake.question.Contains("Cloudflare"),"existing grant and matching login");
+            var prior=new Map(fake.file);prior.Remove("resumeRuleHttps");
+            Begin(new Mock{file=prior,login=DesktopLogin.Own,accept=false});
+            values=Read();
+            Check(desktop.ResumeProxyAtLogin && !desktop.RuleHttpsAtLogin &&
+                (bool)fake.response["ruleConsentRequired"] && !values.ContainsKey("resumeRuleHttps"),
+                "previous local grant is never silently widened");
+            var forged=new Map(values);forged["resumeRuleHttps"]=true;
+            Save(forged,false);
+            Check(fake.confirms==0&&fake.saves==0&&!desktop.RuleHttpsAtLogin,"native-only consent stamp");
+            Save(values,false);
+            Check(fake.question.Contains("Cloudflare") && fake.question.Contains("可能") &&
+                fake.saves==0 && !desktop.RuleHttpsAtLogin,"renewal may be declined");
+            fake.accept=true;Save(values,true);
+            Check(desktop.RuleHttpsAtLogin && !(bool)fake.response["ruleConsentRequired"] &&
+                !((Map)fake.response["value"]).ContainsKey("resumeRuleHttps"),"only native renewal may authorize rule check");
+            var authorized=desktop.CaptureLoginGrant();
+            Check(authorized!=null&&authorized(),"capture current login grant");
+            Save(values,true);
+            Check(!authorized()&&desktop.CaptureLoginGrant()(),"new save cannot revive a queued old grant");
+            authorized=desktop.CaptureLoginGrant();
+            fake.login=DesktopLogin.Other;
+            Check(!desktop.ResumeProxyAtLogin&&!desktop.RuleHttpsAtLogin&&desktop.CaptureLoginGrant()==null&&
+                !authorized(),"another binary cannot use grant");
+            values=Read();
+            Check(!(bool)values["launch"]&&!(bool)values["resumeProxy"],"changed login no longer represents enabled grant");
+            fake.login=DesktopLogin.Off;values=Read();
+            values["launch"]=true;values["resumeProxy"]=true;
+            fake.accept=false;Save(values,false);
+            Check(fake.question.Contains("HTTP")&&!desktop.ResumeProxyAtLogin&&fake.logins==0,"renewal requires explicit native consent");
+            fake.accept=true;values["resumeProxy"]=false;Save(values,true);
+            Check(!desktop.ResumeProxyAtLogin && desktop.ResumeLast && !fake.file.ContainsKey("resumeProxy") &&
+                !fake.file.ContainsKey("resumeRuleHttps"),
+                "revoked grant leaves a legacy-readable file");
+            var stray=new Map(fake.file);stray["resumeRuleHttps"]=true;
+            Begin(new Mock{file=stray,login=DesktopLogin.Own});
+            Read();
+            Check((bool)fake.response["damaged"]&&!desktop.RuleHttpsAtLogin,"standalone rule stamp rejected");
+            var damaged=new Map(fake.file);
+            damaged["resumeLast"]=false;damaged["resumeProxy"]=true;
+            Begin(new Mock{file=damaged,login=DesktopLogin.Own});
+            values=Read();
+            Check((bool)fake.response["damaged"] && !desktop.ResumeProxyAtLogin && !desktop.ResumeLast,
+                "inconsistent persisted grant cannot be used");
+        }
+        private static void TestAcceptance(){
+            Begin(new Mock{accept=false});
+            var draft=Read();
+            foreach(string k in new[]{"launch","startMinimized","closeToTray","resumeLast"})draft[k]=true;
+            draft["toggle"]="O";draft["refresh"]="R";
+            Save(draft,false);
+            Check(fake.confirms==1&&fake.logins==0&&fake.saves==0&&fake.keys.Count==0&&!desktop.ResumeLast,"native refusal");
+            Check(fake.question.Contains("网络检测")&&fake.question.Contains("代理库")&&fake.question.Contains("启动"),"explicit scope");
+            fake.accept=true;
+            var first=Packet(draft);
+            desktop.Handle(first,true);
+            Check((bool)fake.response["ok"]&&fake.saves==1&&fake.logins==1&&fake.keys.Count==2&&desktop.StartMinimized&&desktop.ResumeLast&&desktop.CloseToTray,"write and register after confirmation");
+            desktop.Handle(first,true);
+            Check(!(bool)fake.response["ok"]&&fake.saves==1&&fake.logins==1&&fake.confirms==2,"reject repeated ticket");
+            int chord=PacketFor('O',3),id=Which(chord);
+            Check(Send(id,chord)=="toggle"&&Send(id,chord|0x4000)=="toggle","toggle");
+            Check(Send(id+1,chord)==null&&Send(id,PacketFor('O',7))==null&&Send(id,PacketFor('R',3))==null&&Send(id,-1)==null,"wrong HWND packet");
+            Check(Send(Which(PacketFor('R',3)),PacketFor('R',3))=="refresh","refresh");
+            var retained=Read();
+            fake.failChord=PacketFor('X',3);
+            retained["search"]="K";retained["profiles"]="X";
+            Save(retained,false);
+            Check((string)fake.response["target"]=="profiles"&&fake.keys.Count==2&&fake.logins==1&&fake.saves==1&&Send(id,chord)=="toggle","partial registration rolled back");
+            fake.failChord=0;
+            retained["modifiers"]=7;
+            Save(retained,true);
+            Check(Send(id,chord)==null&&fake.keys.Count==4&&Send(Which(PacketFor('K',7)),PacketFor('K',7))=="search","modifier replacement");
+            var env=fake;
+            Begin(env);
+            Check(fake.keys.Count==4&&fake.invalidUnregister==0&&fake.logins==1&&desktop.ResumeLast&&desktop.StartMinimized,"cold start opt-in only");
+            var disabled=Read();
+            disabled["launch"]=disabled["startMinimized"]=disabled["closeToTray"]=disabled["resumeLast"]=false;
+            disabled["toggle"]=disabled["refresh"]=disabled["profiles"]=disabled["search"]="";
+            Save(disabled,true);
+            Check(fake.keys.Count==0&&fake.logins==2&&fake.login==DesktopLogin.Off&&!desktop.ResumeLast&&!desktop.StartMinimized&&!desktop.CloseToTray,"disable and release");
+            desktop.Dispose();desktop.Dispose();
+            Check(fake.invalidUnregister==0&&Send(id,chord)==null,"dispose safe");
+        }
+        private static void TestDrift(){
+            Begin(new Mock());
+            var v=Read();v["launch"]=true;
+            fake.login=DesktopLogin.Other;
+            Save(v,false);
+            Check(fake.logins==0&&fake.confirms==0&&fake.saves==0,"another app changed login");
+            Save(v,false);
+            Check(fake.logins==0&&fake.confirms==0,"same-name entry not overwritten");
+            v=Read();v["closeToTray"]=true;Save(v,true);
+            Check(fake.logins==0&&fake.login==DesktopLogin.Other&&desktop.CloseToTray,"other prefs still available");
+            Begin(new Mock{login=DesktopLogin.Unavailable});
+            v=Read();v["launch"]=true;Save(v,false);
+            Check(fake.logins==0&&fake.confirms==0,"access denied");
+            Begin(new Mock());
+            v=Read();v["launch"]=true;
+            fake.onConfirm=delegate { fake.login=DesktopLogin.Other; };
+            Save(v,false);
+            Check(fake.logins==0&&fake.saves==0,"drift while confirming");
+            Begin(new Mock{failed=true});
+            v=Read();v["launch"]=true;v["resumeLast"]=true;v["search"]="S";
+            Save(v,false);
+            Check(fake.login==DesktopLogin.Off&&fake.logins==2&&fake.keys.Count==0&&!desktop.ResumeLast,"rollback after file failure");
+            fake.failUndo=true;
+            Save(v,false);
+            Check(fake.login==DesktopLogin.Other&&fake.keys.Count==0&&(string)fake.response["target"]=="launch","show rollback drift");
+            Begin(new Mock{missingAccess=true,accept=false});
+            v=Read();
+            Check((bool)fake.response["damaged"]&&fake.saves==0&&!desktop.ResumeLast,"corrupt data inert");
+            Save(v,false);
+            Check(fake.saves==0&&fake.question.Contains("替换"),"never silently replace damaged data");
+            fake.accept=true;v["profiles"]="P";Save(v,true);
+            var env=fake;env.missingAccess=false;env.failChord=PacketFor('P',3);
+            Begin(env);v=Read();
+            Check(fake.keys.Count==0&&((System.Collections.IList)fake.response["blocked"]).Count==1,"conflict surfaced on next launch");
+            fake.failChord=0;Save(v,true);
+            Check(fake.keys.Count==1&&((System.Collections.IList)fake.response["blocked"]).Count==0,"retry");
+            fake.onConfirm=delegate { desktop.Dispose(); };
+            v["launch"]=true;var before=fake.saves;desktop.Handle(Packet(v),true);
+            Check(fake.logins==0&&fake.saves==before&&fake.keys.Count==0,"dispose during native prompt");
+        }
+
+        private static void Main(){
+            TestDefaults();TestAcceptance();TestDrift();TestLoginProxy();
+#if DESKTOP_RESUME_TEST
+            StandaloneController.Verify();
+#endif
+            if(desktop!=null)desktop.Dispose();
+            Console.WriteLine("PASS Desktop preferences, "+count+" checks. Only in-memory login and hotkey backends were used.");
+        }
+    }
+#if DESKTOP_RESUME_TEST
+    // Compile as a closed unit, without real stores, network, lease or engine.
+    internal sealed class PlanOptions
+    {
+        internal static string LastSaved="normal";
+        internal string Last=LastSaved, Mode="global";
+        internal static PlanOptions Load(string root) { return new PlanOptions(); }
+    }
+    internal sealed class TunAdapters
+    {
+        internal static bool Foreign;
+        internal bool Conflict;
+        internal static TunAdapters Inspect(string device,bool ipv6){return new TunAdapters{Conflict=Foreign};}
+    }
+    internal sealed partial class StandaloneController
+    {
+        private sealed class Session {
+            internal int Port=17893, Epoch=117;
+            internal bool Uncertain, Valid=true, Rejected;
+            internal int Requests;
+            internal string Selected="test";
+            internal readonly SemaphoreSlim Route=new SemaphoreSlim(1,1);
+            internal CancellationToken Token=CancellationToken.None;
+            internal Action OnCheck;
+            internal Task CheckRuleProxy(int port,CancellationToken ct){
+                Check(port==Port && Route.CurrentCount==0,"bound listener reserved for rule probe");
+                Requests++;
+                if(OnCheck!=null)OnCheck();
+                ct.ThrowIfCancellationRequested();
+                if(Rejected)throw new FormatException("规则 HTTPS 不可达");
+                return Task.FromResult(0);
+            }
+            internal Session Native {get{return this;}}
+            internal Task<Func<bool>> CheckProxyRoute(string mode,string selected,CancellationToken ct){
+                Check(selected==Selected&&Route.CurrentCount==0,"selected route reserved");
+                if(mode=="global"){
+                    Requests++;
+                    if(OnCheck!=null)OnCheck();
+                    if(Rejected)throw new FormatException("线路检查失败");
+                }
+                ct.ThrowIfCancellationRequested();
+                return Task.FromResult<Func<bool>>(()=>Valid);
+            }
+        }
+        private sealed class LoginLease
+        {
+            internal string Status="off",Before="off";
+            internal int acquisitions,restores;
+            internal Action OnAcquire;
+            internal bool Owned {get{return Status=="owned";}}
+            internal int changes;
+            internal Action PrepareTakeover(int port,string expected,bool onlyOff,string reviewed=null){
+                if(Status!=expected||onlyOff&&expected!="off"||port!=17893)throw new InvalidOperationException();
+                int captured=changes;
+                return delegate{
+                    if(Status!=expected||changes!=captured)throw new InvalidOperationException();
+                    acquisitions++;Before=Status;Status="owned";if(OnAcquire!=null)OnAcquire();
+                };
+            }
+        }
+        private readonly LoginLease lease=new LoginLease();
+        private readonly object changes=new object();
+        private bool touchedProxy,tun,respond=true,uncertain,reconciledAtStartup;
+        private int probes;
+        private Action onProbe;
+        private string message;
+        private StandaloneController(){
+            startupListener=(port,token)=>{
+                Check(!Monitor.IsEntered(changes),"listener must not block shutdown");
+                probes++;if(onProbe!=null)onProbe();
+                return Task.FromResult(respond&&port==17893);
+            };
+        }
+        private bool Live(Session s){return s!=null && s==active&&!ended;}
+        private void GuardTunForProxy(){if(tun)throw new FormatException("TUN");}
+        private void RestoreForStop(Session s){
+            if(touchedProxy&&lease.Owned){lease.Status=lease.Before;lease.restores++;}
+            touchedProxy=false;
+        }
+        private int busy;
+        private bool test,ready=true,ended,exiting,runtimeMissing,libraryClosed=true;
+        private Session active;
+        private string work="",root="",proxy="off";
+        private int loads,starts,results;
+        private bool permitted=true,changed,automatic,success;
+        private readonly CancellationToken life=CancellationToken.None;
+        private PlanOptions options=new PlanOptions();
+        private ManualResetEvent finished=new ManualResetEvent(false);
+        private bool LibraryAccessible { get { return !libraryClosed; } }
+        private void State(){ }
+        private void VerifyBinary(){ if(!permitted)throw new InvalidOperationException(); }
+        private void LoadLibrary(object unused){ loads++;libraryClosed=false;if(changed)options.Last="changed"; }
+        private string Need(string key){ return key; }
+        private Task Start(string key,bool auto){automatic=auto;starts++;active=new Session{Uncertain=uncertain};return Task.FromResult(0);}
+        private string Safe(Exception error){return error is FormatException?error.Message:"safe";}
+        private void Result(string action,bool ok,string result,string id){message=result;success=ok;results++;finished.Set();}
+        private static void Check(bool ok,string note){DesktopPreferencesTest.Check(ok,"resume "+note);}
+        private void ResumeProxy(bool expected,bool consent=false,Func<bool> grant=null){
+            Func<bool> allowed=grant??(()=>true);
+            ResumeLastAtStartup(true,true,consent,allowed);ResumeLastAtStartup(true,true,consent,allowed);
+            Check(finished.WaitOne(2000)&&starts==1&&results==1&&success==expected&&!automatic&&busy==0&&work=="",
+                "one login attempt without automatic policy grant");
+        }
+        private bool Manual(string mode,string selected,int stamp=117){
+            try{
+                TakeoverChecked(active,lease.Status,stamp,mode,selected,false).GetAwaiter().GetResult();
+                return true;
+            }catch(FormatException){return false;}
+            catch(InvalidOperationException){return false;}
+            catch(OperationCanceledException){return false;}
+        }
+        private static void ManualChecks(){
+            var c=new StandaloneController{active=new Session()};
+            Check(!c.Manual("","test")&&!c.Manual("global","")&&!c.Manual("direct","test")&&
+                !c.Manual("global","stale")&&!c.Manual("global","test",91)&&c.probes==0,
+                "unconfirmed mode, selection and epoch rejected before networking");
+            c.lease.Status=c.proxy="external";
+            c.active.OnCheck=()=>Check(!Monitor.IsEntered(c.changes),"HTTPS must not hold changes");
+            Check(c.Manual("global","test")&&c.lease.acquisitions==1&&c.probes==2&&c.active.Requests==1&&
+                c.active.Route.CurrentCount==1&&c.proxy=="owned","manual handoff after HTTPS");
+            foreach(var mode in new[]{"rule","direct"}){
+                c=new StandaloneController{active=new Session()};
+                c.options.Mode=mode;
+                int remote=mode=="rule"?1:0;
+                Check(c.Manual(mode,"test")&&c.probes==2&&c.active.Requests==remote&&c.lease.acquisitions==1,
+                    "manual remote checks only for global and rule");
+                c=new StandaloneController();
+                c.options.Mode=mode;c.ResumeProxy(true,true);
+                Check(c.probes==2&&c.active.Requests==remote&&c.lease.acquisitions==1,"consented login checks");
+            }
+            c=new StandaloneController();
+            c.options.Mode="rule";c.ResumeProxy(false);
+            Check(c.probes==0&&c.active.Requests==0&&c.lease.acquisitions==0&&c.message.Contains("重新确认"),
+                "pre-4.3.2 login does not contact a remote server in rule mode");
+            foreach(Action<StandaloneController> mutate in new Action<StandaloneController>[]{
+                v=>v.active.Rejected=true, v=>v.active.Valid=false, v=>v.active.Port++,
+                v=>v.active.Selected="elsewhere",v=>v.active.Uncertain=true,v=>v.lease.changes++,
+                v=>v.options.Mode="direct",v=>v.tun=true
+            }){
+                c=new StandaloneController{active=new Session()};
+                c.options.Mode="rule";c.lease.Status=c.proxy="external";
+                c.active.OnCheck=()=>{
+                    Check(!Monitor.IsEntered(c.changes)&&c.lease.acquisitions==0&&c.lease.Status=="external",
+                        "no gap or write lock during rule HTTPS");
+                    mutate(c);
+                };
+                Check(!c.Manual("rule","test")&&c.active.Requests==1&&c.lease.Status=="external"&&
+                    c.lease.acquisitions==0&&c.probes==1&&!c.touchedProxy&&c.active.Route.CurrentCount==1,
+                    "external proxy remains intact on failed rule probe or drift");
+                c=new StandaloneController();c.options.Mode="rule";
+                c.onProbe=()=>c.active.OnCheck=()=>mutate(c);
+                c.ResumeProxy(false,true);
+                Check(c.lease.acquisitions==0&&c.active.Requests==1&&!c.touchedProxy,"login rule drift");
+            }
+            c=new StandaloneController{active=new Session()};
+            c.options.Mode="rule";c.active.OnCheck=()=>c.exiting=true;
+            Check(!c.Manual("rule","test")&&c.lease.acquisitions==0&&c.active.Route.CurrentCount==1,
+                "shutdown cancels rule switch before writing");
+            c=new StandaloneController();c.options.Mode="rule";
+            c.onProbe=()=>c.active.OnCheck=()=>c.exiting=true;
+            c.ResumeLastAtStartup(true,true,true,()=>true);
+            Check(SpinWait.SpinUntil(()=>Volatile.Read(ref c.busy)==0,2000)&&c.exiting&&c.lease.acquisitions==0&&
+                c.results==0&&c.active.Route.CurrentCount==1&&!c.touchedProxy,
+                "closing login window releases route without publishing to dead page");
+            foreach(var mode in new[]{"global","rule","direct"}){
+                foreach(var when in new[]{"initial","first","acquire","second"}){
+                    bool grant=when!="initial";
+                    c=new StandaloneController();c.options.Mode=mode;
+                    c.onProbe=()=>{if(c.probes==(when=="first"?1:when=="second"?2:-1))grant=false;};
+                    c.lease.OnAcquire=()=>{if(when=="acquire")grant=false;};
+                    c.ResumeProxy(false,true,()=>grant);
+                    int writes=when=="acquire"||when=="second"?1:0;
+                    Check(c.lease.acquisitions==writes&&c.lease.restores==writes&&c.proxy=="off"&&!c.touchedProxy&&
+                        c.active.Route.CurrentCount==1,"current grant is rechecked before and after write");
+                    if(writes==0)Check(c.active.Requests==0,"revoked permission cannot start external check");
+                }
+                if(mode!="direct"){
+                    bool grant=true;
+                    c=new StandaloneController();c.options.Mode=mode;
+                    c.onProbe=()=>c.active.OnCheck=()=>grant=false;
+                    c.ResumeProxy(false,true,()=>grant);
+                    Check(c.active.Requests==1&&c.lease.acquisitions==0&&c.active.Route.CurrentCount==1,
+                        "revocation during HTTPS blocks write");
+                }
+                foreach(string prior in new[]{"external","off"}){
+                    c=new StandaloneController{active=new Session()};
+                    c.options.Mode=mode;c.proxy=c.lease.Status=prior;
+                    c.onProbe=()=>{if(c.probes==2)c.respond=false;};
+                    Check(!c.Manual(mode,"test")&&c.lease.acquisitions==1&&c.lease.restores==1&&
+                        c.lease.Status==prior&&c.proxy==prior&&!c.touchedProxy&&c.active.Route.CurrentCount==1,
+                        "failed second listener probe restores exact previous owner");
+                }
+                c=new StandaloneController{active=new Session()};
+                c.options.Mode=mode;
+                c.onProbe=()=>{if(c.probes==2)c.lease.Status="external";};
+                Check(!c.Manual(mode,"test")&&c.lease.acquisitions==1&&c.lease.restores==0&&
+                    c.proxy=="external"&&!c.touchedProxy,"preserve concurrent third-party edit after acquire");
+                foreach(string when in new[]{"early","first","commit","last","ignore","finish"}){
+                    c=new StandaloneController{active=new Session()};
+                    c.options.Mode=mode;c.lease.Status=c.proxy="external";
+                    using(var a=new HandoffAttempt(117,412)){
+                        Action cancel=()=>a.Cancel(117,412);
+                        if(when=="early")cancel();
+                        if(when=="ignore"){a.Cancel(116,412);a.Cancel(117,411);a.Cancel(117,0);}
+                        if(when=="commit")c.lease.OnAcquire=cancel;
+                        c.onProbe=()=>{
+                            if((when=="first"&&c.probes==1)||(when=="last"&&c.probes==2))cancel();
+                        };
+                        bool acquired=false;
+                        try{c.TakeoverChecked(c.active,"external",117,mode,"test",false,false,null,a).GetAwaiter().GetResult();acquired=true;}
+                        catch(OperationCanceledException){}catch(FormatException){}
+                        if(when=="finish")cancel();
+                        if(when=="ignore"||when=="finish"){
+                            Check(acquired&&c.lease.acquisitions==1&&!a.Stop.IsCancellationRequested,
+                                "unrelated or completed handoff cannot be cancelled");
+                        }else{
+                            int touches=when=="commit"||when=="last"?1:0;
+                            Check(!acquired&&c.proxy=="external"&&!c.touchedProxy&&
+                                c.lease.acquisitions==touches&&c.lease.restores==touches&&c.active.Route.CurrentCount==1,
+                                "matched cancellation avoids or reverses a write");
+                        }
+                    }
+                }
+            }
+            foreach(Action<StandaloneController> mutate in new Action<StandaloneController>[]{
+                v=>v.active.Rejected=true, v=>v.active.Valid=false, v=>v.active.Selected="other",
+                v=>v.lease.changes++, v=>v.options.Mode="direct",
+                v=>v.tun=true, v=>v.active.Uncertain=true
+            }){
+                c=new StandaloneController{active=new Session()};
+                c.lease.Status=c.proxy="external";
+                c.active.OnCheck=()=>mutate(c);
+                Check(!c.Manual("global","test") && c.probes==1 && c.active.Requests==1 &&
+                    c.active.Route.CurrentCount==1 && !c.touchedProxy && c.lease.acquisitions==0 &&
+                    c.lease.Status=="external","manual handoff cancelled on drift or failed HTTPS");
+                c=new StandaloneController();
+                c.onProbe=()=>c.active.OnCheck=()=>mutate(c);
+                c.ResumeProxy(false);
+                Check(c.active.Requests==1 && !c.touchedProxy && c.lease.acquisitions==0 && c.lease.Status=="off",
+                    "login handoff cancelled on drift or failed HTTPS");
+            }
+            c=new StandaloneController{active=new Session()};
+            c.active.OnCheck=()=>c.exiting=true;
+            Check(!c.Manual("global","test") && c.lease.acquisitions==0 && c.active.Route.CurrentCount==1,
+                "concurrent shutdown cancels handoff before acquire");
+            c=new StandaloneController{active=new Session()};
+            using(var cancel=new CancellationTokenSource()){
+                c.active.Token=cancel.Token;
+                c.active.OnCheck=cancel.Cancel;
+                Check(!c.Manual("global","test")&&c.lease.acquisitions==0&&c.active.Route.CurrentCount==1,
+                    "session cancellation releases route without takeover");
+            }
+        }
+        internal static void Verify(){
+            ManualChecks();
+            foreach(var answer in new[]{new byte[]{5,0},new byte[]{5,2},new byte[]{5,255},new byte[]{4,0},new byte[]{5},new byte[0]}){
+                var bytes=new byte[3+answer.Length];Array.Copy(answer,0,bytes,3,answer.Length);
+                using(var stream=new MemoryStream(bytes)){
+                    bool ready=StartupGreeting(stream,CancellationToken.None).GetAwaiter().GetResult();
+                    Check(ready==(answer.Length==2&&answer[0]==5&&answer[1]==0)&&bytes[0]==5&&bytes[1]==1&&bytes[2]==0,
+                        "mixed listener greeting and strict handshake");
+                }
+            }
+            foreach(var c in new[]{new StandaloneController{test=true},new StandaloneController{ended=true},
+                new StandaloneController{exiting=true},new StandaloneController{ready=false},
+                new StandaloneController{active=new Session()},new StandaloneController{busy=1}}){
+                c.ResumeLastAtStartup(true);
+                Check(c.starts==0&&c.loads==0&&c.results==0&&c.work=="","guard");
+            }
+            var cold=new StandaloneController();
+            cold.ResumeLastAtStartup(false);cold.ResumeLastAtStartup(true);
+            Check(cold.starts==0&&cold.results==0&&cold.work=="","opt-out stays off");
+            foreach(var c in new[]{new StandaloneController{runtimeMissing=true},new StandaloneController{permitted=false},
+                new StandaloneController{proxy="recoverable"},new StandaloneController{proxy="owned"},new StandaloneController{proxy="conflict"},
+                new StandaloneController{changed=true}}){
+                c.ResumeLastAtStartup(true);
+                Check(c.finished.WaitOne(2000)&&c.starts==0&&!c.success&&c.busy==0&&c.work=="","failure safely released");
+            }
+            PlanOptions.LastSaved="";
+            cold=new StandaloneController();cold.ResumeLastAtStartup(true);
+            Check(cold.finished.WaitOne(2000)&&cold.loads==0&&cold.starts==0,"no saved profile");
+            PlanOptions.LastSaved="normal";
+            cold=new StandaloneController{proxy="external"};
+            cold.ResumeLastAtStartup(true);cold.ResumeLastAtStartup(true);
+            Check(cold.finished.WaitOne(2000)&&cold.loads==1&&cold.starts==1&&cold.results==1&&cold.success&&
+                !cold.automatic&&cold.busy==0&&cold.work=="","single normal startup");
+            Check(cold.probes==0&&cold.lease.acquisitions==0,"manual startup leaves proxy alone");
+            cold=new StandaloneController();
+            cold.ResumeProxy(true);
+            Check(cold.probes==2 && cold.touchedProxy && cold.proxy=="owned" && cold.lease.acquisitions==1 &&
+                cold.lease.restores==0 && cold.message.Contains("接管"),"opt-in login proxy after local readiness");
+            foreach(var candidate in new[]{new StandaloneController{proxy="external"},new StandaloneController{proxy="unsupported"},
+                new StandaloneController{tun=true},new StandaloneController{uncertain=true},
+                new StandaloneController{reconciledAtStartup=true}}){
+                candidate.ResumeProxy(false);
+                Check(candidate.probes==0&&candidate.lease.acquisitions==0&&!candidate.touchedProxy,"unsafe preflight prevents acquisition");
+            }
+            cold=new StandaloneController{proxy="recoverable"};
+            cold.ResumeLastAtStartup(true,true);
+            Check(cold.finished.WaitOne(2000)&&cold.starts==0&&!cold.success&&cold.message.Contains("上次的系统代理记录")&&
+                cold.lease.acquisitions==0&&cold.lease.restores==0,"unresolved backup requires manual recovery");
+            TunAdapters.Foreign=true;
+            cold=new StandaloneController();cold.ResumeProxy(false);
+            Check(cold.probes==0&&cold.lease.acquisitions==0,"foreign tunnel");
+            TunAdapters.Foreign=false;
+            cold=new StandaloneController{respond=false};cold.ResumeProxy(false);
+            Check(cold.probes==1&&!cold.touchedProxy&&cold.lease.acquisitions==0,"listener readiness required");
+            cold=new StandaloneController();cold.onProbe=()=>cold.lease.Status="external";cold.ResumeProxy(false);
+            Check(cold.probes==1&&cold.lease.acquisitions==0&&!cold.touchedProxy&&cold.lease.Status=="external","proxy drift after probe");
+            cold=new StandaloneController();cold.onProbe=()=>cold.active=new Session();cold.ResumeProxy(false);
+            Check(cold.lease.acquisitions==0&&!cold.touchedProxy,"session drift after probe");
+            cold=new StandaloneController();cold.lease.OnAcquire=()=>cold.tun=true;cold.ResumeProxy(false);
+            Check(cold.lease.acquisitions==1&&cold.lease.restores==1&&!cold.touchedProxy&&cold.proxy=="off",
+                "tunnel opening during acquisition triggers guarded restore");
+            cold=new StandaloneController();cold.lease.OnAcquire=()=>cold.active=null;cold.ResumeProxy(false);
+            Check(cold.lease.restores==1&&!cold.touchedProxy&&cold.proxy=="off","lost listener triggers existing cleanup path");
+        }
+    }
+#endif
+}
