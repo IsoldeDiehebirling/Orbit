@@ -6,7 +6,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $utf8=[Text.UTF8Encoding]::new($false)
 $root=$PSScriptRoot
 $sourceList=Join-Path $root 'release.files.txt'
-if((Get-FileHash -LiteralPath $sourceList).Hash -ne '0A9A61A6F4F9BA4F928F6076AA7EA491D8ACAE7CB68645C1911EE6E2CD95E296'){
+if((Get-FileHash -LiteralPath $sourceList).Hash -ne '8C633FBE7DDCFBDCCFED9D03199832258001016DDD1A8B73D1D2B728D21AC184'){
     throw 'The source list changed. Review all entries before updating its digest.'
 }
 $files=[IO.File]::ReadAllLines($sourceList)

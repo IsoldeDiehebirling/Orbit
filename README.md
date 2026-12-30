@@ -1,6 +1,26 @@
-# 星轨 6.0 · 澄境
+# 星轨 Orbit · 澄境
 
-Windows x64 桌面客户端，版本 6.0.0。主窗口以交互地球、当前线路和实时流量为中心。侧栏直达全部线路、订阅、网络活动、专业视图和控制中心。点「专业视图」可查看完整的规则、策略组、连接诊断和地图工具。
+星轨是一款 Windows x64 桌面代理客户端。用交互地球查看当前线路和实时流量，从控制中心管理订阅、推演分流规则和检查连接。当前公开版本为 **6.0.0**。
+
+[查看 v6.0.0 发布页](https://github.com/IsoldeDiehebirling/Orbit/releases/tag/v6.0.0) · [查看完整截图](docs/screenshots/README.md) · [从源码构建](#构建)
+
+![星轨 6.0 澄境概览。交互地球显示示例线路的两端，底部显示上传、下载和延迟。](docs/screenshots/overview-light.png)
+
+截图使用星轨 6.0.0 的隔离测试和演示数据。
+
+## 功能一览
+
+| 快速选线 | 控制中心 |
+| --- | --- |
+| ![快速选线面板和东京线路预览](docs/screenshots/quick-switch.png) | ![控制中心的代理状态、运行配置和工具箱](docs/screenshots/control-center.png) |
+| 按城市、协议或延迟筛选线路，预览并收藏常用节点。 | 查看内核、系统代理和运行配置，把常用工具放在手边。 |
+
+| 分流实验室 | 网络活动 |
+| --- | --- |
+| ![分流实验室展示三个示例目标的规则推演结果](docs/screenshots/rule-lab.png) | ![深色网络活动页的上传和下载曲线](docs/screenshots/network-activity.png) |
+| 离线预览目标会直连、走代理还是被拒绝，并对照临时规则。 | 查看速率和节点延迟曲线，进一步检查实时连接和各应用用量。 |
+
+还可以查看[线路优选](docs/screenshots/README.md#线路与流量)、[可视化规则编辑与配置对比](docs/screenshots/README.md#规则与配置)以及[专业视图和接管诊断](docs/screenshots/README.md#进阶与迁移)。
 
 ## 获取源码
 
