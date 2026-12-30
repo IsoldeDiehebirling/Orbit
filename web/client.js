@@ -414,6 +414,7 @@ const OrbitClient = (() => {
             if(home)m={...m,message:'配置已添加。可点「切换线路」选择节点，再确认连接。'};
           }
           if(this.dialog.open&&this.inFlight===m.action){
+            const next=m.ok&&m.action==='archiveProxy'?this.callback?.afterArchive:null;
             this.inFlight='';
             if(m.ok||m.action==='retireLocal')this.close();else{
               this.error(m.message);
@@ -421,6 +422,7 @@ const OrbitClient = (() => {
                 this.handoff.failed=true;this.drawHandoff();
               }
             }
+            if(next)queueMicrotask(next);
             if(!m.ok&&this.panel==='clChanges'){
               if(m.action!=='commitChanges')put('changeSummary','没有保存任何更改。');
               if(m.reasons?.length)this.showSkips(m.reasons,true);
@@ -1532,7 +1534,7 @@ const OrbitClient = (() => {
     }
     // The summary is display-only. Only the native process can grant a handoff.
     openHandoff(s){
-      this.ask('接管 Windows 系统代理？','','确认接管','takeover',
+      this.ask(s.lease==='off'?'用星轨连接？':'切换到星轨？','','确认接管','takeover',
         {lease:s.lease,mode:s.mode,previous:s.selected,takeoverKey:s.takeoverKey});
       this.dialog.dataset.handoff='1';
       const question=$('clQuestion'),card=el('span','cl-handoff-card'),route=el('span','cl-handoff-route'),
@@ -1601,9 +1603,11 @@ const OrbitClient = (() => {
         const check=s.mode==='global'?'先通过当前线路检查 Cloudflare HTTPS。':
           s.mode==='rule'?'先按当前规则检查 Cloudflare HTTPS，此请求可能直连。':'接管前只检查本机端口。';
         v.help.replaceChildren(
-          el('span','','星轨将接管当前用户的 HTTP 和 HTTPS 代理。'+(external?'请保持原代理运行，避免其他客户端自动改回设置。':'')),
+          el('span','',external?'星轨将接管当前用户的 HTTP 和 HTTPS 代理。请保持原代理运行，避免其他客户端自动改回设置。':
+            '星轨将直接开启 Windows 的 HTTP 和 HTTPS 代理，无需启动其他代理软件。'),
           el('span','',check+(external?'检查失败会保留原代理。':'检查失败会保留原设置。')),
-          el('span','','接管后会再检查端口，失败时尝试恢复。正常停止内核或退出时，星轨会恢复原设置。'));
+          el('span','','接管后会再检查端口，失败时尝试恢复。正常停止内核或退出时，'+
+            (external?'星轨会恢复原设置。':'系统代理会恢复为关闭。')));
       }
       const stage=v.waiting?'pending':v.failed?'failed':ready?'ready':'blocked';
       const message={pending:'正在核实本机设置…',failed:'需再次核验',ready:'本机检查通过',blocked:'暂时无法接管'}[stage];
@@ -1615,7 +1619,7 @@ const OrbitClient = (() => {
       v.note.textContent=v.note.hidden?'':reason;
       return ready;
     }
-    proxyAction(){
+    proxyAction(afterArchive=null){
       const s=this.state;if(!s)return;
       if(s.testing){this.notify('测试模式不会改动系统代理');return}
       if(s.tun?.active&&!['owned','recoverable'].includes(s.lease)){this.notify('请先在代理页关闭 TUN');return}
@@ -1637,6 +1641,13 @@ const OrbitClient = (() => {
         return;
       }
       if(s.lease==='conflict'&&s.archiveTicket){
+        if(s.manualOff){
+          const next=typeof afterArchive==='function'?afterArchive:null;
+          this.ask('系统代理已关闭','Windows 已停用手动代理。归档旧记录后，星轨不会再用它恢复之前的代理设置。当前开关、地址和例外列表都会保留。'+
+            (next?'\n\n下一步可确认由星轨重新连接，取消时系统代理仍保持关闭。':'\n\n需要联网时，请回到概览点「连接」。'),
+            next?'归档并继续':'保留关闭并归档','archiveProxy',{ticket:s.archiveTicket});
+          this.callback.afterArchive=next;return;
+        }
         this.ask('保留当前 Windows 代理？','其他程序已更改系统代理，当前设置不再使用星轨旧端口。归档星轨旧备份后将保留现在的设置，星轨不会自动接管或还原旧设置。','保留现状并归档','archiveProxy',{ticket:s.archiveTicket});return;
       }
       if(['conflict','unsupported'].includes(s.lease)){
@@ -1777,6 +1788,10 @@ const OrbitClient = (() => {
         if(p&&!!p.useProvider!==$('clientRoutes').checked)Object.assign(command.fields,{confirmed:true,id:p.id,revision:p.revision,useProvider:$('clientRoutes').checked});
       }
       if(!command)return;
+      if(command.action==='archiveProxy'&&(this.state.lease!=='conflict'||this.state.archiveTicket!==command.fields.ticket||
+        this.state.epoch!==command.fields.epoch||this.state.busy||this.state.operation||this.state.tun?.active)){
+        this.error('代理设置已变化，请关闭窗口后重新核对。');$('clAccept').disabled=true;return;
+      }
       if(command.action==='takeover'){
         const f=command.fields,s=this.state;
         if(f.takeoverKey!==s.takeoverKey||f.epoch!==s.epoch||f.mode!==s.mode||f.previous!==s.selected||f.lease!==s.lease){

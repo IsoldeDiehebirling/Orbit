@@ -56,6 +56,8 @@ namespace Orbit {
                 Selected=nodes.Initial,Applied=options.Copy(),Nodes=nodes};
             s.Token=s.End.Token;
             networkObserver=new NetworkObserver(this,s);
+            ready=true;
+            trialListener=(port,family)=>family==4&&(port==7897||port==7898)?new TrialListener(port,1):null;
             startupListener=(port,ct)=>{
                 if(Monitor.IsEntered(changes)||port!=s.Port||ct.IsCancellationRequested)
                     throw new Exception("invalid handoff listener check");
@@ -63,11 +65,20 @@ namespace Orbit {
                 return Task.FromResult(f.Probe(f.Probes));
             };
         }
+        // All ordinary handoffs must now consume a one-use native approval.
+        // Simulate the visible window's consent against the in-memory lease.
+        private Map ApproveFixture(string key){
+            var msg=new Map{{"type","client"},{"action","takeover"},{"confirmed",true},{"epoch",epoch},
+                {"mode",options.Mode},{"lease",proxy},{"previous",active.Selected},{"takeoverKey",key},{"requestId",1}};
+            var approve=ProxyConfirmation(msg);
+            if(approve==null||!approve())throw new FormatException();
+            return msg;
+        }
         private bool ApplyHandoff(string key,bool login=false){
             var s=active;
             try{
                 TakeoverChecked(s,login?"off":proxy,s.Epoch,"direct",s.Selected,login,
-                    stillAllowed:()=>true,reviewed:key).GetAwaiter().GetResult();
+                    stillAllowed:()=>true,reviewed:key,confirmation:login?null:ApproveFixture(key)).GetAwaiter().GetResult();
                 return true;
             }catch(FormatException){return false;}
             catch(InvalidOperationException){return false;}
@@ -98,7 +109,9 @@ namespace Orbit {
                 var h=suspended.Host;
                 var before=ProxyLeaseTest.Host.Clone(h.Values);
                 var s=c.active;
-                var job=c.TakeoverChecked(s,"external",s.Epoch,"direct",s.Selected,false,reviewed:c.TakeoverKey);
+                var key=c.TakeoverKey;
+                var job=c.TakeoverChecked(s,"external",s.Epoch,"direct",s.Selected,false,reviewed:key,
+                    confirmation:c.ApproveFixture(key));
                 check(!job.IsCompleted && suspended.Probes==2 && c.lease.Owned && s.Route.CurrentCount==0,
                     "only the route lock is held during post-commit verification");
                 check(c.TryPrepareExit() && !c.touchedProxy && ProxyLease.Equal(before,h.Values) && h.Writes==2,
@@ -216,7 +229,7 @@ namespace Orbit {
         internal string ReadFixture() {
             return new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(ReadinessSnapshot(active));
         }
-        internal void CheckRuleWeb(Action<bool,string> check) {
+        internal void CheckRuleWeb(Action<bool,string> check,ProxyLeaseTest.Host host) {
             var s=active;
             var observer=networkObserver=new NetworkObserver(this,s);
             // Never attach the fixture to OS network notifications.
@@ -276,6 +289,67 @@ namespace Orbit {
             run((p,ct)=>{mode("global");mode("rule");return Task.FromResult(0);});
             check(!passed(),"mode change and reversal cannot promote a late pass");
             run(verify);mode("direct");check(!passed()&&!(bool)snapshot()["ruleReady"],"direct cannot reuse");mode("rule");
+            mode("global");
+            bool oldTouched=touchedProxy,oldAcquired=s.AcquiredProxy;
+            var oldDns=options.Dns;
+            touchedProxy=s.AcquiredProxy=true;
+            check(!(bool)snapshot()["globalReady"]&&NetworkControlAvailable(s),"automatic recovery stays separate");
+            s.Applied.Dns=options.Dns="system";
+            string globalKey=(string)snapshot()["globalKey"];
+            check((bool)snapshot()["globalReady"]&&globalKey.Length==32&&!(bool)snapshot()["ruleReady"]&&
+                !NetworkControlAvailable(s),"system DNS allows only an explicit global check");
+            Func<Map> global=()=>{
+                var message=request();
+                message["action"]="checkGlobalHttps";
+                message["globalKey"]=globalKey;
+                return message;
+            };
+            Action<Func<int,CancellationToken,Task>> once=fn=>{
+                lastRuleRequest=0;
+                ReviewRuleHttps(global(),true,fn);
+                done();
+            };
+            lastRuleRequest=0;
+            before=calls;
+            ReviewRuleHttps(request(),true,verify);
+            ReviewRuleHttps(global(),false,verify);
+            foreach(var field in new[]{"confirmed","url","globalKey","epoch","revision","generation","id","requestId","action"}){
+                var invalid=global();invalid[field]="invalid";ReviewRuleHttps(invalid,true,verify);
+            }
+            rejected=global();rejected["globalKey"]=new string('z',32);ReviewRuleHttps(rejected,true,verify);
+            rejected=global();rejected["generation"]=NetworkGeneration(s)+1;ReviewRuleHttps(rejected,true,verify);
+            rejected=global();rejected["revision"]=s.Native.NetworkRevision+1;ReviewRuleHttps(rejected,true,verify);
+            s.AcquiredProxy=false;ReviewRuleHttps(global(),true,verify);s.AcquiredProxy=true;
+            proxy="external";ReviewRuleHttps(global(),true,verify);proxy="owned";
+            observer.Notice.Stable=false;ReviewRuleHttps(global(),true,verify);observer.Notice.Stable=true;
+            check(calls==before&&!UdpBusy&&ruleRequest==null,"no hidden, cross-mode or stale global probes");
+            once(verify);
+            check(calls==before+1&&port==s.Port&&passed()&&(string)snapshot()["webMode"]=="global",
+                "one mixed-port check with a global proof");
+            once((p,ct)=>{throw new IOException("never show details");});
+            check(!passed()&&Convert.ToInt64(snapshot()["webFailedAt"])>0&&!ReadFixture().Contains("never show details"),
+                "a global failure replaces the pass and strips errors");
+            once((p,ct)=>{mode("rule");mode("global");return Task.FromResult(0);});
+            check(!passed()&&Convert.ToInt64(snapshot()["webFailedAt"])==0,"mode changes revoke late global results");
+            started=new TaskCompletionSource<bool>();
+            lastRuleRequest=0;
+            ReviewRuleHttps(global(),true,(p,ct)=>{started.SetResult(true);return Task.Delay(3000,ct);});
+            check(started.Task.Wait(1800)&&!passed(),"global review cancellable");
+            RuleHttpsWindowRequest(cancel,true);
+            check(UdpBusy&&!ruleRequest.Stop.IsCancellationRequested,"a rule cancellation cannot cancel a global check");
+            cancel["action"]="cancelGlobalHttps";RuleHttpsWindowRequest(cancel,true);done();
+            check(!passed()&&Convert.ToInt64(snapshot()["webFailedAt"])==0,"global cancellation is not a failure");
+            var values=ProxyLeaseTest.Host.Clone(host.Values);
+            Action disable=()=>{host.Values[0]=ProxyLease.Raw.Dword(0);host.Adopt();};
+            once((p,ct)=>{disable();return Task.FromResult(0);});
+            check(!passed(),"lost Windows proxy invalidates a late global result");
+            before=calls;
+            once(verify);
+            check(calls==before&&proxy=="owned","no global request when the underlying proxy has drifted");
+            host.Reset(values);
+            s.Applied.Dns=options.Dns=oldDns;
+            touchedProxy=oldTouched;s.AcquiredProxy=oldAcquired;
+            mode("rule");
             run((p,ct)=>{observer.Queue.Dispose();return Task.FromResult(0);});
             check(!passed()&&!(bool)snapshot()["ruleReady"],"network changes invalidate results");
             StopNetworkRecovery(s);
@@ -312,7 +386,7 @@ namespace Orbit {
                                 !state.Contains("Synthetic")&&!state.Contains("127.0.0.1"),"sanitized snapshot");
                         }
                     }
-                    c.CheckRuleWeb(Check);
+                    c.CheckRuleWeb(Check,system);
                     Check(!relay.Pending(),"manual state fixture never dials a real proxy");
                     system.Values[0]=ProxyLease.Raw.Dword(0);system.Adopt();
                     System.Threading.Thread.Sleep(850);

@@ -1,4 +1,4 @@
-# 星轨 6.7.9 数据与组件来源
+# 星轨 6.7.10 数据与组件来源
 
 ## 路由分类
 
@@ -30,4 +30,4 @@
 
 QUIC 组件使用已安装的 [.NET QUIC](https://learn.microsoft.com/en-us/dotnet/fundamentals/networking/quic/quic-overview)。虚拟网卡的物理出口绑定参考 [Windows IP 层套接字选项](https://learn.microsoft.com/en-us/windows/win32/winsock/ipproto-ip-socket-options)。这些可选组件与普通桌面界面分开加载。
 
-星轨 6.7.9 移植了 Clash Verge Rev 2.6.0 和 Mihomo 1.19.26 中部分模块。代码来源、改动、许可证与对应源码见程序目录中的 `licenses/upstream-5.2.md` 与 `licenses/GPL-3.0.txt`。安装目录不含这两个项目的可执行文件。
+星轨 6.7.10 移植了 Clash Verge Rev 2.6.0 和 Mihomo 1.19.26 中部分模块。代码来源、改动、许可证与对应源码见程序目录中的 `licenses/upstream-5.2.md` 与 `licenses/GPL-3.0.txt`。安装目录不含这两个项目的可执行文件。

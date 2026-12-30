@@ -17,7 +17,8 @@ window.PrismUpdates=({root,post,icon,make,art,dark,notify,schedule})=>{
       <div class="pm-up-source" hidden>
         <label for="pm-up-address">HTTPS 发布地址</label>
         <input id="pm-up-address" type="url" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="1024" placeholder="留空使用本机更新" />
-        <p>填写星轨 6 的发布目录或 latest.json 地址。只接受通过签名验证的版本。</p>
+        <p>选择星轨 6 官方源，或填写 HTTPS 更新地址。验证签名后才会保存。</p>
+        <button type="button" data-up="official">使用 GitHub 官方源</button>
         <button type="button" data-up="local">使用本机更新</button>
       </div>
       <div class="pm-up-progress" hidden>
@@ -43,7 +44,7 @@ window.PrismUpdates=({root,post,icon,make,art,dark,notify,schedule})=>{
     downloading:'正在下载',verifying:'正在验证安装包',installing:'正在安装',installed:'新版已就绪',
     restarting:'正在重新打开',error:'更新未完成'};
   const stateBusy=phase=>['checking','downloading','verifying','installing','restarting'].includes(phase);
-  let state={current:'6.7.9',phase:'idle'},capable=false,eligible=false,home=false,visited=false,requested=false;
+  let state={current:'6.7.10',phase:'idle'},capable=false,eligible=false,home=false,visited=false,requested=false;
   let row=null,sub=null,manual=false,editing=false,saving=false,waiting=false,seen='',notice='',operation='';
   let lastNotes='',frame=0,day='',ackFrame=0;
   const localDate=()=>new Date().toDateString();
@@ -82,7 +83,8 @@ window.PrismUpdates=({root,post,icon,make,art,dark,notify,schedule})=>{
     const error=phase==='error',info=version&&bytes?'星轨 '+version+'  ·  '+size(bytes):'星轨 '+current;
     sheet.dataset.phase=editing?'source':phase;
     text(title,editing?'更新来源':error&&failedStep==='check'?'未能检查更新':titles[phase]||'软件更新');
-    text(detail,editing?(url?'当前使用在线更新':'当前使用本机更新'):
+    const channel=url?(url===state.official?'GitHub 官方源':'在线更新'):'本机更新';
+    text(detail,editing?'当前使用'+channel:
       (canInstall||done||busy&&phase!=='checking')?info:'星轨 '+current);
     box.hidden=!showNotes;
     if(showNotes){
@@ -98,6 +100,7 @@ window.PrismUpdates=({root,post,icon,make,art,dark,notify,schedule})=>{
     }
     source.hidden=!editing;
     address.disabled=saving;cmd('local').disabled=saving;
+    cmd('official').hidden=!state.official;cmd('official').disabled=saving;
     progress.hidden=editing||!['downloading','verifying','installing'].includes(phase);
     if(!progress.hidden){
       const percent=bytes?Math.min(100,Math.max(0,Math.floor(100*(received||0)/bytes))):0;
@@ -108,7 +111,7 @@ window.PrismUpdates=({root,post,icon,make,art,dark,notify,schedule})=>{
     }
     let tip=editing?(saving?'正在验证更新来源…':error&&failedStep==='source'?state.message:''):state.message||'';
     if(!tip&&!editing){
-      if(phase==='current'||phase==='idle')tip=(url?'在线更新':'本机更新')+(lastChecked?'  ·  上次检查 '+lastChecked:'');
+      if(phase==='current'||phase==='idle')tip=channel+(lastChecked?'  ·  上次检查 '+lastChecked:'');
       else if(canInstall)tip='保留当前配置，安装后可自行选择重启时间。';
       else if(phase==='restarting')tip='正在安全关闭当前窗口…';
     }
@@ -179,7 +182,7 @@ window.PrismUpdates=({root,post,icon,make,art,dark,notify,schedule})=>{
     if(key==='source'){
       notice='';editing=true;address.value=state.url||'';render();address.focus();return;
     }
-    if(key==='local'){address.value='';address.focus();return}
+    if(key==='official'||key==='local'){address.value=key==='official'?state.official:'';address.focus();return}
     if(key==='again'){request('check');return}
     if(key!=='primary'||waiting||primary.disabled)return;
     markShown();

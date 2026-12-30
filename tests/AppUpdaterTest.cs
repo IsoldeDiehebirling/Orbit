@@ -17,7 +17,7 @@ namespace Orbit
 {
     internal static class AppUpdaterTest
     {
-        const string Legacy="5.3.0", Prior="6.7.3", Current="6.7.9", Future="6.7.10";
+        const string Legacy="5.3.0", Prior="6.7.9", Current="6.7.10", Future="6.7.11";
         static readonly JavaScriptSerializer Json=new JavaScriptSerializer();
         static readonly byte[] Package=new byte[1024*1024+31];
         static readonly string AppHash=Digest(UpdateFiles.Utf8.GetBytes("Synthetic Orbit "+Future));
@@ -166,7 +166,7 @@ namespace Orbit
                 File.WriteAllBytes(Index,future);File.WriteAllBytes(Setup,Package);
                 Open();
             }
-            void Open(string versionNumber=Current,bool preview=false)
+            void Open(string versionNumber=Current,bool preview=false,AppUpdateFeed source=null)
             {
                 if(app!=null)app.Dispose();
                 running=versionNumber;
@@ -174,7 +174,7 @@ namespace Orbit
                 app=new AppUpdater(root,Publish,(version,hash)=>{
                     restarts++;restartedVersion=version;restartedHash=hash;
                     return allowRestart;
-                },feed,preview?null:installer,()=>now,running);
+                },source??feed,preview?null:installer,()=>now,running);
                 Command("status");
             }
             void Publish(object value)
@@ -246,6 +246,10 @@ namespace Orbit
             internal void Migration()
             {
                 Stage("5.x archive verification, source migration and separate 6.x reminder state");
+                var online=new AppUpdateFeed(channel,key.ToXmlString(false),AppUpdateFeed.StableUrl);
+                Open(source:online);
+                Check(Last.url=="https://raw.githubusercontent.com/IsoldeDiehebirling/Orbit/updates/stable6/latest.json"&&
+                      !File.Exists(StateFile),"first launch selects the signed stable channel without a write");
                 var old=Manifest(key,Legacy,Package,AppHash);
                 var archive=feed.Verify(old);
                 bool refused=false;
@@ -261,7 +265,7 @@ namespace Orbit
                 Open();Phase("idle");
                 Check(Last.url==""&&!File.Exists(StateFile),"no insecure URL migration");
                 UpdateFiles.Save(LegacyFile,previous);
-                Open();Phase("idle");
+                Open(source:online);Phase("idle");
                 Check(Last.url==remote+"/latest.json"&&Last.lastChecked==""&&Last.version=="","migrate only normalized HTTPS source");
                 Check(!File.Exists(StateFile),"passive migration performs no writes");
                 var local=Request("source",null,true);local["url"]="";
@@ -272,6 +276,7 @@ namespace Orbit
                 File.WriteAllBytes(Index,future);
                 app.Handle(local);ui.Drain();Phase("available");
                 Check(Last.url==""&&(string)Saved()["url"]=="","explicit local source persists");
+                Open(source:online);Check(Last.url=="","local choice wins over online default");
                 Open();Command("appear");Phase("available",true);
                 Command("seen",Future);Phase("available");
                 Check(File.ReadAllText(LegacyFile)==previous,"5.x state and daily reminder unchanged");
@@ -289,10 +294,10 @@ namespace Orbit
             }
             internal void CrossGeneration()
             {
-                Stage("6.x reader with a simulated 6.7.3 baseline, then the installed 6.7.9 baseline");
+                Stage("6.x reader with a simulated 6.7.9 baseline, then the installed 6.7.10 baseline");
                 File.WriteAllBytes(Index,Manifest(key,Current,Package,AppHash));
                 Open(Prior,true);Command("appear");Phase("available",true);
-                Check(Last.current==Prior&&Last.version==Current,"6.7.9 compares newer than the prior release");
+                Check(Last.current==Prior&&Last.version==Current,"6.7.10 compares newer than the prior release");
                 Ignore(Request("install",Current,true));Ignore(Request("restart",Current,true));
                 Open(Prior,true);Command("appear");Phase("available",true);
                 Command("seen",Current);Open();Command("appear");Phase("current");

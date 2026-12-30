@@ -96,6 +96,8 @@ namespace Orbit
 
     internal sealed class AppUpdateFeed
     {
+        internal const string StableUrl = "https://raw.githubusercontent.com/IsoldeDiehebirling/Orbit/updates/stable6/latest.json";
+        internal readonly string DefaultUrl;
         internal const int MaximumManifest = 65536;
         internal const long MaximumPackage = 512L*1024*1024;
         private readonly string local, key;
@@ -103,7 +105,11 @@ namespace Orbit
         // is not necessarily eligible for installation by this client.
         private static readonly Regex VersionText = new Regex(@"\A[56]\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\z",RegexOptions.CultureInvariant);
         private static readonly Regex HashText = new Regex(@"^[A-F0-9]{64}\z",RegexOptions.CultureInvariant);
-        internal AppUpdateFeed(string folder,string keyXml) {local=folder; key=keyXml;}
+        internal AppUpdateFeed(string folder,string keyXml) : this(folder,keyXml,"") {}
+        internal AppUpdateFeed(string folder,string keyXml,string initialUrl)
+        {
+            local=folder; key=keyXml; DefaultUrl=Normalize(initialUrl);
+        }
         internal static AppUpdateFeed Official()
         {
             using (var data=typeof(AppUpdateFeed).Assembly.GetManifestResourceStream("Orbit.PublisherPublic.xml"))
@@ -111,7 +117,7 @@ namespace Orbit
                 if (data==null || data.Length>8192)throw new InvalidDataException();
                 using(var reader=new StreamReader(data,UpdateFiles.Utf8,true))
                     return new AppUpdateFeed(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                        "Orbit5Updates","stable6"),reader.ReadToEnd().Trim());
+                        "Orbit5Updates","stable6"),reader.ReadToEnd().Trim(),StableUrl);
             }
         }
         internal static string Normalize(string input)
@@ -224,6 +230,7 @@ namespace Orbit
             var uri=new Uri(url);
             if (release!=null)uri=new Uri(uri,release.FileName);
             using(var client=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,
+                SslProtocols=System.Security.Authentication.SslProtocols.Tls12,
                 UseDefaultCredentials=false,AutomaticDecompression=DecompressionMethods.None,MaxResponseHeadersLength=32}))
             {
                 client.Timeout=Timeout.InfiniteTimeSpan;

@@ -63,7 +63,9 @@ namespace Orbit
                 // over the chosen source, never its release, dates or offers.
                 bool migrate=!File.Exists(stateFile);
                 string path=migrate?Path.Combine(Path.GetDirectoryName(stateFile),"state.json"):stateFile;
-                if(!File.Exists(path))return;
+                // An existing empty URL is the user's local channel. Only a
+                // fresh profile with no previous preference takes the default.
+                if(!File.Exists(path)){url=feed.DefaultUrl;return;}
                 var row=json.DeserializeObject(UpdateFiles.Utf8.GetString(UpdateFiles.Read(path,150000))) as Dictionary<string,object>;
                 url=AppUpdateFeed.Normalize(Value(row,"url"));
                 if(migrate)return;
@@ -104,7 +106,7 @@ namespace Orbit
             if(automatic&&Newer&&phase=="available"&&shown!=today)pending=latest.Number;
             bool offer=pending!=""&&Newer&&pending==latest.Number&&phase=="available"&&shown!=today;
             AppRelease r=Newer?latest:null;
-            publish(new{type="appUpdateState",state=new{current,phase,received,lastChecked,url,offer,offerDay=today,message,failedStep,
+            publish(new{type="appUpdateState",state=new{current,phase,received,lastChecked,url,official=AppUpdateFeed.StableUrl,offer,offerDay=today,message,failedStep,
                 saveFailed,cancelling,version=r==null?"":r.Number,bytes=r==null?0:r.Size,title=r==null?"":r.Title,
                 notes=r==null?new string[0]:r.Notes,published=r==null?"":r.Published}});
         }

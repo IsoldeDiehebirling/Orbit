@@ -65,7 +65,7 @@ function fixture({theme,size}){
   const selected=rows[0].name,now=Date.now()-100;
   const card={id:'synthetic',name:'示例订阅',revision:1,count:size,selected,updated:now,regions:2,pins:[selected],choices:[],remote:false};
   const s={epoch:1,sequence:0,preferred:card.id,profiles:[card],profileId:card.id,running:true,
-    engine:'native',version:'6.7.9',mode:'global',operation:'',lease:'owned',tun:{phase:'off',integrated:true},
+    engine:'native',version:'6.7.10',mode:'global',operation:'',lease:'owned',tun:{phase:'off',integrated:true},
     network:{dns:'system',port:0,ipv6:true,rules:''},applied:{dns:'system',ipv6:true},route:[selected],
     busy:false,testing:false,port:17897,pinsSupported:true,selectionIds:true,qualityScoped:true,status:'running',selected,
     networkRecovery:{generation:3},udpCheck:{reason:'ready',generation:3,checkedAt:now,running:false,ntp:'pass',stun:'timeout'}};

@@ -75,6 +75,12 @@
  & .pm-state-line {color:var(--pm-ui-quiet)}
  & .pm-state-line,& .pm-uptime {display:inline-flex;align-items:center;white-space:nowrap;gap:7px}
  & .pm-state-line .pm-inspect-entry {color:inherit}
+ & .pm-state-line .pm-check-link {
+   font:inherit;font-size:.85em;line-height:1.4;font-weight:600;color:var(--pm-ui-tint);
+   border:0;border-radius:100px;min-height:24px;padding:2px 9px;
+   background:light-dark(#087bf512,#61b4ff21);cursor:pointer;
+ }
+ & .pm-state-line .pm-check-link:hover {background:light-dark(#087bf523,#61b4ff35)}
  & .pm-uptime {color:var(--pm-ui-quiet);font-variant-numeric:tabular-nums}
  & .pm-uptime .pm-time-symbol {display:none}
  & .pm-detail {flex-wrap:wrap;row-gap:0}

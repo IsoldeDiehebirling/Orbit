@@ -168,6 +168,10 @@ window.PrismCapsule=function({root,icon,action,available}){
     }else if(lease==='conflict'||lease==='recoverable'){
       status=lease==='conflict'?'代理设置已变化':'代理待恢复';kind='warn';help='repair';
       info=lease==='conflict'?'Windows 代理已变化。请核对当前设置，再决定是否保留。':'发现上次的代理记录。请先核对原代理，确认后再恢复。';
+      if(lease==='conflict'&&s.manualOff&&s.archiveTicket){
+        status='系统代理已关闭';
+        info=run?'概览点「重新连接」，先确认归档旧记录，再核对新的连接。':'在概览核对代理记录后，可直接点「连接」。';
+      }
     }else if(work){status=work;kind='wait';info='等待操作结果'}
     else if(run&&navigator.onLine===false){
       status='本机可能离线';kind='warn';help='health';info='请检查 Wi-Fi 或网线。重新联网后，星轨会自动刷新状态。';

@@ -36,7 +36,10 @@ window.OrbitPrism=Object.freeze({mount(env){
   const storage=window.PrismStorage({root,post,icon,make,art,dark,notify,schedule});
   const center=window.PrismCenter({...tools,post,dark,schedule,healthReading:metrics.healthReading,canUse:key=>available(key)});
   const connectButton=btn('pm-connect','connect','连接'),moreButton=btn('pm-connect-options','connectOptions','更多连接选项');
-  const connectLabel=make('span','','切换到星轨'),connectIcon=make('span','pm-connect-icon');
+  const connectLabel=make('span','','连接'),connectIcon=make('span','pm-connect-icon');
+  const checkLink=btn('pm-check-link','readiness','复核当前网络连接');
+  checkLink.hidden=true;checkLink.textContent='复核';checkLink.setAttribute('aria-haspopup','dialog');
+  $('.pm-state-line').insertBefore(checkLink,$('.pm-inspect-entry'));
   connectIcon.innerHTML=icon('power',20);connectButton.append(connectIcon,connectLabel);connectButton.dataset.state='ready';
   moreButton.innerHTML=icon('more',20);moreButton.title='更多连接选项';moreButton.setAttribute('aria-haspopup','dialog');
   const connectSheet=make('dialog','pm-connect-sheet'),connectHead=make('header'),connectNote=make('p','pm-connect-note');
@@ -170,6 +173,34 @@ window.OrbitPrism=Object.freeze({mount(env){
     if(root.dataset.steady!==(steady?'1':'0'))root.dataset.steady=steady?'1':'0';
     document.body.toggleAttribute('data-prism-still',steady);
   }
+  // An enabled Windows proxy proves routing ownership, not reachability. Use
+  // only native proof for the same mode, route revision and network generation.
+  function proxyHealth(s){
+    const r=s.readiness,n=s.networkRecovery,now=Date.now();
+    const fresh=t=>Number.isSafeInteger(t)&&t>0&&now>=t&&now-t<600000&&
+      (!Number.isSafeInteger(s.startedAt)||t>=s.startedAt);
+    const mark=(status,tone,proof='',recheck=false)=>({status,tone,proof,recheck});
+    if(navigator.onLine===false)return mark('本机可能离线','warn','检查 Wi-Fi 或网线，联网后可复核当前线路。',true);
+    if(s.pending||s.changedProfile)return mark('配置待应用','warn','请先核对配置更改，再复核联网状态。');
+    if(n?.phase==='paused'&&n.reason==='suspend')return mark('等待网络唤醒','wait');
+    if(n?.phase==='waiting'||n?.phase==='checking'||r?.ruleTicket>0)
+      return mark(n?.phase==='waiting'?'等待网络稳定':'正在检查网络','wait');
+    if(s.worker?.available&&s.worker.phase==='attention')
+      return mark('转发组件待检查','warn','请在运行详情中核对转发组件和当前线路。',true);
+    if(s.tun?.phase==='attention')return mark('虚拟网卡待检查','warn','请核对 TUN 的关闭与恢复状态。',true);
+    if(n?.phase==='attention')return mark('网络待检查','warn','当前网络或线路需要检查。',true);
+    if(s.mode==='direct')return mark('系统代理 · 直连','idle','直连模式只检查本机端口。');
+    const current=r&&Number.isSafeInteger(n?.generation)&&r.generation===n.generation&&
+      Number.isSafeInteger(r.revision)&&r.revision>=0&&!s.tun?.active&&!s.tun?.trialBusy;
+    if(current&&r.current===true&&r.listener===false&&fresh(r.checkedAt)&&now-r.checkedAt<60000)
+      return mark('本机端口未响应','warn','请复核本机端口和内核状态。',true);
+    if(current&&!r.webExpired&&r.webMode===s.mode&&(s.mode==='global'||s.mode==='rule'&&r.ruleReady===true)){
+      if(fresh(r.webFailedAt))return mark('联网检查未通过','warn','Cloudflare HTTPS 未通过。可重新检查，或切换线路。',true);
+      if(!r.webFailedAt&&fresh(r.webAt))return mark('已连接 · 系统代理','ok',
+        (s.mode==='rule'?'已按当前规则访问 Cloudflare，可能直连。':'当前全局线路已通过 Cloudflare HTTPS 检查。'));
+    }
+    return mark('系统代理已开启','idle','Windows 正在使用星轨。可复核当前线路的 HTTPS 连通性。',true);
+  }
   function updateModel(){
     const v=read(),s=client.state,rows=cat.rows(),running=!!s?.running,parallel=!!s?.parallel;
     metrics.decorate(rows);
@@ -192,7 +223,7 @@ window.OrbitPrism=Object.freeze({mount(env){
     const duplicates=new Set(),seen=new Set();
     for(const r of rows){const n=nice(r.name);if(seen.has(n))duplicates.add(n);seen.add(n)}
     const activePath=!!(running&&!direct&&current&&!s.uncertain&&(active||located)&&!snap.Error);
-    let cta='quick',hero='',status='',source='',tone='idle',intro=false,canHero=true;
+    let cta='quick',hero='',status='',source='',tone='idle',intro=false,canHero=true,proof='',recheck=false;
     if(!s){hero=host?'星轨':'请从星轨应用打开';status=host?'正在读取本机状态':'浏览器无法访问本机内核';cta='';canHero=false}
     else if(parallel){hero='并行只读';status='主窗口正在运行';source='不读取配置';cta='advanced'}
     else if(s.runtimeMissing){hero='离线体验';status='运行组件不完整';source='仅查看地图';cta='advanced'}
@@ -202,8 +233,12 @@ window.OrbitPrism=Object.freeze({mount(env){
     else {
       hero=direct?'直连模式':s.uncertain?'正在核对线路':nice(current?.name||selected||'')||profile?.name||'选择线路';
       source=[current?.transport,profile?.name].filter(Boolean).join(' · ');tone=running?'ok':'idle';
-      status=!running?'未连接':s.lease==='owned'?'已连接 · 系统代理':s.tun?.active?'已连接 · TUN':'仅本机端口';
-      if(running&&s.lease==='off'&&!s.tun?.active)tone='idle';
+      status=!running?'未连接':s.tun?.active?'TUN 已启用':'仅本机端口';
+      if(running&&s.lease==='owned'&&!s.tun?.active&&!s.trial?.active&&!s.uncertain&&!snap.Error)
+        ({status,tone,proof,recheck}=proxyHealth(s));
+      if(running&&s.lease==='off'&&!s.tun?.active){
+        status='系统代理已关闭';tone='idle';proof='本机内核已启动。点「连接」即可直接使用星轨。';
+      }
       if(s.lease==='external'&&!s.tun?.active){status='其他代理生效';tone='warn'}
       if(running&&s.trial?.active&&s.lease==='owned'){status='系统代理试运行中';tone='ok'}
       if(running&&s.mode==='rule'&&!direct)source='默认出口 · '+source;
@@ -212,11 +247,13 @@ window.OrbitPrism=Object.freeze({mount(env){
       if(running&&snap.Error){status='内核状态待核对';tone='warn'}
     }
     if(s?.operation){const name={start:'正在启动',stop:'正在停止',takeover:'正在检查系统代理',restore:'正在恢复原代理',pick:'正在切换',importOrbit4:'正在导入本机配置',openLibrary:'正在打开代理库'}[s.operation];if(name){status=name;tone='wait'}}
-    if(s?.lease==='conflict'||s?.lease==='recoverable'){status=s.lease==='conflict'?'系统代理已变化':'有代理设置待恢复';tone='warn'}
+    if(s?.lease==='conflict'||s?.lease==='recoverable'){
+      status=s.lease==='conflict'?(s.manualOff?'系统代理已关闭':'系统代理已变化'):'有代理设置待恢复';tone='warn';
+    }
     if(s?.testing&&!running&&!has&&!locked&&!s?.fault&&!s?.runtimeMissing)source='隔离测试环境';
     const profiles=s?.profiles||[],loading=cat.loading();
     return {s,rows,profile,profiles,has,locked,parallel,empty,running,direct,busy,active,current,selected,duplicates,dark:dark(),origin,dest,activePath,
-      cta,hero,status,source,tone,intro,canHero,loading};
+      cta,hero,status,source,tone,proof,recheck,intro,canHero,loading};
   }
   function nav(){
     const {s,profiles,rows,loading,parallel}=model(),short=innerWidth<830;
@@ -276,7 +313,12 @@ window.OrbitPrism=Object.freeze({mount(env){
     if(s.testing&&m.profiles.length)return choice('local',running?'停止内核':'启动内核','测试环境仅允许本机内核操作',running?'connected':'ready');
     if(trialInProgress(s))return choice('trial','查看试运行','选择恢复原设置或正式使用','warn','clock');
     if(s.lease==='recoverable')return choice('restore','恢复代理','核对并恢复之前的 Windows 代理','warn','repair');
-    if(s.lease==='conflict')return inspect('检查代理','代理设置已变化，请先核对恢复记录');
+    if(s.lease==='conflict'){
+      if(s.archiveTicket&&!s.tun?.active&&!s.testing&&!s.uncertain)
+        return choice('reviewChange',running&&s.manualOff?'重新连接':'检查代理',s.manualOff?
+          '先确认保留关闭状态并归档旧记录，再单独确认连接':'核对当前代理并选择是否保留现状','warn','repair');
+      return inspect('检查代理','代理设置已变化，请先核对恢复记录');
+    }
     if(running&&(s.lease==='owned'||s.tun?.active))return choice('disconnect','断开连接',
       s.tun?.active?'确认停止本次 TUN 和星轨内核':'确认恢复系统代理并停止星轨内核','connected');
     if(s.fault||s.runtimeMissing)return choice('advanced','查看详情','查看运行环境和配置状态','warn','info');
@@ -287,8 +329,8 @@ window.OrbitPrism=Object.freeze({mount(env){
     if(!['external','off'].includes(s.lease)||s.uncertain)return inspect('检查网络','请先核实代理和出口状态');
     if(!running&&id('powerToggle').disabled||running&&id('systemProxy').disabled)return inspect('检查网络','当前状态暂时无法连接');
     const external=s.lease==='external',retry=connectionFailure===sessionKey(s);
-    return choice(running?'review':'start',retry?'重新连接':external?'切换到星轨':'连接',
-      (running?'':'先启动本机内核，')+'确认后才会更改 Windows 系统代理');
+    return choice(running?'review':'start',retry?'重新连接':'连接',
+      (running?'':'先启动本机内核，')+(external?'确认后从当前代理切换到星轨':'确认后由星轨开启 Windows 系统代理'));
   }
   function drawPrimary(m){
     const a=primary(m),s=m.s;
@@ -304,7 +346,10 @@ window.OrbitPrism=Object.freeze({mount(env){
     const detail=s?.running?'本机内核运行中 · 端口 '+s.port:'本机内核未启动';
     const owner=s?.tun?.active?'TUN 已启用':({owned:'Windows 正在使用星轨',external:'Windows 正在使用其他代理',off:'Windows 系统代理未开启',
       conflict:'代理设置已变化',recoverable:'上次的代理设置待恢复',unsupported:'系统代理受限'})[s?.lease]||'系统代理状态待核实';
-    label(connectNote,owner+'。'+detail+'。');
+    label(connectNote,(s?.lease==='conflict'&&s.manualOff?'Windows 系统代理已关闭':owner)+'。'+detail+'。'+
+      (m.proof||''));
+    checkLink.hidden=!m.recheck||!!(m.busy||m.parallel||s?.testing||s?.operation||s?.trial?.active);
+    attr(checkLink,'title',m.proof||'复核当前网络连接');
     if(s&&connectionFailure&&connectionFailure!==sessionKey(s))connectionFailure=null;
   }
   function clearStart(){
@@ -336,6 +381,20 @@ window.OrbitPrism=Object.freeze({mount(env){
           schedule('connect');return true;
         });return;
       case 'review':case 'restore':client.proxyAction();return;
+      case 'reviewChange':{
+        const afterArchive=s.manualOff&&s.running?()=>{
+          const now=client.state;
+          // Only open a new review. A successful archive never grants
+          // permission to change Windows or to start a different profile.
+          if(!canContinue()||blocked()||!now?.running||now.lease!=='off'||now.epoch!==s.epoch||
+             now.profileId!==s.profileId||now.mode!==s.mode||now.selected!==s.selected||
+             now.port!==s.port||now.tun?.active||now.tun?.trialBusy||trialInProgress(now)||
+             now.parallel||now.testing||now.busy||now.operation||now.uncertain||now.pending||now.fault||
+             now.libraryClosed||now.runtimeMissing||client.inFlight||id('systemProxy').disabled)return;
+          client.proxyAction();
+        }:null;
+        client.proxyAction(afterArchive);return;
+      }
       case 'disconnect':client.disconnect();return;
       case 'trial':if(center.available())openCenter();else if(s.trial?.active&&s.lease==='owned')client.proxyAction();return;
       case 'inspect':if(center.available())openCenter(s.lease==='conflict'?'repair':'diagnostics');else action('profiles');return;
@@ -417,7 +476,7 @@ window.OrbitPrism=Object.freeze({mount(env){
     switcher.disabled=!m.canHero;
     attr(switcher,'title','快速切换线路  Ctrl+K');
     drawPrimary(m);firstRun(m);
-    label(status,m.status);attr($('.pm-caption'),'data-tone',m.tone);
+    label(status,m.status);attr(status,'title',m.proof||m.status);attr($('.pm-caption'),'data-tone',m.tone);
     label(source,m.source);attr(source,'title',m.source);source.toggleAttribute('hidden',!m.source);$('.pm-detail i').toggleAttribute('hidden',!m.source);
     attr($('.pm-detail'),'title',m.dest?[m.dest.hint,m.origin?.hint,s?.mode==='rule'?'每条连接按规则决定实际出口':''].filter(Boolean).join(' · '):m.status);
   }
@@ -808,7 +867,7 @@ window.OrbitPrism=Object.freeze({mount(env){
       reset.onclick=e=>{e.stopPropagation();screen.querySelector('.pa-clear').click()};
       empty.append(glass,make('b','','没有找到相关设置'),make('span','','试试「悬浮窗」「测速」或「外观」'),reset);
       settingsToolbar(body);
-      body.append(empty,make('p','pm-endnote','星轨 6.7.9  ·  澄境 2.5'));filterSettings(body);
+      body.append(empty,make('p','pm-endnote','星轨 6.7.10  ·  澄境 2.5'));filterSettings(body);
       if(wasSearching){
         const input=screen.querySelector('.pa-in');input.focus({preventScroll:true});input.setSelectionRange(...selection);
       }
@@ -962,6 +1021,13 @@ window.OrbitPrism=Object.freeze({mount(env){
         if(prefs.toolsOpen)toolsToggle.scrollIntoView({block:'nearest'});
         return;
       case 'connect':runPrimary();return;
+      case 'migrationConnect':{
+        if(s!==client.state||s?.lease!=='off'||busy||parallel||locked||s.tun?.active||trialInProgress(s))return;
+        go('home');
+        if(client.state===s&&model().s===s&&canContinue()&&!blocked()&&['start','review'].includes(primary(model()).key))
+          runPrimary();
+        return;
+      }
       case 'connectOptions':connectSheet.showModal();return;
       case 'chooseRoute':case 'hero':if(model().canHero)action(model().cta,b);return;
       case 'hidebar':case 'showbar':{
@@ -1040,6 +1106,10 @@ window.OrbitPrism=Object.freeze({mount(env){
     if(!paused&&!timer)timer=setInterval(()=>{
       if(document.hidden||hidden||!showing())return;
       metrics.tick();
+      if(page==='home'&&modelValue?.s?.lease==='owned'&&modelValue.proof){
+        const next=proxyHealth(modelValue.s);
+        if(next.status!==modelValue.status&&!modelValue.s.operation)schedule('proof');
+      }
       if(page==='subs'&&Date.now()>=nextExpiry)schedule('expiry');
       if(overlayName==='city'||overlayName==='quick'||modelValue?.rows?.some(r=>r.ms!=null||r.baselineTimeout)&&Date.now()-lastCheck>=15000){
         const now=Date.now();if(now-lastCheck>=15000){lastCheck=now;schedule('clock')}

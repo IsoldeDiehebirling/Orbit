@@ -10,7 +10,7 @@ param(
 )
 $ErrorActionPreference='Stop'
 if(![IO.Path]::IsPathFullyQualified($WorkRoot)){throw 'Absolute work directory required.'}
-if($PreviousApps.Count -notin @(0,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18)){throw 'Expected 5.0.0 and 5.0.1 Orbit5.exe paths, optionally followed by 5.1.0, 5.2.0, 5.2.1, 5.3.0, 6.0.0, 6.0.1, 6.1.0, 6.2.0, 6.3.0, 6.4.0, 6.5.0, 6.6.0, 6.7.0, 6.7.1, 6.7.2, 6.7.3, or none.'}
+if($PreviousApps.Count -notin @(0,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19)){throw 'Expected 5.0.0 and 5.0.1 Orbit5.exe paths, optionally followed by 5.1.0, 5.2.0, 5.2.1, 5.3.0, 6.0.0, 6.0.1, 6.1.0, 6.2.0, 6.3.0, 6.4.0, 6.5.0, 6.6.0, 6.7.0, 6.7.1, 6.7.2, 6.7.3, 6.7.9, or none.'}
 $work=Join-Path $WorkRoot ('Orbit5-Setup-Check-'+[Guid]::NewGuid().ToString('N'))
 for($d=[IO.DirectoryInfo]::new($WorkRoot);$d;$d=$d.Parent){
     if($d.Exists -and ($d.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid test output directory.'}
@@ -20,8 +20,8 @@ New-Item -ItemType Directory -Path $work | Out-Null
 # read with write/delete sharing, even if a release directory was supplied.
 $prior=@()
 if($PreviousApps.Count){
-    $folders=@('portable\星轨 5.0','Programs\Orbit5-5.0.1','Programs\Orbit5-5.1.0','Programs\Orbit5-5.2.0','Programs\Orbit5-5.2.1','Programs\Orbit5-5.3.0','Programs\Orbit5-6.0.0','Programs\Orbit5-6.0.1','Programs\Orbit5-6.1.0','Programs\Orbit5-6.2.0','Programs\Orbit5-6.3.0','Programs\Orbit5-6.4.0','Programs\Orbit5-6.5.0','Programs\Orbit5-6.6.0','Programs\Orbit5-6.7.0','Programs\Orbit5-6.7.1','Programs\Orbit5-6.7.2','Programs\Orbit5-6.7.3')
-    $metadata=@('5.0.0','5.0.1','5.1.0','5.2.0','5.2.1','5.3.0','6.0.0','6.0.1','6.1.0','6.2.0','6.3.0','6.4.0','6.5.0','6.6.0','6.7.0','6.7.1','6.7.2','6.7.3')
+    $folders=@('portable\星轨 5.0','Programs\Orbit5-5.0.1','Programs\Orbit5-5.1.0','Programs\Orbit5-5.2.0','Programs\Orbit5-5.2.1','Programs\Orbit5-5.3.0','Programs\Orbit5-6.0.0','Programs\Orbit5-6.0.1','Programs\Orbit5-6.1.0','Programs\Orbit5-6.2.0','Programs\Orbit5-6.3.0','Programs\Orbit5-6.4.0','Programs\Orbit5-6.5.0','Programs\Orbit5-6.6.0','Programs\Orbit5-6.7.0','Programs\Orbit5-6.7.1','Programs\Orbit5-6.7.2','Programs\Orbit5-6.7.3','Programs\Orbit5-6.7.9')
+    $metadata=@('5.0.0','5.0.1','5.1.0','5.2.0','5.2.1','5.3.0','6.0.0','6.0.1','6.1.0','6.2.0','6.3.0','6.4.0','6.5.0','6.6.0','6.7.0','6.7.1','6.7.2','6.7.3','6.7.9')
     $prior+=@('--previous-apps')
     for($i=0;$i -lt $PreviousApps.Count;$i++){
         $source=Get-Item -LiteralPath $PreviousApps[$i] -Force

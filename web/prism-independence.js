@@ -28,7 +28,8 @@ window.PrismIndependence=({root,post,icon,make,model,action,schedule})=>{
     new Date(n).toLocaleTimeString('zh-CN',{hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'}):'';
   const name=k=>({orbit:'星轨',verge:'Clash Verge',mihomo:'Mihomo',other:'其他代理',missing:'无人监听',
     auto:'自动配置',off:'未开启',managed:'系统策略'})[k]||'未确认';
-  const current=()=>{const s=model()?.s;return [s?.epoch,s?.running,s?.lease,s?.port,s?.tun?.active,s?.testing,s?.parallel,
+  const current=()=>{const s=model()?.s;return [s?.epoch,s?.running,s?.lease,s?.port,s?.tun?.active,s?.testing,s?.parallel,s?.applied?.dns,
+    s?.localRetired,s?.manualOff,s?.trial?.active,
     ['start','stop','restore','takeover','recover','retireLocal','archiveProxy','tun','network','applyProfile','trialStart','trialEnd','trialKeep'].includes(s?.operation)].join('/')};
   // The inspect route stays anonymous. Only an explicit second request,
   // bound to its source ticket and confirmed by the native window, can
@@ -144,54 +145,85 @@ window.PrismIndependence=({root,post,icon,make,model,action,schedule})=>{
     const certain=live&&s.owner==='orbit'&&s.lease==='owned'&&s.systemPort===s.port&&s.proxyOn===true&&
       s.pac===false&&s.autoDetect===false&&s.managed===false;
     const external=['verge','mihomo','other'].includes(s.owner);
-    const prior=validPort(s.previousPort)&&['current','observed','lease','vergeDefault'].includes(s.previousSource);
+    const prior=validPort(s.previousPort)&&(!live||s.previousPort!==s.port)&&['current','observed','lease','vergeDefault'].includes(s.previousSource);
     const same=prior&&validCount(s.previousNew)&&validCount(s.previousKept)&&s.previousNew+s.previousKept===s.previousCount&&
       s.comparedAt>0&&s.comparedAt<s.checkedAt&&s.checkedAt-s.comparedAt<600000;
-    const retained=prior&&s.previousCount>0,auto=s.pac===true||s.autoDetect===true||s.owner==='auto';
+    const retained=prior&&validCount(s.previousCount)&&s.previousCount>0,auto=s.pac===true||s.autoDetect===true||s.owner==='auto';
+    const attributed=live&&prior&&['verge','mihomo','other'].includes(s.previousOwner)&&
+      validCount(s.previousCount)&&s.previousCount<=65536&&validCount(s.upstreamCount)&&s.upstreamCount<=s.previousCount;
+    const linked=attributed&&s.upstreamCount>0;
+    const localDns=s.dnsPath==='loopback',virtualDns=s.dnsPath==='benchmark',dnsHint=localDns||virtualDns;
+    const m=model(),systemDns=live&&m?.s?.applied?.dns==='system';
+    const originMissing=certain&&prior&&s.previousSource==='lease'&&s.previousOwner==='missing'&&!m?.s?.localRetired;
     const problem=['conflict','recoverable'].includes(s.lease);
     const noAdmin=s.managed===true||s.owner==='managed';
     time.textContent=clock(s.checkedAt);
-    if(certain&&retained){
-      summary('wait','pulse','部分连接仍在使用其他端口',same&&s.previousNew>0?
-        'Windows 已指向星轨。其他端口出现了新连接，建议核对应用内的代理设置。':
-        'Windows 已指向星轨。等旧连接结束后再检查一次，或在方便时重开相关应用。');
+    if(linked&&!problem&&!noAdmin&&!auto){
+      summary('wait','branches','星轨与另一代理端口有连接',
+        '星轨或其兼容组件连到了端口 '+s.previousPort+'。请先核对线路和分流规则，再决定是否退出原代理。');
+    }else if(originMissing){
+      summary('wait','info','原代理端口已停止监听','Windows 仍指向星轨。需要恢复时请先启动原代理。若不再使用，可在迁移助手里核对退出设置。');
+    }else if(certain&&dnsHint){
+      summary('wait','globe','请核对出口网卡的 DNS',localDns?
+        '网卡的 DNS 列表包含本机回环地址。请先确认解析服务是否由原代理提供。':
+        '网卡的 DNS 列表包含测试网段地址，可能来自虚拟网卡。请核对原代理的 DNS 与 TUN 设置。');
+    }else if(certain&&retained){
+      if(same&&s.previousNew===0)summary('info','clock','旧连接仍在，未发现新连接',
+        'Windows 已指向星轨。对照端口上的连接在上次检查时就已存在，可等它们结束后再检查。');
+      else summary('wait','pulse','部分连接仍在使用其他端口',same?
+        'Windows 已指向星轨。对照端口新发现 '+s.previousNew+' 条连接，建议核对相关应用的代理设置。':
+        'Windows 已指向星轨。稍后点「重新检查」，看看是否出现了新连接。');
     }else if(certain){
       summary('good','tick','系统代理已由星轨接管',prior&&s.previousCount===0?
         '星轨端口正在监听，对照端口暂未发现本机 TCP 连接。':
         'Windows 指向当前星轨进程，监听端口和接管记录一致。');
     }else if(noAdmin)summary('wait','info','系统代理由策略管理','请保留现有策略。星轨只检查本机可见的设置。');
     else if(auto)summary('wait','info','Windows 在使用自动配置','自动检测或脚本可能为不同网站选择不同的代理。');
-    else if(problem)summary('wait','info',s.lease==='recoverable'?'发现待恢复的代理记录':'代理设置发生过变化','请从概览打开系统代理，核对恢复选项。检查不会覆盖现有设置。');
+    else if(problem)summary('wait','info',s.lease==='recoverable'?'发现待恢复的代理记录':'代理设置发生过变化',
+      s.lease==='conflict'&&s.owner==='off'&&m?.s?.manualOff&&m?.s?.archiveTicket&&live&&!s.tun?
+        '手动代理现已关闭。回到概览点「重新连接」，先核对旧记录，再确认连接。':
+        '请从概览核对恢复选项。检查不会覆盖现有设置。');
     else if(external)summary('info','link','系统代理仍指向'+(s.owner==='other'?'其他代理':' '+name(s.owner)),
-      live?'星轨已在本机运行。确认线路可用后，可从概览切换系统代理。':'先启动星轨内核并确认线路可用，当前代理会继续工作。');
-    else if(!s.running)summary('info','power','星轨内核尚未启动','选择一条可用线路并启动内核，再核对系统代理。');
+      '在概览选好线路，点「连接」查看接管确认。确认前请保留当前代理。');
+    else if(!s.running)summary('info','power','星轨内核尚未启动',s.owner==='off'?
+      '在概览选好线路，点「连接」即可开始。无需先开启其他代理。':'选好线路并启动内核，再核对系统代理。');
     else if(s.listenerKnown===true&&!live)summary('wait','info','星轨监听端口未就绪','请先检查内核状态和端口占用，暂时保留原有代理。');
     else if(s.owner==='off'&&live)summary('info','globe','星轨已就绪，系统代理未开启',
-      s.tun?'当前 TUN 已开启。使用虚拟网卡时，系统代理可以保持关闭。':'可先检查线路，再从概览开启系统代理。');
+      s.tun?'当前 TUN 已开启。使用虚拟网卡时，系统代理可以保持关闭。':'回到概览点「连接」，按提示启用星轨。无需先开启其他代理。');
     else summary('wait','info','暂时无法确认接管状态','端口和接管记录还未全部核实，请稍后重新检查。');
     list.replaceChildren();
     const special=[s.pac===true?'PAC 脚本':'',s.autoDetect===true?'自动检测':''].filter(Boolean).join(' · ');
-    row('system','globe','系统代理',name(s.owner),special||(validPort(s.systemPort)?'端口 '+s.systemPort:s.proxyOn===true?'已启用手动代理':''),
+    row('system','globe','系统代理',name(s.owner)+(validPort(s.systemPort)?'  ·  '+s.systemPort:''),
+      special||(!validPort(s.systemPort)&&s.proxyOn===true?'已启用手动代理':''),
       certain?'good':problem||noAdmin||s.owner==='missing'?'wait':'');
     row('orbit','pulse','星轨端口',live?s.port+'  ·  '+count(s.clientCount):s.running?s.listenerKnown?'未在监听':'尚未核实':'未启动',
-      s.tun?'TUN 已开启':live?'仅统计本机 TCP 连接':'',live?'':'wait');
+      s.tun?'TUN 已开启':'',live?'':'wait');
     if(prior){
       const what={current:'当前端口',lease:'接管前端口',observed:'上次端口',vergeDefault:'Verge 端口'}[s.previousSource];
       const label=s.previousSource==='vergeDefault'?'Clash Verge':name(s.previousOwner);
       const compare=same?(' · 延续 '+s.previousKept+'，新见 '+s.previousNew):retained?' · 再次检查可对比':'';
-      row('previous','link',what,s.previousPort+'  ·  '+count(s.previousCount),label+compare,retained&&certain?'wait':'');
+      row('previous','link',what,s.previousPort+'  ·  '+count(s.previousCount),label+compare,retained&&certain&&(!same||s.previousNew>0)?'wait':'');
+      if(live)row('upstream','branches','星轨 → '+s.previousPort,
+        attributed?(linked?count(s.upstreamCount):'未见 TCP 连接'):'尚未核实',linked?'含星轨兼容组件':'',linked?'wait':'');
     }
+    row('dns','signal','出口网卡 DNS',localDns?'含本机回环地址':virtualDns?'含测试网段地址':
+      s.dnsPath==='other'?'未见回环或测试网段':'尚未核实',
+      dnsHint?(systemDns?'星轨当前使用系统 DNS':'请核对本机解析服务'):'',dnsHint?'wait':'');
     const login={own:'当前版本',old:'仍指向旧版',disabled:'已在系统中禁用',off:'未开启',other:'其他启动项',missing:'目标文件不存在'}[s.login]||'尚未核实';
     const ver=/^\d{1,4}(\.\d{1,4}){2}$/.test(s.loginVersion||'')?' '+s.loginVersion:'';
     row('login','power','登录时启动',login+(['own','old'].includes(s.login)?ver:''),'',['old','missing','other'].includes(s.login)?'wait':'');
     const run=v=>v===true?'运行中':v===false?'未发现':'未知';
     row('others','stack','其他进程','Verge '+run(s.vergeRunning)+' · Mihomo '+run(s.mihomoRunning),'');
     if(ticket>0)offerApps(s,ticket,certain);
-    notes.textContent=(same?'对比 '+clock(s.comparedAt)+' 的同一监听端口。':'')+
-      '进程在运行不代表星轨依赖它。这里仅统计本机 TCP 连接，应用可能另有代理设置。';
-    const m=model();
+    notes.textContent=(same?'与 '+clock(s.comparedAt)+' 对比。':'')+
+      '仅核对本机 TCP 和 IPv4 出口网卡 DNS，无法据此确认原代理参与转发。';
     if(!m?.has&&!m?.locked&&!m?.parallel)next('subs','管理配置');
     else if(!live||problem)next('home','回到概览');
+    else if(originMissing)next('migration','迁移助手');
+    else if(linked)next('connections','查看星轨连接');
+    else if(certain&&dnsHint&&systemDns&&!m?.busy&&!m?.parallel&&!m?.locked&&!m?.s?.testing&&!m?.s?.fault&&!m?.s?.runtimeMissing)
+      next('editNetwork','网络与规则');
+    else if(external||s.owner==='off'&&!s.tun)next('home','回到概览');
     else if(certain&&['old','other','missing'].includes(s.login))next('preferences','启动设置');
     else if(certain&&retained)next('connections','查看星轨连接');
     else if(m?.running&&!m.s?.testing&&!m?.parallel)next('readiness','接管检查');
@@ -210,7 +242,7 @@ window.PrismIndependence=({root,post,icon,make,model,action,schedule})=>{
     clearApps();scroll.scrollTop=0;
     clearTimeout(delayed);const delay=unlock-performance.now();
     time.textContent='';list.replaceChildren();notes.textContent='';next();
-    summary('info','repeat','正在检查本机状态','核对 Windows 系统代理、监听端口和登录启动项。');
+    summary('info','repeat','正在检查本机状态','核对 Windows 系统代理、端口连接、网卡 DNS 和登录启动项。');
     again.disabled=true;box.setAttribute('aria-busy','true');
     if(delay>0){delayed=setTimeout(request,delay+10);return}
     expected=++sequence;frameKey=current();unlock=performance.now()+1350;

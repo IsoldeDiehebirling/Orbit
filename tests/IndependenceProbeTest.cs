@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
@@ -208,10 +209,59 @@ namespace Orbit
             var map=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(json);
             string[] fields=("checkedAt comparedAt running listener listenerKnown stale tun desktopOnly proxyOn pac "+
                 "autoDetect managed vergeRunning mihomoRunning lease owner previousOwner login loginVersion "+
-                "previousSource port systemPort previousPort clientCount previousCount previousNew previousKept").Split(' ');
+                "previousSource port systemPort previousPort clientCount previousCount previousNew previousKept "+
+                "dnsPath upstreamCount").Split(' ');
             Check(map.Count==fields.Length&&fields.All(map.ContainsKey)&&!json.Contains("127.0.0.1")&&
                 !json.Contains("1234567")&&!json.Contains("2345678")&&!json.Contains("41000")&&!json.Contains("51000"),
                 "serialized data allow-list");
+        }
+
+        private static void Dependencies()
+        {
+            Func<string[],string> dns=values=>Probe.ClassifyDns(values.Select(IPAddress.Parse));
+            Check(dns(new[]{"192.168.0.1","fe80::1"})=="other","gateway DNS is not a loopback");
+            Check(dns(new[]{"192.168.0.1","127.0.0.53"})=="loopback"&&
+                dns(new[]{"::1"})=="loopback"&&dns(new[]{"::ffff:127.0.0.1"})=="loopback","local DNS variants");
+            Check(dns(new[]{"198.18.0.1"})=="benchmark"&&dns(new[]{"::ffff:198.19.255.254"})=="benchmark"&&
+                dns(new[]{"198.17.255.255","198.20.0.1"})=="other","benchmark address boundaries");
+            Check(dns(new[]{"198.19.0.1","::1"})=="loopback","loopback is not masked by another resolver");
+            Check(Probe.ClassifyDns(null)=="unknown"&&dns(new string[0])=="unknown"&&
+                dns(new[]{"0.0.0.0"})=="unknown"&&dns(new[]{"::"})=="unknown","incomplete DNS");
+            const int worker=3456789,draining=4567891;
+            var baseTable=Snapshot(Row(Front,OrbitPid),Row(Old,OldPid),Row(42601,300,Old));
+            var sessions=Snapshot(Row(Front,OrbitPid),Row(Old,OldPid),Row(42601,300,Old),
+                Row(42602,worker,Old),Row(42603,OrbitPid,Old),Row(42604,draining,Old),
+                Row(42605,555,Old),Row(Old,OldPid,42603));
+            var f=Owned();
+            f.WorkerPids=new[]{worker,draining};
+            f.Uplink=123456;f.DnsPath="loopback";
+            var p=new Probe();
+            const long at=1800000000000;
+            var apps=Sample(p,f,at,baseTable);
+            Check(apps.previousCount==1&&apps.upstreamCount==0&&apps.dnsPath=="loopback","other client only");
+            var v=Sample(p,f,at+3000,sessions);
+            Check(v.previousCount==5&&v.previousKept==1&&v.previousNew==4&&v.upstreamCount==3,
+                "count this process, active and draining helpers only");
+            var json=new JavaScriptSerializer().Serialize(v);
+            Check(!json.Contains("3456789")&&!json.Contains("4567891")&&!json.Contains("42603")&&
+                !json.Contains("123456")&&!json.Contains("127.0.0.1"),"worker and interface data stay native");
+            Func<Facts,Probe.View> changed=after=>p.Evaluate(f,after,at+4000,sessions,Kind,new Probe.LoginInfo(),true,true);
+            var next=Owned();next.WorkerPids=new[]{worker};next.Uplink=f.Uplink+1;next.DnsPath=f.DnsPath;
+            Check(changed(next).upstreamCount==-1&&changed(next).dnsPath=="unknown","changed worker/uplink");
+            next.WorkerPids=f.WorkerPids;next.Uplink=f.Uplink;next.DnsPath="other";
+            Check(changed(next).upstreamCount==3&&changed(next).dnsPath=="unknown","resolver transition");
+            next.WorkerPids=null;
+            Check(changed(next).upstreamCount==-1,"unknown worker ownership");
+            f.WorkerPids=new[]{worker,0};
+            Check(Sample(p,f,at+5000,sessions).upstreamCount==-1,"worker exited while sampling");
+            f.WorkerPids=new int[0];
+            Check(Sample(p,f,at+6000,sessions).upstreamCount==1,"no compatibility workers");
+            Check(Sample(p,f,at+7000,Snapshot(Row(Front,OrbitPid),Row(Old,OldPid),Row(Old,340,0,60),
+                Row(41001,OrbitPid,Old))).upstreamCount==-1,"ambiguous dual stack owner");
+            Check(Sample(p,f,at+8000,Snapshot(Row(Front,OrbitPid),Row(41001,OrbitPid,Old))).upstreamCount==-1,
+                "unverified listener is not a negative result");
+            var memo=f.ForComparison();
+            Check(memo.WorkerPids==null&&memo.Uplink==0&&memo.DnsPath=="unknown","app inspection stores no extra identifiers");
         }
 
         private sealed class Apps
@@ -525,7 +575,7 @@ namespace Orbit
         private static int Main()
         {
             try{
-                Parsing();Tables();Observations();Applications();Startup();Leases();
+                Parsing();Tables();Observations();Dependencies();Applications();Startup();Leases();
                 Console.WriteLine("IndependenceProbeTest passed ({0} assertions)",checks);
                 return 0;
             }catch(Exception e){Console.Error.WriteLine(e);return 1;}

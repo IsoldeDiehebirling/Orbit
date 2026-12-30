@@ -16,7 +16,7 @@ const read=async(p,sel='.pi-sum strong')=>p.locator(sel).innerText();
 const ordinary={running:true,port:17897,listener:true,listenerKnown:true,stale:false,desktopOnly:false,
  proxyOn:true,pac:false,autoDetect:false,managed:false,vergeRunning:true,mihomoRunning:true,lease:'owned',
  owner:'orbit',systemPort:17897,clientCount:16,previousPort:7897,previousOwner:'verge',previousSource:'lease',
- previousCount:0,previousNew:-1,previousKept:-1,login:'own',loginVersion:'6.7.9',tun:false};
+ previousCount:0,previousNew:-1,previousKept:-1,login:'own',loginVersion:'6.7.10',tun:false,upstreamCount:0,dnsPath:'other'};
 const show=async(p,s={},canInspectApps=true)=>{
  await p.waitForFunction(()=>qa.calls.filter(m=>m.type==='independence').at(-1)?.ticket>0&&document.querySelector('.pm-inspector[aria-busy]'));
  const req=await current(p);
@@ -111,6 +111,50 @@ async function associations(b){
  eq(await p.locator('.pi-app-name').count(),0,'cancel on mini mode');
  eq(p.errors,[],'app validation');await p.close();
 }
+async function dependencies(b){
+ const p=await open(b,{width:390,height:594,dark:true,freeze:true,write:true});
+ await set(p);await click(p,'independence');
+ const now=Date.now(),unchanged={checkedAt:now,comparedAt:now-25000,previousCount:2,previousKept:2,previousNew:0};
+ await show(p,unchanged);
+ ok((await read(p)).includes('未发现新连接'),'unchanged connections can be retained without Orbit using them');
+ ok((await read(p,'[data-field=upstream]')).includes('未见 TCP 连接'),'dedicated upstream status');
+ await reload(p,{...unchanged,upstreamCount:1});
+ ok((await read(p)).includes('星轨与另一代理端口有连接'),'a direct upstream socket overrides the old-socket hint');
+ ok((await read(p,'[data-field=upstream]')).includes('1 条连接'),'upstream count independent of application count');
+ eq(await read(p,'.pi-next'),'查看星轨连接','inspect Orbit connection');
+ await noOverflow(p,'linked 390');await shot(p,'6710-upstream');
+ await reload(p,{previousOwner:'missing',upstreamCount:-1});
+ ok((await read(p)).includes('停止监听'),'missing rollback target is distinct from missing traffic');
+ eq(await read(p,'.pi-next'),'迁移助手','review exit preference without restoring a dead listener');
+ await reload(p,{previousCount:2,upstreamCount:3,dnsPath:'<img src=bad>'});
+ ok((await read(p,'[data-field=upstream]')).includes('尚未核实'),'reject inconsistent host count');
+ ok((await read(p,'[data-field=dns]')).includes('尚未核实')&&await p.locator('.pi-data img').count()===0,'unknown DNS evidence stays unknown');
+ await reload(p,{dnsPath:'benchmark'});
+ ok((await read(p,'[data-field=dns]')).includes('测试网段')&&(await read(p)).includes('DNS'),'potential virtual DNS address');
+ await reload(p,{...unchanged,dnsPath:'loopback'});
+ ok((await read(p)).includes('DNS')&&(await read(p,'[data-field=dns]')).includes('回环'),'loopback DNS outranks lingering connections');
+ await noOverflow(p,'resolver 390');await shot(p,'6710-dns');
+ eq(await read(p,'.pi-next'),'网络与规则','offer the DNS editor only for applied system DNS');
+ await p.locator('.pi-next').click();await p.waitForSelector('#clientDns:visible');
+ eq((await calls(p,'network')).length,0,'opening the DNS editor cannot change any settings');
+ eq(p.errors,[],'upstream display');await p.close();
+ const q=await open(b,{lease:'off',freeze:true,write:true});
+ await set(q);await click(q,'independence');
+ await show(q,{owner:'off',lease:'off',proxyOn:false,systemPort:0,previousPort:0,previousSource:'none'});
+ ok((await read(q,'.pi-sum p')).includes('无需先开启其他代理'),'connect without starting another client');
+ eq(await read(q,'.pi-next'),'回到概览','return to main connect button');
+ eq(await q.locator('[data-field=upstream]').count(),0,'no old endpoint to compare');
+ await q.locator('.pi-next').click();await frame(q);
+ eq((await calls(q,'takeover')).length,0,'no implicit handoff');
+ const last=(await current(q)).ticket;
+ await q.evaluate(()=>{Object.assign(qa.s,{lease:'conflict',manualOff:true,archiveTicket:'c'.repeat(32)});qa.update()});
+ await frame(q);await click(q,'independence');
+ await q.waitForFunction(n=>qa.calls.filter(m=>m.type==='independence').at(-1)?.ticket>n,last);
+ await show(q,{lease:'conflict',owner:'off',systemPort:0,proxyOn:false,previousPort:0,previousSource:'none'});
+ ok((await read(q,'.pi-sum p')).includes('重新连接'),'explain the fresh confirmation path after manual disable');
+ eq((await calls(q,'archiveProxy')).length,0,'inspection leaves previous lease untouched');
+ eq(q.errors,[],'off state');await q.close();
+}
 async function run(){
  const b=await launch();
  try{
@@ -129,10 +173,12 @@ async function run(){
   await msg(p,{type:'independenceResult',ticket:first.ticket+1,state:{...ordinary}});
   ok((await read(p)).includes('正在检查'),'out of order answer ignored');
   await show(p);eq(await read(p),'系统代理已由星轨接管','ownership');
+  ok((await read(p,'[data-field=dns]')).includes('未见回环'),'no DNS risk signal does not imply internet reachability');
   await noOverflow(p,'normal');await shot(p,'51-check');
   const now=Date.now();
   await reload(p,{previousCount:3,previousKept:2,previousNew:1,checkedAt:now,comparedAt:now-64000});
   ok((await read(p)).includes('部分连接'),'lingering');
+  ok((await read(p,'.pi-sum p')).includes('新发现 1 条'),'identify newly observed app sockets separately');
   ok((await read(p,'[data-field=previous]')).includes('延续 2，新见 1'),'new vs existing');
   await shot(p,'51-compare');
   await reload(p,{owner:'verge',systemPort:7897,lease:'external',previousSource:'current',previousCount:19,login:'old',loginVersion:'5.0.1'});
@@ -240,6 +286,7 @@ async function run(){
    await migration.keyboard.press('Escape');await frame(migration);
    eq(migration.errors,[],'migration errors');await migration.close();
   }
+  await dependencies(b);
   await associations(b);
   console.log('PASS independence, subscription, DNS and standby UI',checks,'checks');
  }finally{await b.close()}

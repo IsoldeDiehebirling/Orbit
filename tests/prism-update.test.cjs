@@ -3,7 +3,7 @@
 const {launch,open,shot,click,assert}=require('./prism-host.cjs');
 let checks=0;
 const ok=(a,msg)=>{assert.ok(a,msg);checks++},eq=(a,b,msg)=>{assert.deepEqual(a,b,msg);checks++};
-const base={current:'6.7.9',phase:'available',version:'6.7.10',title:'本次更新',bytes:47860213,
+const base={current:'6.7.10',phase:'available',version:'6.7.11',title:'本次更新',bytes:47860213,official:'https://example.invalid/stable6/latest.json',
   notes:['优化地球旋转时的流畅度','切换线路时保留当前搜索结果','修复深色外观下部分文字对比度偏低的问题'],
   received:0,published:'2026-12-30T09:05:00Z',lastChecked:'2026-12-30 17:06',url:'',offer:false,message:''};
 const send=(p,m)=>p.evaluate(m=>window.qa.send(m),m);
@@ -71,6 +71,11 @@ const fit=async p=>{
    ok(!await p.locator('.pm-preferences.pm-update-dot').count());await shot(p,'501-current');
    await press(p,'source');
    const input=q('input');
+   await press(p,'official');eq(await input.inputValue(),base.official);
+   await press(p,'primary');await event(p,'source',{confirmed:true,url:base.official});
+   await update(p,{phase:'current',version:'',url:base.official});ok(!await input.isVisible());
+   ok((await q('.pm-up-message').innerText()).includes('GitHub 官方源'));
+   await press(p,'source');
    await input.fill('http://example.invalid/');await input.press('Enter');
    await event(p,'source',{confirmed:true,url:'http://example.invalid/'});
    await update(p,{phase:'error',version:'',failedStep:'source',message:'请输入 HTTPS 发布目录。'});

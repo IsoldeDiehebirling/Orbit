@@ -30,6 +30,10 @@
    & .xm-kicker{display:block;color:var(--xc-a);font-size:13px;font-weight:560}
    & .xm-heading{font-size:24px;margin:4px 0;line-height:1.4}
    & :is(.xm-guide,.xm-hint,.xm-reason){line-height:1.65;font-size:13px;color:var(--xm-dim)}
+   & .xm-next{flex:none;min-width:122px;min-height:44px;gap:7px;border-radius:14px;padding:9px 16px;
+     color:var(--xc-a);font-size:14px;font-weight:590;background:var(--xm-paper);box-shadow:var(--xm-rim)}
+   & .xm-top[data-next=connect] .xm-next{color:#fff;background:var(--pc-key);box-shadow:var(--pc-keylight)}
+   & .xm-next:enabled:hover{filter:brightness(1.06);outline:1px solid color-mix(in srgb,var(--xc-a) 50%,transparent)}
    & .xm-art{gap:13px;padding-inline:10px 5px;color:var(--xc-a);flex:none}
    & .xm-art>.xc-symbol:not(:nth-child(2)){width:55px;height:55px;border-radius:18px;color:#fff;box-shadow:inset 0 1px 2px #ffffff9a,0 8px 17px -6px #2351ed56;background:linear-gradient(140deg,#61caff,#1771f8 80%)}
    & .xm-art>.xc-symbol:first-child{background:linear-gradient(145deg,#a49aff,#7060dc)}
@@ -55,7 +59,7 @@
    & .xm-name{font-size:18px}
    & .xm-reason{font-size:14px;min-height:45px}
    & :is(.xm-button,.xm-observe){min-height:36px;color:var(--xc-a);padding:7px 13px;border-radius:11px;background:var(--xc-b);font-size:13px;font-weight:570}
-   & .xm-button:first-child{color:white;background:var(--pc-key);box-shadow:var(--pc-keylight)}
+   & .xm-top:not([data-next]) + .xm-layout .xm-button:first-child{color:white;background:var(--pc-key);box-shadow:var(--pc-keylight)}
    & .xm-watch{margin-top:auto;border-top:1px solid var(--xm-edge);padding-top:13px}
    & .xm-watchhead{justify-content:space-between;gap:7px;flex-wrap:wrap}
    & .xm-watchtitle>.xc-symbol{color:var(--xc-a)}
@@ -98,6 +102,7 @@
    & .xc-footnote{display:none}
    & .xc-foot .xc-button{flex:1;font-size:12px;padding-inline:6px}
    & .xc-foot .xc-button .pm-icon{display:none}
+   & .xm-top[data-next]{align-items:stretch;flex-direction:column;gap:12px}
  }
 }
 @media(prefers-reduced-motion:no-preference){

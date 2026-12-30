@@ -563,7 +563,9 @@ namespace Orbit
                 var vault = system.Records;
                 byte[] stale = vault.Read();
                 int locks = vault.WritableLocks;
-                string ticket = lease.ArchiveTicket();
+                bool manualOff;
+                string ticket = lease.ArchiveTicket(out manualOff);
+                Check(manualOff == (Raw.Flag(current[0]) == 0), "archive prompt agrees with active manual switch");
                 Guid opaque;
                 Check(Guid.TryParseExact(ticket, "N", out opaque) && !ticket.Contains(Secret) &&
                     lease.Status == "conflict" && ticket == lease.ArchiveTicket(), "stable opaque confirmation ticket");
@@ -674,6 +676,80 @@ namespace Orbit
                 Check(lease.ArchiveTicket() == "" && system.Records.Stored != null && system.Writes == 1 &&
                       system.Notices == 1 && !system.Records.Held, "managed, automated, unsafe or incomplete state blocked");
             }
+        }
+
+        // Another client may toggle WinINet off without clearing the HTTP
+        // and HTTPS addresses we wrote. Only that exact transition can be
+        // archived as an explicit choice to keep the current settings.
+        private static void DisabledOrbitAddress()
+        {
+            foreach (var change in new Action<Host>[] {
+                h => h.Values[0] = null,
+                h => h.Values[0] = Raw.Text("0"),
+                h => h.Values[1] = Expand(OwnedServer),
+                h => h.Values[1] = Raw.Text("https=127.0.0.1:17893;http=127.0.0.1:17893"),
+                h => h.Values[2] = Raw.Text("<local>"),
+                h => h.Values[3] = Raw.Text("https://wpad.invalid/test"),
+                h => h.Values[4] = Raw.Dword(1),
+                h => h.Managed = true,
+                h => h.HasScript = true,
+                h => h.Flags = 3,
+                h => h.UiFlags = 3,
+                h => h.Flags = h.UiFlags = 9,
+                h => h.Effective = "other:8080"
+            }) {
+                var host = new Host();
+                host.Reset(Existing());
+                var lease = host.Lease();
+                lease.Acquire(17893);
+                host.Values[0] = Raw.Dword(0);
+                host.Adopt();
+                change(host);
+                bool manualOff;
+                Check(lease.Status == "conflict" && lease.ArchiveTicket(out manualOff) == "" && !manualOff &&
+                    host.Writes == 1 && host.Records.Stored != null && host.Records.Archived.Count == 0,
+                    "disabled Orbit address with additional drift cannot be archived");
+            }
+            var original = new Host();
+            original.Reset(new[] { Raw.Dword(0), Raw.Text(OwnedServer), null, null, null });
+            var owner = original.Lease();
+            owner.Acquire(17893);
+            original.Values[0] = Raw.Dword(0);
+            original.Adopt();
+            Check(owner.Status == "recoverable" && owner.ArchiveTicket() == "",
+                "return to an identical disabled original keeps the recovery path");
+            original.Records.BeforeArchive = () => { original.Values[0] = Raw.Dword(1); original.Adopt(); };
+            Check(!owner.ReconcileRestored() && original.Records.Stored != null &&
+                original.Records.Archived.Count == 0 && original.Writes == 1 && original.Notices == 1,
+                "same-port reconciliation cannot archive an intervening re-enable");
+
+            var system = new Host();
+            system.Reset(Existing());
+            var current = system.Lease();
+            current.Acquire(17893);
+            system.Values[0] = Raw.Dword(0);
+            system.Adopt();
+            var disabled = Host.Clone(system.Values);
+            byte[] journal = system.Records.Read();
+            Check(current.Status == "conflict" && !current.Owned, "external disable ends ownership");
+            bool isOff;
+            string ticket = current.ArchiveTicket(out isOff);
+            Check(ticket.Length == 32 && isOff && system.Records.Archived.Count == 0, "offer explicit archive only");
+            Reject(() => current.Archive(ticket,false), "disabled address requires explicit confirmation");
+            ticket = current.ArchiveTicket();
+            system.Records.BeforeArchive = () => { system.Values[0] = Raw.Dword(1); system.Adopt(); };
+            Reject(() => current.Archive(ticket,true), "proxy re-enabled during disabled archive");
+            Check(current.Status == "recoverable" && journal.SequenceEqual(system.Records.Read()) &&
+                system.Records.Archived.Count == 0 && system.Writes == 1 && system.Notices == 1,
+                "race preserves newly enabled settings and original journal");
+            system.Reset(disabled);
+            var next = system.Lease();
+            Check(next.Status == "conflict", "restart detects disabled retained address");
+            next.Archive(next.ArchiveTicket(),true);
+            Check(next.Status == "off" && ProxyLease.Equal(disabled,system.Values) &&
+                system.Writes == 1 && system.Notices == 1 && system.Records.Stored == null &&
+                journal.SequenceEqual(system.Records.Archived.Single()),
+                "explicit archive preserves disabled address and original sealed record without a system write");
         }
 
         private static void ArchiveConfirmation()
@@ -1104,6 +1180,7 @@ namespace Orbit
         {
             foreach(var before in new[]{
                 new Raw[5], Existing(),
+                new[]{Raw.Dword(0),Raw.Text(OwnedServer),Raw.Text("<local>"),null,null},
                 new[]{Raw.Dword(1),Raw.Text("127.0.0.1:7897"),Raw.Text("<local>"),null,null},
                 new[]{Raw.Dword(0),Raw.Text("127.0.0.1:7897"),null,null,null}
             }){
@@ -1221,6 +1298,7 @@ namespace Orbit
                 Corruption();
                 ArchiveSuccess();
                 ArchiveGuardrails();
+                DisabledOrbitAddress();
                 ArchiveConfirmation();
                 StagedHandoff();
                 ReviewedHandoff();

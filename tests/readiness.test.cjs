@@ -6,7 +6,7 @@ const dest=path.join(root,'build','day432','readiness');
 fs.mkdirSync(dest,{recursive:true});
 async function check(browser,width,height,theme){
   const {page,done,click,key,id}=await setup(browser,{width,height,theme,manual:true,globe:false,seed:0});
-  const actions=()=>page.evaluate(()=>sim.queue.filter(m=>m.type==='udpCheck'||['inspectHandoff','retryNetworkRecovery','checkRuleHttps','cancelRuleHttps'].includes(m.action)));
+  const actions=()=>page.evaluate(()=>sim.queue.filter(m=>m.type==='udpCheck'||['inspectHandoff','retryNetworkRecovery','checkRuleHttps','cancelRuleHttps','checkGlobalHttps','cancelGlobalHttps'].includes(m.action)));
   const label=key=>id(key).textContent();
   try{
     await page.evaluate(()=>{
@@ -116,7 +116,7 @@ async function check(browser,width,height,theme){
 }
 async function ruleCheck(browser,width,height,theme){
   const {page,done,click,key,id}=await setup(browser,{width,height,theme,manual:true,globe:false,seed:0});
-  const calls=()=>page.evaluate(()=>sim.queue.filter(m=>['inspectHandoff','retryNetworkRecovery','checkRuleHttps','cancelRuleHttps'].includes(m.action)));
+  const calls=()=>page.evaluate(()=>sim.queue.filter(m=>['inspectHandoff','retryNetworkRecovery','checkRuleHttps','cancelRuleHttps','checkGlobalHttps','cancelGlobalHttps'].includes(m.action)));
   const web=()=>id('rd-web').textContent();
   try{
     await page.evaluate(()=>{
@@ -197,11 +197,71 @@ async function ruleCheck(browser,width,height,theme){
     console.log('PASS rule HTTPS consent, fixed-target scope, cancellation and expiry',theme,width,height);
   }finally{await done()}
 }
+async function globalCheck(browser,width,height,theme){
+  const {page,done,click,key,id}=await setup(browser,{width,height,theme,manual:true,globe:false,seed:0});
+  const calls=()=>page.evaluate(()=>sim.queue.filter(m=>['inspectHandoff','retryNetworkRecovery','checkRuleHttps','cancelRuleHttps','checkGlobalHttps','cancelGlobalHttps'].includes(m.action)));
+  const web=()=>id('rd-web').textContent();
+  try{
+    await page.evaluate(()=>{
+      const {state,update,snap,probe}=sim;
+      Object.assign(state,{engine:'native',mode:'global',lease:'owned',pending:false,uncertain:false,
+        networkRecovery:{generation:7,phase:'paused',retry:false},applied:{dns:'system'},
+        tun:{integrated:true,active:false,phase:'off'},udpCheck:{reason:'dns',generation:7,running:false},
+        readiness:{summary:'unknown',current:false,generation:7,revision:9,globalReady:true,
+          globalKey:'a'.repeat(32),ruleReady:false,webMode:'rule',webAt:Date.now()}});
+      update();snap();probe();
+    });
+    assert.deepEqual(await calls(),[],'no background checks');
+    await click('overviewCheck');
+    assert.deepEqual(await calls(),[{type:'client',action:'inspectHandoff',epoch:2,requestId:1}]);
+    await page.evaluate(()=>{
+      Object.assign(sim.state.readiness,{current:true,summary:'unknown',checkedAt:Date.now(),requestId:1,
+        clientCount:0,carrier:'wlan',dnsCount:1,listener:true});sim.update();
+    });
+    assert.equal(await web(),'需复核','no reused rule proof');
+    assert.ok(await id('rdUdp').isDisabled());
+    await click('rdRetry');
+    assert.match(await id('rdConfirm').textContent(),/本机端口.*全局线路.*cloudflare-dns\.com.*只测一次/);
+    assert.doesNotMatch(await id('rdConfirm').textContent(),/刷新当前转发/);
+    await key('Escape');
+    assert.equal((await calls()).length,1,'no request before consent');
+    await click('rdRetry');
+    await page.evaluate(()=>{sim.state.readiness.globalKey='b'.repeat(32);sim.update()});
+    assert.ok(await id('rdConfirm').isHidden(),'new lease invalidates prior confirmation');
+    await click('rdRetry');
+    await page.evaluate(()=>{sim.state.networkRecovery.retry=true;sim.update()});
+    assert.ok(await id('rdConfirm').isHidden(),'automatic recovery cannot inherit a one-time confirmation');
+    await page.evaluate(()=>{sim.state.networkRecovery.retry=false;sim.update()});
+    for(const [flag,value] of [['trial',{active:true}],['tun',{active:true}],['lease','external'],['lanShare',{enabled:true}]]){
+      await page.evaluate(([field,v])=>{sim.state[field]=v;sim.update()},[flag,value]);
+      assert.ok(await id('rdRetry').isDisabled(),flag);
+      await page.evaluate(field=>{sim.state[field]=field==='lease'?'owned':{};sim.update()},flag);
+    }
+    await click('rdRetry');await click('rdAccept');
+    assert.deepEqual((await calls()).at(-1),{type:'client',action:'checkGlobalHttps',epoch:2,id:'synth',confirmed:true,
+      requestId:2,generation:7,revision:9,globalKey:'b'.repeat(32)});
+    await page.evaluate(()=>{
+      const s=sim.state;s.busy=true;s.operation='checkGlobalHttps';s.readiness.ruleTicket=2;sim.update();
+    });
+    assert.equal(await web(),'复核中');
+    await click('rdRetry');
+    assert.deepEqual((await calls()).at(-1),{type:'client',action:'cancelGlobalHttps',epoch:2,requestId:2});
+    await page.evaluate(()=>{
+      const s=sim.state;s.busy=false;s.operation='';
+      Object.assign(s.readiness,{webAt:Date.now(),webFailedAt:Date.now(),webMode:'global',ruleTicket:0});sim.update();
+    });
+    assert.match(await web(),/^未通过/,'failed recheck supersedes the earlier success');
+    await page.evaluate(()=>{Object.assign(sim.state.readiness,{webAt:Date.now(),webFailedAt:0});sim.update()});
+    assert.match(await web(),/^通过/);
+    assert.equal((await calls()).length,3,'one local inspection, one request and its cancellation');
+    console.log('PASS single global HTTPS consent, lease identity, revocation and failure',theme,width,height);
+  }finally{await done()}
+}
 (async()=>{
   const browser=await start();
   try{
     for(const shape of [[1280,800,'midnight'],[768,440,'glacier']]){
-      await check(browser,...shape);await ruleCheck(browser,...shape);
+      await check(browser,...shape);await ruleCheck(browser,...shape);await globalCheck(browser,...shape);
     }
   }
   finally{await browser.close()}

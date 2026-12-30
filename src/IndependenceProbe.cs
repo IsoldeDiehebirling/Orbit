@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
@@ -27,9 +28,9 @@ namespace Orbit
             public bool running, listener, listenerKnown, stale, tun, desktopOnly;
             public bool? proxyOn, pac, autoDetect, managed, vergeRunning, mihomoRunning;
             public string lease="unknown",owner="unknown",previousOwner="unknown",
-                login="unknown",loginVersion="",previousSource="none";
+                login="unknown",loginVersion="",previousSource="none",dnsPath="unknown";
             public int port,systemPort,previousPort,clientCount=-1,previousCount=-1,
-                previousNew=-1,previousKept=-1;
+                previousNew=-1,previousKept=-1,upstreamCount=-1;
         }
         internal sealed class Facts
         {
@@ -37,6 +38,11 @@ namespace Orbit
             internal bool Running=false, Tun=false, Unstable, DesktopOnly;
             internal bool? Manual, Pac, Detect, Managed;
             internal string Lease="unknown",SystemKind="unknown";
+            // Only use these around the TCP sample. A null worker set means
+            // its ownership was uncertain, not that there were no workers.
+            internal int[] WorkerPids=new int[0];
+            internal uint Uplink=0;
+            internal string DnsPath="unknown";
             // References are only for checking continuity. Never serialize
             // them or keep a proxy recovery record alive for the inspector.
             internal WeakReference LeaseMarker;
@@ -45,6 +51,9 @@ namespace Orbit
             {
                 var copy=(Facts)MemberwiseClone();
                 copy.OriginReady=null;
+                copy.WorkerPids=null;
+                copy.Uplink=0;
+                copy.DnsPath="unknown";
                 return copy;
             }
             internal bool Same(Facts b)
@@ -54,6 +63,28 @@ namespace Orbit
                     b.Running==Running&&b.Tun==Tun&&b.Manual==Manual&&b.Pac==Pac&&b.Detect==Detect&&
                     b.Managed==Managed&&b.Lease==Lease&&b.SystemKind==SystemKind&&b.DesktopOnly==DesktopOnly;
             }
+        }
+
+        // Resolver configuration is evidence about the selected interface
+        // only. Do not resolve a name, infer the DNS server's owner or retain
+        // the addresses. Some virtual adapters use the benchmarking range.
+        internal static string ClassifyDns(IEnumerable<IPAddress> addresses)
+        {
+            if(addresses==null)return "unknown";
+            bool found=false,benchmark=false,uncertain=false;
+            foreach(var source in addresses){
+                if(source==null){uncertain=true;continue;}
+                var ip=source.IsIPv4MappedToIPv6?source.MapToIPv4():source;
+                if(IPAddress.IsLoopback(ip))return "loopback";
+                var b=ip.GetAddressBytes();
+                if((b.Length==4&&(b[0]==0||b[0]>=224))||
+                   (b.Length==16&&(ip.Equals(IPAddress.IPv6Any)||ip.IsIPv6Multicast))){
+                    uncertain=true;continue;
+                }
+                found=true;
+                if(b.Length==4&&b[0]==198&&(b[1]==18||b[1]==19))benchmark=true;
+            }
+            return benchmark?"benchmark":found&&!uncertain?"other":"unknown";
         }
 
         // Both HTTP and HTTPS must name the same literal loopback endpoint.
@@ -376,6 +407,9 @@ namespace Orbit
                 return view;
             }
             view.lease=f.Lease;
+            if(f.Uplink!=0&&f.Uplink==after.Uplink&&f.DnsPath==after.DnsPath&&
+               (f.DnsPath=="other"||f.DnsPath=="loopback"||f.DnsPath=="benchmark"))
+                view.dnsPath=f.DnsPath;
             view.running=f.Running;
             view.tun=f.Tun;
             view.port=f.Running?f.Port:0;
@@ -423,6 +457,18 @@ namespace Orbit
                 view.previousPort=old.Port;
                 view.previousOwner=old.Kind;
                 if(old.Known)view.previousCount=old.Clients.Count;
+                // Count sockets from our process and live helper handles,
+                // not arbitrary processes with a familiar executable name.
+                // This is evidence of a TCP connection, never its purpose.
+                if(view.listener&&old.Known&&old.Pid>0&&old.Pid!=f.Pid&&old.Port!=view.port&&
+                   old.Kind!="unknown"&&f.WorkerPids!=null&&after.WorkerPids!=null&&
+                   f.WorkerPids.SequenceEqual(after.WorkerPids)&&f.WorkerPids.All(p=>p>0&&p!=old.Pid)&&
+                   (old.Family==0||table.Exact(old.Port,old.Family,old.Pid)!=null)){
+                    view.upstreamCount=old.Clients.Count(k=>{
+                        int pid=(int)(k>>20);
+                        return pid==f.Pid||Array.IndexOf(f.WorkerPids,pid)>=0;
+                    });
+                }
                 // Compare exactly the same local proxy listener. PID, family
                 // and client port are compared in memory, never serialized.
                 if(recent&&old.Known&&old.Pid!=0&&old.Pid==last.Pid&&old.Kind!="unknown"&&

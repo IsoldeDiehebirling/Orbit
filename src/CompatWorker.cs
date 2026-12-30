@@ -70,6 +70,7 @@ namespace Orbit
                     catch { return false; }
                 }
             }
+        internal int LiveId { get { return Alive ? Id : 0; } }
         internal bool Alive
         {
             get

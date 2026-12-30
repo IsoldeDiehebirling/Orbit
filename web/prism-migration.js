@@ -21,8 +21,15 @@ window.PrismMigration=({make,link,glyph,content,cta,footerInfo,go,sample,redraw}
     }
   }
   let selected='',run=null,final=null;
+  const align=new ResizeObserver(entries=>{
+    for(const {target:rail} of entries){
+      const choice=rail.querySelector('[aria-pressed=true]');
+      if(choice&&rail.isConnected&&rail.scrollWidth>rail.clientWidth)
+        rail.scrollLeft+=choice.getBoundingClientRect().left-rail.getBoundingClientRect().left+(choice.offsetWidth-rail.clientWidth)/2;
+    }
+  });
   const end=()=>{run=null;final=null};
-  const reset=()=>{selected='';end()};
+  const reset=()=>{align.disconnect();selected='';end()};
   const signature=()=>[selected,run?.data.length,run?.pending,final?.reason,final?.data.length];
   function stop(reason){
     if(!run)return;
@@ -92,14 +99,26 @@ window.PrismMigration=({make,link,glyph,content,cta,footerInfo,go,sample,redraw}
     const step=model.steps.find(x=>x.id===selected)||model.steps.find(x=>x.id===model.focus)||model.steps[0];
     const busy=!!hold||loading&&!run;
     const jump=key=>{if(!run&&!busy&&key)go(key)};
-    const top=el('section','top'),copy=el('div','copy'),picture=el('div','art');
+    const top=el('section','top'),copy=el('div','copy');
     const name=f&&Object.hasOwn(known,f.owner)?known[f.owner]:'待核对';
+    const quick=privateMode||error||loading&&!run?null:model.shortcut;
+    const guide=el('p','guide',error?'请重新检查本机状态。':privateMode?'隐私模式下不读取迁移来源。':
+      quick?quick.detail:s.lease==='owned'&&s.localRetired?'本次接管结束时会关闭 Windows 手动代理，保留旧地址和例外列表。':
+      s.profiles?.length?'已有星轨配置，可跳过导入。按需查看各项，再决定是否切换。':'先预览本机配置。保存、试运行和正式切换分别确认。');
+    guide.id='xmGuide';
     copy.append(el('small','kicker','系统代理 · '+name),
-      el('h3','heading',error?'本机检查未完成':loading&&!run?'正在核对迁移条件':model.title),
-      el('p','guide',error?'请重新检查本机状态。':privateMode?'隐私模式下不读取迁移来源。':s.profiles?.length?'已有星轨配置，可跳过导入。按需查看各项，再决定是否切换。':'先预览本机配置。保存、试运行和正式切换分别确认。'));
-    picture.setAttribute('aria-hidden','true');
-    picture.append(glyph('stack',26),glyph('arrow',20),glyph('plane',27));
-    top.append(copy,picture);content.append(top);
+      el('h3','heading',error?'本机检查未完成':loading&&!run?'正在核对迁移条件':quick?.title||model.title),guide);
+    top.append(copy);
+    if(quick){
+      const connect=quick.action==='migrationConnect',key=connect?'connect':'retire';
+      const b=control(quick.label,()=>{if(b.isConnected)jump(quick.action)},key,connect?'power':'shield','next');
+      b.disabled=busy||!!run;b.setAttribute('aria-haspopup','dialog');b.setAttribute('aria-describedby',guide.id);
+      top.dataset.next=key;top.append(b);
+    }else{
+      const picture=el('div','art');picture.setAttribute('aria-hidden','true');
+      picture.append(glyph('stack',26),glyph('arrow',20),glyph('plane',27));top.append(picture);
+    }
+    content.append(top);
     const duo=el('div','layout'),steps=el('div','steps'),pane=el('section','detail');
     steps.setAttribute('role','group');steps.setAttribute('aria-label','迁移检查清单');
     for(const [i,item] of model.steps.entries()){
@@ -128,10 +147,11 @@ window.PrismMigration=({make,link,glyph,content,cta,footerInfo,go,sample,redraw}
     if(actions.childElementCount)pane.append(actions);
     if(!privateMode)pane.append(watch(f,busy,loading));
     duo.append(steps,pane);content.append(duo);
+    align.disconnect();align.observe(steps);
     const note=footerInfo('');note.append(make('span','xc-update'));
     if(!used.has('verge')&&!s.libraryClosed&&!s.fault&&!privateMode)cta('从 Clash Verge 导入',()=>jump('verge'),false,busy||!!run,'migrationImport','stack');
-    if(!used.has('transfer'))cta('接管与诊断',()=>jump('transfer'),true,busy||!!run,'migrationTransfer','shield');
-    else cta('独立运行检查',()=>jump('independence'),true,busy||!!run,'migrationInspect','signal');
+    if(!used.has('transfer'))cta('接管与诊断',()=>jump('transfer'),!quick,busy||!!run,'migrationTransfer','shield');
+    else cta('独立运行检查',()=>jump('independence'),!quick,busy||!!run,'migrationInspect','signal');
   }
   return {reset,end,render,observe,tick,signature,running:()=>!!run};
 };

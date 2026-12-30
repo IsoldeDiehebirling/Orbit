@@ -466,16 +466,26 @@ namespace Orbit
                 endpoint.StartsWith("[::1]:", StringComparison.Ordinal)) && OtherEndpoint(endpoint, record.Port);
         }
 
-        // Archiving is independent of takeover. Inspect every protocol, including
-        // dormant manual values. Never permit an incomplete or interrupted
-        // transition, an active PAC/WPAD configuration or a managed setting.
-        private static bool ThirdParty(State state, Record record)
+        private static bool OnlySwitchOff(State state, Record record)
+        {
+            if (state.Flags != 1 || state.UiFlags != 1) return false;
+            var disabled = (Raw[])record.After.Clone();
+            disabled[Enable] = Raw.Dword(0);
+            return state.Matches(disabled) && (state.EffectiveServer == "" ||
+                state.EffectiveServer == Raw.StringOf(record.After[Server]));
+        }
+
+        // Archiving does not write Windows settings or authorize a new takeover.
+        // A disabled switch can leave our exact address in the editor. Accept
+        // that single change only when both WinINet views also say DIRECT.
+        private static bool CanArchive(State state, Record record)
         {
             if (!state.Manual || state.Flags != state.UiFlags || !ValidFields(state.Values) || !state.Effective(state.Values) ||
                 Equal(state.Values, record.Before) || Equal(state.Values, record.After) ||
                 Raw.StringOf(state.Values[Bypass]).Any(Char.IsControl)) return false;
             string server = Raw.StringOf(state.Values[Server]);
             if (state.EffectiveServer != "" && state.EffectiveServer != server) return false;
+            if (OnlySwitchOff(state, record)) return true;
             if (server.Length == 0) return Raw.Flag(state.Values[Enable]) == 0;
             return OtherServers(server, record.Port);
         }
@@ -497,10 +507,11 @@ namespace Orbit
             }
         }
 
-        private byte[] ArchiveSnapshot(Record record)
+        private byte[] ArchiveSnapshot(Record record, out bool manualOff)
         {
             var state = host.Read();
-            if (!ThirdParty(state, record)) throw new Rejected(CheckAgain);
+            if (!CanArchive(state, record)) throw new Rejected(CheckAgain);
+            manualOff = state.Flags == 1 && Raw.Flag(state.Values[Enable]) == 0;
             return StateDigest(state,record.Blob);
         }
 
@@ -627,6 +638,13 @@ namespace Orbit
 
         internal string ArchiveTicket()
         {
+            bool ignored;
+            return ArchiveTicket(out ignored);
+        }
+
+        internal string ArchiveTicket(out bool manualOff)
+        {
+            manualOff = false;
             lock (sync) {
                 try {
                     // A status check must first establish loss of ownership.
@@ -634,11 +652,13 @@ namespace Orbit
                     if (held != null) throw new Rejected(CheckAgain);
                     using (vault.Lock(false)) {
                         var record = Decode(vault.Read());
-                        byte[] snapshot = ArchiveSnapshot(record);
+                        bool disabled;
+                        byte[] snapshot = ArchiveSnapshot(record, out disabled);
                         if (!SameBlob(vault.Read(), record.Blob)) throw new Rejected(CheckAgain);
                         long now = milliseconds();
                         if (preview == null || !preview.Matches(snapshot, now))
                             preview = new ArchivePreview(snapshot, now);
+                        manualOff = disabled;
                         return preview.Ticket;
                     }
                 } catch { preview = null; return ""; }
@@ -656,7 +676,8 @@ namespace Orbit
                     using (vault.Lock(true)) {
                         var record = Decode(vault.Read());
                         Action verify = delegate {
-                            if (!request.Matches(ArchiveSnapshot(record), milliseconds())) throw new Rejected(CheckAgain);
+                            bool ignored;
+                            if (!request.Matches(ArchiveSnapshot(record, out ignored), milliseconds())) throw new Rejected(CheckAgain);
                         };
                         verify();
                         vault.Archive(record.Blob, verify);
@@ -904,7 +925,10 @@ namespace Orbit
                             if (!state.Matches(record.Before) || state.Flags != state.UiFlags ||
                                 !SameBlob(vault.Read(), original)) throw new Rejected(Changed);
                             string server = Raw.StringOf(record.Before[Server]);
-                            if ((server.Length != 0 && !OtherServers(server, record.Port)) ||
+                            // After an explicit archive and reconnect, the saved
+                            // OFF state can already contain this exact address.
+                            if ((server.Length != 0 && !OtherServers(server, record.Port) &&
+                                 !OnlySwitchOff(state, record)) ||
                                 (state.EffectiveServer != "" && state.EffectiveServer != server))
                                 throw new Rejected(Changed);
                         };

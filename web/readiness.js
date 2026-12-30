@@ -31,7 +31,8 @@ window.OrbitReadiness=(()=>{
     const n=node('button','rd-button',caption);n.type='button';n.id='rd'+id;n.onclick=action;return n;
   }
   function actionKey(s){
-    return JSON.stringify([s.epoch,s.profileId,s.mode,s.selected,s.lease,s.port,s.networkRecovery?.generation,s.readiness?.revision]);
+    return JSON.stringify([s.epoch,s.profileId,s.mode,s.selected,s.lease,s.port,s.networkRecovery?.generation,
+      s.readiness?.revision,s.networkRecovery?.retry,s.readiness?.globalKey]);
   }
   function cancelConfirm(){
     confirmKey='';ui.confirm.hidden=true;ui.online.setAttribute('aria-expanded','false');
@@ -164,24 +165,31 @@ window.OrbitReadiness=(()=>{
     pending=seq;
     c.send('inspectHandoff',{requestId:seq});sync();
   }
+  function singleGlobal(s){
+    const r=s?.readiness;
+    return s?.mode==='global'&&s.lease==='owned'&&s.networkRecovery?.retry===false&&
+      r?.globalReady===true&&typeof r.globalKey==='string'&&/^[0-9a-f]{32}$/.test(r.globalKey)&&
+      !c.private&&!s.private&&!s.lanShare?.enabled;
+  }
   function canRetry(s){
     const r=s?.readiness,n=s?.networkRecovery;
-    const allowed=s?.mode==='rule'?r?.ruleReady===true&&!r.ruleTicket&&
-      Number.isSafeInteger(r.revision)&&r.revision>=0&&Number.isSafeInteger(n?.generation)&&
-      r.generation===n.generation&&!['waiting','checking'].includes(n.phase)&&['off','owned','external'].includes(s.lease):
-      s?.mode==='global'&&n?.retry===true;
-    return eligible(s)&&usable(s)&&!pending&&s.profileId&&allowed&&
+    const manual=s?.mode==='rule'?r?.ruleReady===true&&['off','owned','external'].includes(s.lease):singleGlobal(s);
+    const allowed=manual?!r.ruleTicket&&Number.isSafeInteger(r.revision)&&r.revision>=0&&
+      Number.isSafeInteger(n?.generation)&&n.generation>=0&&r.generation===n.generation&&!['waiting','checking'].includes(n.phase):
+      s?.mode==='global'&&s.lease==='owned'&&n?.retry===true;
+    return eligible(s)&&usable(s)&&!pending&&s.profileId&&allowed&&!document.hidden&&!s.trial?.active&&
       !s.tun?.active&&!s.tun?.trialBusy&&!s.udpCheck?.running&&Date.now()>=retryUntil;
   }
   function review(){
     const s=c.state,ticket=s?.readiness?.ruleTicket;
     if(d.open&&eligible(s)&&Number.isSafeInteger(ticket)&&ticket>0){
-      cancelConfirm();c.send('cancelRuleHttps',{requestId:ticket});return;
+      cancelConfirm();c.send(s.mode==='global'?'cancelGlobalHttps':'cancelRuleHttps',{requestId:ticket});return;
     }
     if(!d.open||!canRetry(c.state))return;
     if(confirmKey){cancelConfirm();return}
     put(ui.prompt,s.mode==='rule'?
       '星轨将通过本机端口访问 cloudflare-dns.com，查询 example.com。按当前规则可能直连，Cloudflare 会看到所用出口地址。只测一次，最长 10 秒。':
+      singleGlobal(s)?'星轨会通过本机端口和当前全局线路访问 cloudflare-dns.com，查询 example.com。Cloudflare 会看到出口地址。只测一次，最长 10 秒，不切换线路或重启组件。':
       '星轨将通过当前节点访问 Cloudflare，查询 example.com。连续两次失败时，可能会刷新当前转发组件，保留原节点。');
     confirmKey=actionKey(c.state);ui.confirm.hidden=false;ui.online.setAttribute('aria-expanded','true');
     ui.accept.focus();ui.confirm.scrollIntoView({block:'nearest'});
@@ -190,10 +198,12 @@ window.OrbitReadiness=(()=>{
     const s=c.state;
     if(!d.open||!canRetry(s)||confirmKey!==actionKey(s)){cancelConfirm();return}
     cancelConfirm();retryUntil=Date.now()+1800;
-    if(s.mode==='rule'){
+    if(s.mode==='rule'||singleGlobal(s)){
       seq=seq%2000000000+1;
-      c.send('checkRuleHttps',{id:s.profileId,confirmed:true,requestId:seq,
-        generation:s.readiness.generation,revision:s.readiness.revision});
+      const fields={id:s.profileId,confirmed:true,requestId:seq,
+        generation:s.readiness.generation,revision:s.readiness.revision};
+      if(s.mode==='global')fields.globalKey=s.readiness.globalKey;
+      c.send(s.mode==='global'?'checkGlobalHttps':'checkRuleHttps',fields);
     }else c.send('retryNetworkRecovery',{id:s.profileId,confirmed:true});
     sync();
   }
@@ -215,7 +225,7 @@ window.OrbitReadiness=(()=>{
     const rule=s.mode==='rule',ruleBusy=Number.isSafeInteger(r.ruleTicket)&&r.ruleTicket>0;
     const scope=coherent&&!t.active&&!t.trialBusy&&!ruleBusy&&
       (rule?r.webMode==='rule'&&r.ruleReady===true:s.mode==='global'&&(!r.webMode||r.webMode==='global'));
-    const webFailed=scope&&rule&&inWindow(r.webFailedAt,now,600000);
+    const webFailed=scope&&inWindow(r.webFailedAt,now,600000);
     const web=scope&&!webFailed&&inWindow(r.webAt,now,600000);
     const udp=coherent&&s.mode==='global'&&!t.active&&u.reason==='ready'&&u.generation===n.generation&&inWindow(u.checkedAt,now,600000);
     const report=t.trial;
@@ -248,7 +258,7 @@ window.OrbitReadiness=(()=>{
     ui.refresh.setAttribute('aria-busy',String(!!pending));
     put(ui.refresh,pending?'正在检查…':'重新检查本机');
     ui.refresh.disabled=!usable(s)||!!pending||now>=lastRead&&now-lastRead<900;
-    item('watch',rule&&!['attention','waiting'].includes(n.phase)?'仅监测出口':
+    item('watch',(rule||singleGlobal(s))&&!['attention','waiting'].includes(n.phase)?'仅监测出口':
       n.phase==='restored'&&!web?'等待复核':name(phases,n.phase,'不可用'),n.phase==='attention'?'warn':!rule&&n.phase==='restored'&&web?'ok':'');
     item('web',ruleBusy?'复核中':webFailed?'未通过 '+clock(r.webFailedAt):web?(rule?'目标可达 ':'通过 ')+clock(r.webAt):
       r.webAt||r.webFailedAt||r.webExpired?'需复核':'尚未验证',web?'ok':webFailed?'warn':'');
@@ -258,17 +268,23 @@ window.OrbitReadiness=(()=>{
     }
     for(const k of ['ntp','stun'])test(k,udp,u[k],u.running,u.expired===true);
     put(ui.detail,rule?'仅检查星轨本机端口按当前规则访问 Cloudflare 的结果。可能直连，无法据此判断固定节点。':
+      singleGlobal(s)?'当前线路可手动复核 HTTPS。检查只通过星轨的本机端口访问 Cloudflare，不会修改代理或 DNS。':
       n.phase==='restored'&&!web?'之前的 HTTPS 结果已过期，请重新复核。':n.detail||'UDP 仅检测 Cloudflare NTP 与 Twilio STUN，两个目标独立判定。');
     const why=[];
     const checking=ruleBusy||['checking','waiting'].includes(n.phase);
     if(rule&&webFailed)why.push('可稍后重试，或检查目标域名命中的分流规则');
+    if(singleGlobal(s)&&webFailed)why.push('未能通过星轨访问检查目标，可重试或换一条线路');
     if(rule&&!checking&&!r.ruleReady&&!t.active&&!s.pending&&!s.uncertain){
       why.push(u.reason==='lan'||s.lanShare?.enabled?'局域网共享期间暂停 HTTPS 复核':
         ['conflict','recoverable','unsupported'].includes(s.lease)?'请先核对系统代理状态':'请等待默认出口稳定后再复核 HTTPS');
     }
-    if(!rule&&!checking&&!n.retry&&!t.active){
+    if(!rule&&!checking&&!n.retry&&!singleGlobal(s)&&!t.active){
       if(s.lease!=='owned')why.push('HTTPS 复核需先由星轨接管系统代理');
-      else if(s.mode!=='global'||s.automatic)why.push('HTTPS 复核需使用全局固定节点');
+      else if(s.mode!=='global')why.push('HTTPS 复核需使用规则或全局模式');
+      else if(s.trial?.active)why.push('试运行结束后可手动复核 HTTPS');
+      else if(c.private||s.private)why.push('隐私模式下暂停手动复核全局线路');
+      else if(s.lanShare?.enabled)why.push('局域网共享期间暂停 HTTPS 复核');
+      else why.push('请先确认网络稳定且全局线路使用代理节点');
     }
     if(!u.running&&u.reason!=='ready'&&Object.hasOwn(reasons,u.reason))why.push('UDP 检测'+(u.reason==='fixed'?'需使用支持 UDP 的固定节点':'暂不可用，'+reasons[u.reason]));
     if(udp&&!u.running&&u.ntp==='pass'&&u.stun!=='pass'&&u.stun!=='cancelled')why.push('时间服务可达，STUN 未通过。单个目标失败不能说明所有 UDP 都不可用');

@@ -79,6 +79,42 @@ for(const x of [{busy:true},{pending:true},{operation:'start'},{runtimeMissing:t
 }
 assert.notEqual(run({},{},{trialReady:false}).trial.text,'可选试运行');
 assert.equal(run({lease:'off',proxyReview:null},{lease:'off',owner:'off',proxyOn:false,systemPort:0}).trial.text,'可选试运行');
+const off=(state={},q={},extra={})=>run(
+  {lease:'off',proxyReview:{local:false,ready:true,port:0},...state},
+  {lease:'off',owner:'off',proxyOn:false,systemPort:0,previousSource:'none',previousPort:0,previousOwner:'unknown',...q},extra);
+const exit=(state={},q={},extra={})=>owned({localExitTicket:token,...state},{dnsPath:'other',upstreamCount:0,...q},extra);
+assert.equal(off().top.shortcut.action,'migrationConnect');
+assert.equal(off(idle,{running:false,port:0,listener:false}).top.shortcut.label,'连接');
+assert.equal(off({trial:{phase:'idle',active:false,canStart:false}},{},{trialReady:false}).top.shortcut.action,'migrationConnect');
+assert.match(off({trial:{phase:'idle',active:false,canStart:false}},{},{trialReady:false}).trial.detail,/无需先试运行/);
+assert.equal(preview.top.shortcut,null);
+for(const state of [{private:true},{parallel:true},{testing:true},{readOnly:true},{fault:true},{libraryClosed:true},{runtimeMissing:true},
+  {epoch:null},{busy:true},{operation:'start'},{pending:true},{uncertain:true},{changedProfile:true},{tun:{active:true}},{tun:{trialBusy:true}},
+  {networkRecovery:{phase:'checking'}},{trial:{phase:'active',active:true}},{trial:{phase:'starting',active:false}},
+  {trial:{phase:'checking',active:false}},{trial:{phase:'review',active:true}},{trial:{phase:'conflict',active:false}}]){
+  assert.equal(off(state).top.shortcut,null);
+  assert.equal(exit(state).top.shortcut,null);
+}
+for(const q of [{managed:true},{pac:true},{autoDetect:true},{stale:true},{desktopOnly:true},{checkedAt:now-60000},
+  {listener:false},{listenerKnown:false},{port:7897},{epoch:66},{lease:'conflict'},{tun:true}]){
+  assert.equal(off({},q).top.shortcut,null);
+  assert.equal(exit({},q).top.shortcut,null);
+}
+for(const state of [{takeoverKey:''},{engine:'legacy'},{mode:'direct'},{selected:''},{profiles:[]},{profiles:[{...profile,available:0}]},
+  {proxyReview:null},{proxyReview:{ready:false,local:false,port:0}},{proxyReview:{ready:true,local:true,port:7897}}])
+  assert.equal(off(state).top.shortcut,null);
+for(const q of [{systemPort:7897},{owner:'verge'},{proxyOn:true},{previousSource:'lease'},{previousSource:'current'}])assert.equal(off({},q).top.shortcut,null);
+assert.equal(exit().top.shortcut.action,'migrationRetire');
+assert.equal(exit({trial:{phase:'idle',active:false}}).top.shortcut.label,'退出时停用旧代理');
+assert.equal(exit({},{previousOwner:'missing'}).top.shortcut.title,'原代理端口未监听');
+assert.equal(owned().top.shortcut,null);
+for(const state of [{localRetired:true},{localExitTicket:'not-a-ticket'},{proxyRescue:'stopped'}])assert.equal(exit(state).top.shortcut,null);
+for(const q of [{previousSource:'observed'},{previousSource:'vergeDefault'},{previousSource:'none'},{previousOwner:'orbit'},
+  {previousPort:17897},{previousPort:0},{owner:'verge'},{proxyOn:false},{dnsPath:'loopback'},{dnsPath:'benchmark'},{upstreamCount:1}])
+  assert.equal(exit({},q).top.shortcut,null);
+assert.equal(exit({},{upstreamCount:1,previousCount:1,previousKept:1}).independence.text,'仍在访问原端口');
+assert.equal(exit({},{dnsPath:'loopback'}).independence.tone,'warn');
+assert.equal(exit({},{dnsPath:'benchmark'}).top.focus,'independence');
 for(const lease of ['recoverable','conflict'])assert.equal(run({lease},{lease}).top.action,'recovery');
 assert.equal(run({trial:{phase:'restored'}}).rollback.text,'已结束试运行');
 assert.equal(run({trial:{phase:'failed'}}).rollback.tone,'warn');

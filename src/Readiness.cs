@@ -111,19 +111,44 @@ namespace Orbit
         }
     }
 
+    internal sealed partial class NativeEngine
+    {
+        // CheckProxyRoute("global", ...) would dial an extra outbound. Only
+        // validate the selector here. The single HTTPS request must enter via
+        // the user's actual HTTP CONNECT listener.
+        internal bool GlobalProbeSelection(string selected,long expected)
+        {
+            lock(gate){
+                Choice root;
+                if(!Running||revision!=expected||mode!="global"||pin!=null||
+                   !groups.TryGetValue("GLOBAL",out root)||root.Current!=selected)return false;
+#if ORBIT_COMPAT
+                if(uncertainWorkers||refreshingWorkers)return false;
+#endif
+                return ProxyOnly("GLOBAL",0,new HashSet<string>(StringComparer.Ordinal));
+            }
+        }
+    }
+
     internal sealed partial class StandaloneController
     {
         private sealed class WebProof {
             internal int Epoch;
             internal long Network,Revision,At;
-            internal string Mode="global";
+            internal string Mode="global",ReviewKey;
             internal bool Failed;
         }
         private sealed class RuleRequest {
             internal WebProof Scope;
             internal int Ticket;
+            internal string Selected;
             internal CancellationTokenSource Stop;
         }
+        // A release followed by another takeover may reuse the same session,
+        // port and selector. Never transfer a pending confirmation across it.
+        private sealed class ReviewIdentity {internal readonly string Key=Guid.NewGuid().ToString("N");}
+        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<object,ReviewIdentity>
+            reviewKeys=new System.Runtime.CompilerServices.ConditionalWeakTable<object,ReviewIdentity>();
         private volatile RuleRequest ruleRequest;
         private long lastRuleRequest;
         private volatile WebProof recentWeb;
@@ -142,18 +167,29 @@ namespace Orbit
                 NetworkGeneration(s)!=generation||s.Native.NetworkRevision!=stamp)return;
             recentWeb=new WebProof{Epoch=s.Epoch,Network=generation,Revision=stamp,At=Now()};
         }
-        private bool RuleHttpsAvailable(Session s,long generation)
+        private bool ManualHttpsAvailable(Session s,long generation,string mode)
         {
             if(!ready||test||ended||exiting||!Live(s)||s.Token.IsCancellationRequested||s.Uncertain||
-                s.Epoch!=Volatile.Read(ref epoch)||options.Mode!="rule"||NetworkPending(s,options)||
+                s.Epoch!=Volatile.Read(ref epoch)||options.Mode!=mode||NetworkPending(s,options)||
                 s.Port<1024||s.Port!=s.Native.Port||NativeTunRoute.Active||generation<0||
-                StableNetworkGeneration(s)!=generation||lease==null||
+                NetworkSuspended(s)||StableNetworkGeneration(s)!=generation||lease==null||
                 (proxy!="owned"&&proxy!="off"&&proxy!="external"))return false;
+#if ORBIT_NATIVE
+            if(TimedHandoff)return false;
+#endif
 #if ORBIT_LAN
             if(s.Native.CurrentLan!=null)return false;
 #endif
             var link=CurrentTun(s,false);
             return link==null||!link.Active;
+        }
+        private string GlobalReviewKey(Session s,long generation,long revision,bool verifyLease)
+        {
+            if(!ManualHttpsAvailable(s,generation,"global")||!ThisSessionProxy(s)||NetworkCandidate(s)||
+                !s.Native.GlobalProbeSelection(s.Selected,revision))return "";
+            var marker=lease.NetworkMarker;
+            if(marker==null||verifyLease&&!lease.NetworkMatches(marker,s.Port))return "";
+            return reviewKeys.GetValue(marker,key=>new ReviewIdentity()).Key;
         }
 
         // This independent recheck requires visible confirmation. Handoff
@@ -169,25 +205,30 @@ namespace Orbit
                 Get(msg,"epoch",-1)!=s.Epoch)return;
             int ticket=Get(msg,"requestId",0);
             if(ticket<=0)return;
-            if(S(msg,"action")=="cancelRuleHttps"&&msg.Count==4){
+            string action=S(msg,"action");
+            if((action=="cancelRuleHttps"||action=="cancelGlobalHttps")&&msg.Count==4){
                 var pending=ruleRequest;
-                if(pending!=null&&pending.Scope.Epoch==s.Epoch&&pending.Ticket==ticket)
+                if(pending!=null&&pending.Scope.Epoch==s.Epoch&&pending.Ticket==ticket&&
+                    pending.Scope.Mode==(action=="cancelGlobalHttps"?"global":"rule"))
                     lock(pending)if(ruleRequest==pending)pending.Stop.Cancel();
                 return;
             }
             long generation=NetworkGeneration(s),revision=s.Native.NetworkRevision;
+            bool global=action=="checkGlobalHttps";
+            string key=global?S(msg,"globalKey"):null;
             object network;
-            if(msg.Count!=8||S(msg,"action")!="checkRuleHttps"||!Get(msg,"confirmed",false)||
+            if(msg.Count!=(global?9:8)||!global&&action!="checkRuleHttps"||!Get(msg,"confirmed",false)||
                 S(msg,"id")!=s.ProfileId||Revision(msg)!=revision||!msg.TryGetValue("generation",out network)||
                 !(network is int||network is long)||Convert.ToInt64(network)!=generation||
-                !RuleHttpsAvailable(s,generation)||HandoffCheck.Fresh(Interlocked.Read(ref lastRuleRequest),Now(),1000)||
+                (global?key.Length!=32||key!=GlobalReviewKey(s,generation,revision,false):!ManualHttpsAvailable(s,generation,"rule"))||
+                HandoffCheck.Fresh(Interlocked.Read(ref lastRuleRequest),Now(),1000)||
                 Interlocked.CompareExchange(ref busy,1,0)!=0)return;
             Interlocked.Exchange(ref lastRuleRequest,Now());
-            var request=new RuleRequest{Ticket=ticket,Stop=CancellationTokenSource.CreateLinkedTokenSource(life,s.Token),
-                Scope=new WebProof{Epoch=s.Epoch,Mode="rule",Network=generation,Revision=revision}};
+            var request=new RuleRequest{Ticket=ticket,Selected=s.Selected,Stop=CancellationTokenSource.CreateLinkedTokenSource(life,s.Token),
+                Scope=new WebProof{Epoch=s.Epoch,Mode=global?"global":"rule",Network=generation,Revision=revision,ReviewKey=key}};
             recentWeb=null; // A failed or cancelled repeat cannot reuse a pass.
             ruleRequest=request;
-            work="checkRuleHttps";
+            work=action;
             Task.Run(()=>RunRuleHttps(s,request,verify));
         }
         private async Task RunRuleHttps(Session s,RuleRequest request,Func<int,CancellationToken,Task> verify)
@@ -195,15 +236,19 @@ namespace Orbit
             var proof=request.Scope;
             var ct=request.Stop.Token;
             bool held=false,complete=false;
-            Func<bool> valid=()=>!ct.IsCancellationRequested&&RuleHttpsAvailable(s,proof.Network)&&
-                s.Native.NetworkRevision==proof.Revision;
+            bool global=proof.Mode=="global";
+            Func<bool> valid=()=>!ct.IsCancellationRequested&&request.Selected==s.Selected&&
+                s.Native.NetworkRevision==proof.Revision&&(global?
+                    proof.ReviewKey==GlobalReviewKey(s,proof.Network,proof.Revision,true):
+                    ManualHttpsAvailable(s,proof.Network,"rule"));
             try{
                 State();
                 held=await s.Route.WaitAsync(0,ct).ConfigureAwait(false);
                 if(!held||!valid())return;
                 // In rule mode this only captures the native routing revision;
                 // it neither opens an outbound nor checks a fixed selector.
-                var same=await s.Native.CheckProxyRoute("rule",s.Selected,ct).ConfigureAwait(false);
+                Func<bool> same=()=>!TunAdapters.Inspect(null,false).Conflict;
+                if(!global)same=await s.Native.CheckProxyRoute("rule",s.Selected,ct).ConfigureAwait(false);
                 if(!same()||!valid())return;
                 try{await verify(s.Port,ct).ConfigureAwait(false);}
                 catch(OperationCanceledException){return;}
@@ -232,9 +277,11 @@ namespace Orbit
             bool known=item!=null&&item.Epoch==s.Epoch;
             bool changed=s.Uncertain||NetworkPending(s,options);
             var request=ruleRequest;
-            bool ruleReady=RuleHttpsAvailable(s,network);
+            bool ruleReady=ManualHttpsAvailable(s,network,"rule");
+            string globalKey=GlobalReviewKey(s,network,rev,false);
             bool validWeb=proof!=null&&proof.Epoch==s.Epoch&&proof.Network==network&&proof.Revision==rev&&
                 !changed&&!tunnel&&proof.Mode==options.Mode&&(proof.Mode=="global"||ruleReady)&&
+                (proof.ReviewKey==null||proof.ReviewKey==globalKey)&&
                 HandoffCheck.Fresh(proof.At,now,HandoffCheck.RouteMs);
             long webAt=validWeb&&!proof.Failed?proof.At:0;
             long webFailedAt=validWeb&&proof.Failed?proof.At:0;
@@ -247,7 +294,8 @@ namespace Orbit
                 (udp.Ntp!="pass"||udp.Stun!="pass")&&udp.Ntp!="cancelled"&&udp.Stun!="cancelled";
             return new {summary=known?item.Summary(now,coherent,webAt>0,issue||webFailedAt>0):"unknown",
                 checkedAt=known?item.At:0L,webAt,webFailedAt,webExpired,webMode=validWeb?proof.Mode:"",
-                ruleReady,ruleTicket=request!=null&&request.Scope.Epoch==s.Epoch?request.Ticket:0,
+                ruleReady,globalReady=globalKey.Length!=0,globalKey,
+                ruleTicket=request!=null&&request.Scope.Epoch==s.Epoch?request.Ticket:0,
                 generation=network,revision=rev,
                 requestId=known?item.Ticket:0,current,
                 previousPort=current?item.Prior:0,previousCount=current?item.Legacy:-1,

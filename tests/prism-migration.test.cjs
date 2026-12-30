@@ -29,7 +29,7 @@ const {launch,open,click,connectionOption,assert,path,fs}=require('./prism-host.
       const state={running:true,port:s.port,listener:true,listenerKnown:true,checkedAt:Date.now(),lease:s.lease,
         desktopOnly:false,proxyOn:true,managed:false,pac:false,autoDetect:false,owner:'verge',systemPort:port,tun:false,stale:false,
         previousOwner:'verge',previousPort:port,previousSource:'current',previousNew:1,previousKept:2,previousCount:3,comparedAt:window.lastAt||0,
-        login:'own',loginVersion:'6.7.9',vergeRunning:true,clientCount:1};
+        login:'own',loginVersion:'6.7.10',vergeRunning:true,clientCount:1};
       window.lastAt=state.checkedAt;
       qa.send({type:'independenceResult',ticket,state});
     },port);
@@ -87,6 +87,86 @@ const {launch,open,click,connectionOption,assert,path,fs}=require('./prism-host.
   await ok.click();await send('saveVerge',null,[],null);
   await q('#pmCenter[open][data-section=migration]').waitFor();await reply();
   assert.equal(await p.evaluate(()=>qa.calls.filter(x=>x.action==='saveVerge').length),1);
-  assert.deepEqual(p.errors,[]);await p.close();console.log('PASS migration guide, narrow layouts, snapshot windows, source drift, network changes and import consent');
+  assert.deepEqual(p.errors,[]);await p.close();
+  await shortcuts(b);
+  console.log('PASS migration guide, narrow layouts, snapshot windows, source drift, network changes, import consent, connection from OFF and local exit consent');
  }finally{await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+async function shortcuts(browser){
+  const p=await open(browser,{state:'idle',lease:'off',mode:'rule',freeze:true,write:true,timeout:5700});
+  const q=s=>p.locator(s),center=q('#pmCenter[open]'),dialog=q('#clientDialog[open]');
+  const connect=q('[data-key=migration-connect]'),retire=q('[data-key=migration-retire]');
+  const writes=()=>p.evaluate(()=>qa.calls.filter(v=>['start','takeover','restore','recover','retireLocal','trialStart','trialKeep','stop'].includes(v.action)).map(v=>v.action));
+  const update=data=>p.evaluate(data=>{Object.assign(qa.s,data);qa.update()},data);
+  await p.evaluate(()=>{
+    const now=performance.now.bind(performance);window.jump=0;
+    Object.defineProperty(performance,'now',{value:()=>now()+window.jump});
+    Object.assign(qa.s,{trial:{phase:'idle',active:false,canStart:false},takeoverKey:'a'.repeat(32),applied:{dns:'system',useProvider:true},
+      proxyReview:{local:false,ready:true,port:0,reason:'',name:''},networkRecovery:{generation:1,phase:'watching'}});
+    qa.update();qa.send({type:'windowState',center:true,localDns:true,localCheck:true,hidden:false,compact:false,fullscreen:false});
+  });
+  async function enter(extra={},settings=false){
+    await p.evaluate(()=>{window.jump+=2000;qa.tick(2000)});
+    if(settings){await click(p,'settings');await click(p,'migration')}
+    else await connectionOption(p,'.xm-start');
+    await center.waitFor();await q('#pmCenter[aria-busy]').waitFor();
+    await p.evaluate(extra=>{
+      const {running,lease,port,epoch}=qa.s,owned=lease==='owned';
+      const ticket=qa.calls.filter(x=>x.type==='independence').at(-1).ticket;
+      qa.send({type:'independenceResult',ticket,state:{running,lease,epoch,port,listenerKnown:running,listener:running,
+        checkedAt:Date.now(),managed:false,autoDetect:false,pac:false,tun:false,login:'own',dnsPath:'other',
+        proxyOn:owned,owner:owned?'orbit':'off',systemPort:owned?port:0,previousPort:owned?7897:0,
+        previousOwner:owned?'verge':'unknown',previousSource:owned?'lease':'none',previousCount:0,upstreamCount:0,...extra}});
+    },extra);
+    await q('#pmCenter[aria-busy]').waitFor({state:'hidden'});
+  }
+  const leave=async()=>{await p.keyboard.press('Escape');await center.waitFor({state:'hidden'})};
+  const checkWidth=async name=>{
+    await p.waitForFunction(()=>{
+      const choice=document.querySelector('.xm-step[aria-pressed=true]')?.getBoundingClientRect();
+      const rail=document.querySelector('.xm-steps')?.getBoundingClientRect();
+      return choice&&rail&&choice.left>=rail.left-1&&choice.right<=rail.right+1;
+    });
+    assert.deepEqual(await center.evaluate(el=>[...el.querySelectorAll('.xc-scroll,.xm-top,.xm-guide,.xm-next,.xc-foot')].filter(x=>x.scrollWidth>x.clientWidth+2).map(x=>x.className)),[]);
+    if(process.env.ORBIT_MIGRATION_SHORTCUT_SHOTS)await center.screenshot({path:path.join(__dirname,'..','build','qa',name+'.png')});
+  };
+  await enter({},true);
+  assert.equal(await connect.innerText(),'连接');
+  assert.match(await q('#xmGuide').innerText(),/无需先开启 Clash Verge/);
+  await checkWidth('migration-idle');
+  await connect.click();await dialog.waitFor();
+  assert.match(await q('#clQuestion').innerText(),/系统代理关闭/);
+  assert.deepEqual(await writes(),['start']);
+  await q('#clCancel').click();await dialog.waitFor({state:'hidden'});
+  assert.deepEqual(await p.evaluate(()=>[qa.s.running,qa.s.lease]),[true,'off']);
+  await enter();
+  await connect.evaluate(el=>{qa.tick(61000);el.click()});
+  assert.ok(await center.isVisible());assert.equal(await connect.count(),0);
+  await leave();await enter();
+  await p.setViewportSize({width:320,height:560});await checkWidth('migration-off-narrow');
+  await connect.click();await dialog.waitFor();
+  assert.deepEqual(await writes(),['start']);
+  await q('#clAccept').click();await dialog.waitFor({state:'hidden'});
+  assert.deepEqual(await writes(),['start','takeover']);
+  await update({trial:{phase:'kept',active:false},localExitTicket:'b'.repeat(32)});
+  await enter({previousSource:'observed'});assert.equal(await retire.count(),0);await leave();
+  await enter({upstreamCount:1,previousCount:1});assert.equal(await retire.count(),0);
+  assert.match(await q('.xm-heading').innerText(),/仍在访问原端口/);await leave();
+  await enter({previousOwner:'missing'});await checkWidth('migration-retire-narrow');
+  await retire.click();await dialog.waitFor();
+  assert.match(await q('#clDialogTitle').innerText(),/退出时停用旧代理/);
+  assert.match(await q('#clQuestion').innerText(),/仅本次接管有效/);
+  await q('#clCancel').click();await dialog.waitFor({state:'hidden'});
+  assert.deepEqual(await writes(),['start','takeover']);
+  await p.setViewportSize({width:1160,height:780});await enter();
+  await checkWidth('migration-retire');
+  await update({trial:{phase:'checking',active:true}});await retire.waitFor({state:'detached'});
+  await update({trial:{phase:'kept',active:false}});await retire.click();await dialog.waitFor();
+  await update({localExitTicket:'c'.repeat(32)});await dialog.waitFor({state:'hidden'});
+  assert.deepEqual(await writes(),['start','takeover']);
+  await enter();await retire.click();await q('#clAccept').click();
+  assert.deepEqual(await writes(),['start','takeover','retireLocal']);
+  assert.equal(await p.evaluate(()=>qa.calls.find(x=>x.action==='retireLocal').ticket),'c'.repeat(32));
+  assert.deepEqual(p.errors,[]);await p.close();
+}

@@ -12,6 +12,7 @@
     bad=(...x)=>row('bad',...x),unknown=(...x)=>row('unknown',...x);
   const size=n=>Number.isSafeInteger(n)&&n>=0&&n<=2147483647;
   const port=n=>size(n)&&n>0&&n<=65535;
+  const ticket=v=>typeof v==='string'&&/^[a-f0-9]{32}$/i.test(v);
   const foreign=v=>['verge','mihomo','other'].includes(v);
   const ownerName=v=>v==='verge'?'Clash Verge':v==='mihomo'?'Mihomo':'原代理';
   const named=v=>typeof v==='string'&&v.trim().length>0;
@@ -41,18 +42,40 @@
       f.previousSource==='current'&&s.lease==='external'&&f.previousPort===f.systemPort&&f.previousOwner===f.owner);
     const originMissing=prior&&f.previousSource==='lease'&&f.previousOwner==='missing'&&!s.localRetired;
     const counts=prior&&foreign(f.previousOwner)&&size(f.previousCount);
+    const upstream=active&&prior&&foreign(f.previousOwner)&&size(f.upstreamCount)&&f.upstreamCount>0;
+    const dnsRisk=f&&['loopback','benchmark'].includes(f.dnsPath);
     const comparison=counts&&size(f.previousNew)&&size(f.previousKept)&&f.previousNew+f.previousKept===f.previousCount&&
       Number.isSafeInteger(f.comparedAt)&&f.comparedAt>0&&f.comparedAt<f.checkedAt&&f.checkedAt-f.comparedAt<600000;
     const risks=new Set();
     if(Array.isArray(rows))for(const r of rows)if(r&&problem(r))risks.add(r.id);
     const review=s.proxyReview;
     const external=manual&&s.lease==='external'&&f.proxyOn===true&&foreign(f.owner)&&port(f.systemPort)&&f.systemPort!==s.port;
-    const off=manual&&s.lease==='off'&&f.owner==='off'&&f.proxyOn===false;
+    const off=manual&&s.lease==='off'&&f.owner==='off'&&f.proxyOn===false&&f.systemPort===0;
     const priorKnown=external&&review?.local===true&&review.port===f.systemPort&&review.ready===true;
     const mismatch=!!(s.pending||s.uncertain||s.changedProfile);
     const unavailable=()=>unknown('待核对','请在星轨主窗口打开迁移助手。');
     const refresh=()=>unknown('待检查','需要与当前会话一致的本机检查结果，请重新检查。','refresh');
     const reviewTrial=()=>warn('恢复待复核','原代理或恢复条件发生变化。核实后再决定是否重试恢复或保留星轨。','transfer');
+    // Navigation only. An observed port (even a running Verge listener) is
+    // never evidence that a previous proxy is part of the current lease.
+    function shortcut(){
+      if(!valid||!manual||!size(s.epoch)||s.private||s.fault||s.runtimeMissing||s.libraryClosed||upstream||owned&&dnsRisk||
+         s.engine!=='native'||tunnel||changing||mismatch||conflict||t.active!==false||liveTrial||
+         !['idle','kept','restored','failed'].includes(t.phase)||s.localRetired||!p||p.error||p.review)return null;
+      if(off&&!['current','lease'].includes(f.previousSource)&&['rule','global'].includes(s.mode)&&
+         size(p.available)&&p.available>0&&size(p.count)&&p.count>=p.available&&
+         !risks.has('proxy')&&!risks.has('network')&&!risks.has('listener')&&!risks.has('https')&&
+         (!active||listening&&named(s.selected)&&review?.ready===true&&review.local===false&&review.port===0&&ticket(s.takeoverKey))){
+        return {action:'migrationConnect',label:'连接',title:'用星轨连接',
+          detail:'无需先开启 Clash Verge。'+(active?'内核已启动，':'星轨会先启动内核，')+'确认后才会开启 Windows 系统代理。'};
+      }
+      if(owned&&prior&&f.previousSource==='lease'&&(foreign(f.previousOwner)||originMissing)&&
+         ['idle','kept'].includes(t.phase)&&ticket(s.localExitTicket)&&s.proxyRescue!=='stopped'){
+        return {action:'migrationRetire',label:'退出时停用旧代理',title:originMissing?'原代理端口未监听':'星轨已接管',
+          detail:(originMissing?'需要回退时，请先启动原代理。':'断开或退出时会尝试恢复原代理。')+'不再使用它时，可改为关闭手动代理，仅本次有效。'};
+      }
+      return null;
+    }
     function profile(){
       if(s.libraryClosed)return info('代理库未打开','先打开本机代理库，再核对已有订阅，避免重复导入。','library');
       if(s.fault||p?.error)return bad('读取异常','配置读取失败，请先核对本机配置和订阅来源。','profiles');
@@ -70,7 +93,7 @@
     }
     function route(){
       if(s.runtimeMissing)return bad('组件缺失','运行组件不完整，请先核对本机安装。','settings');
-      if(!active)return info('未启动','核对配置和主线路后启动内核，系统代理仍需单独确认。','profiles');
+      if(!active)return info('未启动',quick?.action==='migrationConnect'?'可以先核对配置和线路。取消接管时，系统代理保持关闭，已启动的星轨内核会继续运行。':'核对配置和主线路后启动内核，系统代理仍需单独确认。','profiles');
       if(mismatch)return warn('待应用','当前配置或出口尚未确认，请先核对生效设置。','profiles');
       if(s.mode==='direct')return warn('直连模式','回到概览选择规则或全局模式，再测试代理线路。','routes');
       if(!['global','rule'].includes(s.mode)||!named(s.selected))return unknown('待选线','请确认运行模式和当前主线路。','routes');
@@ -107,6 +130,8 @@
       if(s.lease==='owned'||risks.has('proxy'))return warn('归属待核对','代理归属与接管记录尚未核实，请先检查本机设置。','independence');
       if(!off&&!external)return warn('原代理待核对','暂时无法确认原代理和回退端口。请保留原客户端。','independence');
       if(external&&!priorKnown)return warn('原代理待核对','尚未核实当前端口的原监听进程，接管前请检查原代理。','health');
+      if(quick?.action==='migrationConnect')return info('等待确认','点「连接」并确认后，星轨会按当前模式检查线路。无需先试运行。'+
+        (trialReady===true&&t.canStart===true?'也可以选择试运行，到期尝试恢复原设置。':'如果希望定时恢复原设置，可查看试运行条件。'),'transfer');
       if(s.standby?.enabled||s.lanShare?.enabled)return warn('功能占用','试运行前请先停止备用线路守护或局域网共享。','profiles');
       if(!['rule','global'].includes(s.mode)||!p||p.error||p.review||!size(p.available)||!p.available||!size(p.count)||p.available>p.count||s.fault||s.libraryClosed||
         s.runtimeMissing||s.engine!=='native'||!named(s.selected)||risks.has('network')||risks.has('https'))
@@ -121,6 +146,8 @@
         disabled:'登录启动已禁用',missing:'登录启动目标缺失',other:'登录启动项需核对'};
       const note=(Object.hasOwn(login,f.login)?login[f.login]:'登录启动状态未知')+'。';
       const staleLogin=['old','other','missing'].includes(f.login);
+      if(upstream)return warn('仍在访问原端口','星轨或其转发组件与对照端口有 '+f.upstreamCount+' 条 TCP 连接。请保留原客户端，核对线路后再检查。','independence');
+      if(dnsRisk)return warn('系统 DNS 待核对',f.dnsPath==='loopback'?'系统 DNS 指向本机。退出原客户端前，请先核对由哪个程序提供域名解析。':'系统 DNS 使用可能与虚拟网络有关的地址。请先核对解析来源，再决定是否退出原客户端。','independence');
       if(!owned)return row(staleLogin?'warn':'info',staleLogin?'启动项待核对':'尚待验证',note+'星轨接管后，再对比常用应用是否仍访问原端口。',staleLogin?'settings':'independence');
       if(originMissing)return warn('原端口未监听',note+'需要回退时，请先核实原代理是否可用。','recovery');
       if(counts&&f.previousCount>0){
@@ -136,18 +163,19 @@
     function rollback(){
       if(conflict)return warn('先核对记录','打开网络恢复核对设置与备份。不会自动覆盖其他程序的修改。','recovery');
       if(t.phase==='review')return reviewTrial();
-      if(originMissing)return bad('原端口未监听','请先启动并核对原代理，直接恢复原端口可能导致断网。','recovery');
+      if(originMissing)return bad('原端口未监听',quick?.action==='migrationRetire'?'若不再使用原代理，点「退出时停用旧代理」并确认，可保持当前连接。需要回退时，请先启动并核对原代理。':'请先启动并核对原代理，直接恢复原端口可能导致断网。','recovery');
       if(liveTrial)return info('保留原代理','到期会尝试恢复。可提前结束，或核对常用应用后再确认转为正式使用。','transfer');
       if(owned){
         if(s.localRetired)return info('停用旧代理','已选择结束接管时关闭手动代理。需要旧代理时，先检查原客户端。','recovery');
         if(s.proxyRescue==='stopped')return warn('恢复助手停止','请先检查恢复助手状态并核对原代理。','profiles');
-        return info('保留回退路径','正常停止或退出时会尝试恢复原设置。请先确认原代理仍可用。','recovery');
+        return info('保留回退路径',quick?.action==='migrationRetire'?'保留默认设置即可在断开或退出时尝试恢复原代理。若选择「退出时停用旧代理」，当前连接保持不变，结束接管时关闭手动代理并保留地址和例外列表。':'正常停止或退出时会尝试恢复原设置。请先确认原代理仍可用。','recovery');
       }
       if(s.lease==='owned')return unknown('记录待确认','需核对星轨接管记录及本机实际归属。','independence');
       if(t.phase==='restored'&&(external||off))return info('已结束试运行','已收到恢复结果。请确认原设置和常用应用可用。','independence');
       if(t.phase==='failed')return warn('试运行未完成','请核对接管记录和当前系统代理，保留原设置。','health');
       return info('保留原设置','迁移期间保留原配置与客户端。导入不会自动接管系统代理。','recovery');
     }
+    const quick=shortcut();
     const checks={profile,route,trial,independence,rollback};
     const steps=Object.entries(titles).map(([id,title])=>({id,title,...(valid?checks[id]():unavailable())}));
     const [config,line,handoff,independent,back]=steps;
@@ -157,6 +185,7 @@
       if(liveTrial||t.phase==='starting'||s.operation==='trialStart'||tunnel)return handoff;
       if(s.runtimeMissing)return line;
       if(!p||s.libraryClosed||s.fault||p.error||!p.available||config.tone==='unknown'||p.review||s.changedProfile)return config;
+      if(upstream||owned&&dnsRisk)return independent;
       if(!active||problem(line)||line.tone==='unknown')return line;
       if(!owned||problem(handoff))return handoff;
       if(problem(back))return back;
@@ -165,7 +194,7 @@
       return back;
     };
     const focus=next();
-    return {steps,confirmed:steps.filter(v=>v.tone==='good').length,issues:steps.filter(problem).length,
+    return {steps,shortcut:quick,confirmed:steps.filter(v=>v.tone==='good').length,issues:steps.filter(problem).length,
       focus:focus.id,title:focus.text,detail:focus.detail,tone:focus.tone,action:focus.action,label:focus.label};
   }
   if(typeof module!=='undefined'&&module.exports)module.exports=migration;

@@ -441,7 +441,9 @@ namespace Orbit
 #if ORBIT_NATIVE && ORBIT_TUN_NATIVE
                 var review=running&&!s.Uncertain?ReviewProxy(s,ref reviewKey,pending,sequence):null;
 #endif
-                var state=new {sequence,epoch=Volatile.Read(ref epoch),running,mode=p.Mode,lease=proxy,archiveTicket=!test&&proxy=="conflict"&&lease!=null?lease.ArchiveTicket():"",profiles,pinsSupported=true,qualityScoped=true,selectionIds=true,
+                bool manualOff=false;
+                var archiveTicket=!test&&proxy=="conflict"&&lease!=null?lease.ArchiveTicket(out manualOff):"";
+                var state=new {sequence,epoch=Volatile.Read(ref epoch),running,mode=p.Mode,lease=proxy,archiveTicket,manualOff,profiles,pinsSupported=true,qualityScoped=true,selectionIds=true,
                     takeoverKey=reviewKey,
 #if ORBIT_NATIVE && ORBIT_TUN_NATIVE
                     proxyReview=review,
@@ -480,7 +482,7 @@ namespace Orbit
                     defaultPath=running&&p.Mode=="rule"&&s.Applied.UseProvider(s.ProfileId)?
                         s.Nodes.Route(s.Nodes.Routes.Fallback,s.Choices,s.Automatic,s.Observed):new string[0],
                     defaultTarget=running&&p.Mode=="rule"&&s.Applied.UseProvider(s.ProfileId)?s.Nodes.Routes.Fallback:"",
-                    pending,uncertain=running && s.Uncertain,changedProfile=running && s.Updated,version="6.7.9",engine="native",tun=TunSnapshot(s),startedAt=running?s.Usage.Started:0L,
+                    pending,uncertain=running && s.Uncertain,changedProfile=running && s.Updated,version="6.7.10",engine="native",tun=TunSnapshot(s),startedAt=running?s.Usage.Started:0L,
                     network=new {port=p.Port,dns=p.Dns,dnsFilter=p.DnsFilter,ipv6=p.IPv6,closeOld=p.CloseOld,rules=p.Rules},
                     applied=running?new {dns=s.Applied.Dns,ipv6=s.Applied.IPv6,useProvider=s.Applied.UseProvider(s.ProfileId)}:null};
                 Post(new {type="clientState",state});
@@ -587,7 +589,7 @@ namespace Orbit
                 }
                 return;
             }
-            if (action=="state") { Task.Run((Action)State); return; }
+            if (action=="state") { Task.Run(delegate{ObserveProxySwitch(false);State();}); return; }
 #if ORBIT_NATIVE
             if(action=="ruleMerge"){PreviewMerge(msg);return;}
 #endif
@@ -818,7 +820,7 @@ namespace Orbit
 #endif
                         touchedProxy=false;
                         proxy=lease.Status;
-                        result="已归档旧备份，Windows 代理保持现状。";
+                        result=proxy=="off"?"旧记录已归档，系统代理仍关闭。点「连接」可直接使用星轨。":"已归档旧备份，Windows 代理保持现状。";
                     }
                 } else if (action=="retireLocal") {
                     // Only a manual choice for the exact, already active lease
@@ -1510,6 +1512,31 @@ namespace Orbit
             long next=SubscriptionRefresh.ScheduledAt(p,p.Updated,retry);
             return next>0 && now>=next;
         }
+        // Keep the home screen and the manual recheck in step with a user
+        // switching clients. Never run the 15 s guard, restore settings or
+        // start a takeover from this path. A guard must observe drift first.
+        private bool ObserveProxySwitch(bool heartbeat=true)
+        {
+            if (lease==null || test || !ready || ended || exiting || Volatile.Read(ref busy)!=0 ||
+                !Monitor.TryEnter(changes)) return false;
+            try {
+                if (ended || exiting || Volatile.Read(ref busy)!=0) return false;
+#if ORBIT_PROXY_WATCH && ORBIT_TUN_NATIVE
+                if (Volatile.Read(ref proxyGuard)!=null) return false;
+#endif
+#if ORBIT_NATIVE && ORBIT_TUN_NATIVE
+                if (TimedHandoff) return false;
+#endif
+                var prior=proxy;
+                if (prior=="recoverable" || !heartbeat && touchedProxy) return false;
+                var current=lease.Status;
+                if (current==prior) return false;
+                if (touchedProxy && current=="recoverable") RefreshProxyOwnership();
+                else proxy=current;
+                return proxy!=prior;
+            } finally { Monitor.Exit(changes); }
+        }
+
         private void Heartbeat(object unused)
         {
             if (ended || !ready || Interlocked.CompareExchange(ref tick,1,0)!=0) return;
@@ -1532,7 +1559,10 @@ namespace Orbit
                     if (pendingChange!=null && now>=changesExpiry) pendingChange=null;
                     if (pendingSources!=null && now>=pendingSources.Expires) pendingSources=null;
                 }
-                if (now-lastChecked<15000 && now>=lastChecked) return;
+                if (now-lastChecked<15000 && now>=lastChecked) {
+                    if(ObserveProxySwitch() || proxy=="conflict")State();
+                    return;
+                }
                 lastChecked=now;
                 if (lease!=null) {
 #if ORBIT_PROXY_WATCH && ORBIT_TUN_NATIVE

@@ -1,6 +1,7 @@
 #if ORBIT_NATIVE && ORBIT_TUN_NATIVE
 using System;
 using System.Diagnostics;
+using System.Net.NetworkInformation;
 using System.Threading;
 
 namespace Orbit
@@ -77,9 +78,62 @@ namespace Orbit
     }
 
 #if !ORBIT_INDEPENDENCE_TEST
+#if ORBIT_COMPAT
+    internal sealed partial class NativeEngine
+    {
+        // The previous generation can still serve existing connections while
+        // a replacement is active. Never block a worker transition for a read.
+        internal int[] IndependenceWorkers()
+        {
+            if(!Monitor.TryEnter(gate,50))return null;
+            try{
+                if(!Running||uncertainWorkers||refreshingWorkers)return null;
+                var ids=new System.Collections.Generic.List<int>(4);
+                var old=interop==null?null:interop.Draining;
+                foreach(var batch in new[]{interop,old}){
+                    if(batch==null)continue;
+                    if(batch.Vless!=null)ids.Add(batch.Vless.LiveId);
+                    var hy=batch.HyOwner as CompatWorker;
+                    if(hy!=null)ids.Add(hy.LiveId);
+                }
+                return ids.ToArray();
+            }finally{Monitor.Exit(gate);}
+        }
+    }
+#endif
     internal sealed partial class StandaloneController
     {
         private readonly IndependenceProbe independenceProbe=new IndependenceProbe();
+
+        private IndependenceProbe.Facts ReadIndependenceSnapshot()
+        {
+            var s=active;
+            var f=ReadIndependenceFacts();
+            if(f==null||f.Unstable)return f;
+#if ORBIT_COMPAT
+            if(f.Running)f.WorkerPids=s==null||s.Native==null?null:s.Native.IndependenceWorkers();
+#endif
+            try{
+                // GetBestInterfaceEx consults the local routing table only.
+                // Split routes or a changing uplink cannot support a verdict.
+                uint index=TunBestInterface(1,1,1,1);
+                if(index!=0&&TunBestInterface(223,5,5,5)==index){
+                    foreach(var nic in NetworkInterface.GetAllNetworkInterfaces()){
+                        if(nic.OperationalStatus!=OperationalStatus.Up||
+                           nic.NetworkInterfaceType==NetworkInterfaceType.Loopback||
+                           !nic.Supports(NetworkInterfaceComponent.IPv4))continue;
+                        var ip=nic.GetIPProperties();
+                        var v4=ip.GetIPv4Properties();
+                        if(v4==null||v4.Index!=index)continue;
+                        if(f.Uplink!=0){f.Uplink=0;break;}
+                        f.DnsPath=IndependenceProbe.ClassifyDns(ip.DnsAddresses);
+                        f.Uplink=index;
+                    }
+                }
+            }catch{f.Uplink=0;}
+            if(active!=s||Live(s)!=f.Running||Volatile.Read(ref epoch)!=f.Epoch)f.Unstable=true;
+            return f;
+        }
 
         private IndependenceProbe.Facts ReadIndependenceFacts()
         {
@@ -113,7 +167,7 @@ namespace Orbit
         internal object InspectIndependence(int ticket=0)
         {
             if(test||ended||exiting||!ready)return null;
-            try{return independenceProbe.Capture(ReadIndependenceFacts,ticket);}
+            try{return independenceProbe.Capture(ReadIndependenceSnapshot,ticket);}
             catch{return null;}
         }
         internal bool CanInspectIndependenceApps(int ticket)

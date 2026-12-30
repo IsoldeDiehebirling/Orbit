@@ -691,6 +691,122 @@ namespace Orbit
             }
         }
 
+        internal static void VerifyDisabledPeer(int closedPort)
+        {
+            // Keep a now-closed endpoint in the simulated Windows settings.
+            // The real review path must offer a fresh connection without
+            // looking for an owner of the disabled address.
+            var f=new TrialFixture(false,"127.0.0.1:"+closedPort);
+            using(var c=new StandaloneController(f,nativePeer:true)){
+                c.State();
+                var state=f.LastState;
+                var view=(Map)state["proxyReview"];
+                CheckTrial(S(state,"lease")=="off"&&Get(view,"ready",false)&&!Get(view,"local",true)&&
+                    Get(view,"port",-1)==0&&S(view,"name")==""&&S(state,"takeoverKey").Length==32,
+                    "disabled closed peer is not a prerequisite for a new connection");
+                CheckTrial(Get(c.Answer(c.OrdinaryRequest(),direct:true),"ok",false)&&c.lease.Owned,
+                    "manual connection after closing the old listener");
+                CheckTrial(Get(c.Answer(c.OrdinaryRequest("stop"),direct:true),"ok",false)&&!c.Running,
+                    "stop after closed peer connection");
+                Returned(f,"disabled closed peer address restored");
+            }
+        }
+
+        private static void IndependentConnections()
+        {
+            foreach(string endpoint in new[]{"","127.0.0.1:7897"}){
+                var f=new TrialFixture(false,endpoint){Prior=null};
+                // Start a second real local engine against the same host and
+                // vault. A clean disconnect must leave no recovery debt.
+                for(int run=0;run<2;run++)using(var c=new StandaloneController(f)){
+                    int writes=run*2;
+                    CheckTrial(c.proxy=="off"&&c.lease.ReadLocalTargets().Count==0&&c.Running&&
+                        f.Host.Writes==writes&&f.Host.Records.Stored==null,"off start reserves no stale endpoint");
+                    if(run==0&&endpoint!=""){
+                        var review=c.ProxyConfirmation(c.OrdinaryRequest());
+                        f.Host.Values[0]=ProxyLease.Raw.Dword(1);
+                        f.Host.Adopt();
+                        CheckTrial(review!=null&&!review()&&f.Host.Writes==0&&f.Preflights==0,
+                            "external re-enable invalidates off confirmation before probing");
+                        f.Host.Reset(f.Before);
+                    }
+                    int port=c.active.Port;
+                    string local="127.0.0.1:"+port;
+                    CheckTrial(Get(c.Answer(c.OrdinaryRequest(),direct:true),"ok",false)&&
+                        c.lease.Owned&&c.active.AcquiredProxy&&S(f.LastState,"lease")=="owned"&&
+                        f.Host.Effective=="http="+local+";https="+local&&f.Host.Writes==writes+1&&
+                        f.Host.SavedBeforeWrite&&f.Greets==writes+2&&f.Preflights==run+1&&f.PriorCalls==0,
+                        "ordinary off connection uses its own checked port without an old listener");
+                    CheckTrial(Get(c.Answer(c.OrdinaryRequest("stop"),direct:true),"ok",false)&&
+                        !c.Running&&c.proxy=="off"&&S(f.LastState,"lease")=="off"&&!c.touchedProxy&&
+                        !f.Host.Records.Held&&f.Host.Records.Stored==null&&f.Host.Writes==writes+2&&
+                        f.Host.Notices==writes+2&&ProxyLease.Equal(f.Before,f.Host.Values)&&f.PriorCalls==0,
+                        "disconnect restores disabled settings exactly and releases ownership");
+                }
+            }
+        }
+
+        private static void IndependentRetry()
+        {
+            var f=new TrialFixture(false){Prior=null};
+            using(var c=new StandaloneController(f)){
+                f.OnPreflight=ct=>{throw new FormatException("检测目标不可达。");};
+                CheckTrial(!Get(c.Answer(c.OrdinaryRequest(),direct:true),"ok",false)&&c.Running&&
+                    !c.touchedProxy&&c.proxy=="off"&&f.Host.Records.Stored==null&&
+                    f.Host.Writes==0&&f.Host.Notices==0&&f.Preflights==1&&f.PriorCalls==0&&
+                    ProxyLease.Equal(f.Before,f.Host.Values),"failed preflight leaves Windows off");
+                f.OnPreflight=null;
+                CheckTrial(Get(c.Answer(c.OrdinaryRequest(),direct:true),"ok",false)&&c.lease.Owned&&
+                    f.Preflights==2&&f.PriorCalls==0,"retry checks the selected route again");
+                CheckTrial(Get(c.Answer(c.OrdinaryRequest("stop"),direct:true),"ok",false),"disconnect after retry");
+                Returned(f,"retry returns to original disabled state");
+            }
+        }
+
+        private static void ExternalDisable()
+        {
+            var f=new TrialFixture();
+            using(var c=new StandaloneController(f)){
+                CheckTrial(Get(c.Answer(c.OrdinaryRequest(),direct:true),"ok",false),"connection before disable");
+                int inspected=f.PriorCalls;
+                f.Prior=null;
+                f.Host.Values[0]=ProxyLease.Raw.Dword(0);
+                f.Host.Adopt();
+                var disabled=ProxyLeaseTest.Host.Clone(f.Host.Values);
+                CheckTrial(inspected>0&&c.ObserveProxySwitch(),"heartbeat notices an external switch change");
+                c.State();
+                CheckTrial(S(f.LastState,"lease")=="conflict"&&S(f.LastState,"archiveTicket").Length==32&&
+                    Get(f.LastState,"manualOff",false)&&c.ProxyConfirmation(c.OrdinaryRequest())==null&&
+                    f.Host.Writes==1&&f.Host.Records.Archived.Count==0,
+                    "external disable offers review but never automatic reactivation");
+                var archive=c.OrdinaryRequest("archiveProxy");
+                CheckTrial(Get(c.Answer(archive,direct:true),"ok",false)&&c.Running&&c.proxy=="off"&&
+                    !c.touchedProxy&&f.Host.Writes==1&&f.Host.Notices==1&&
+                    !Get(f.LastState,"manualOff",true)&&S(f.LastState,"archiveTicket")==""&&
+                    ProxyLease.Equal(disabled,f.Host.Values)&&f.Host.Records.Archived.Count==1&&
+                    f.Host.Records.Stored==null&&c.ProxyConfirmation(archive)==null,
+                    "confirmed archive keeps local engine alive and Windows off without a write");
+                CheckTrial(Get(c.Answer(c.OrdinaryRequest(),direct:true),"ok",false)&&c.lease.Owned&&
+                    f.Host.Writes==2&&f.Preflights==2&&f.PriorCalls==inspected,
+                    "new confirmation reconnects after archive without the original listener");
+                // The saved before-image is now the exact same disabled
+                // endpoint. A second toggle is a return to that saved state.
+                f.Host.Values[0]=ProxyLease.Raw.Dword(0);
+                f.Host.Adopt();
+                CheckTrial(c.ObserveProxySwitch()&&c.proxy=="off"&&!c.touchedProxy&&c.Running&&
+                    f.Host.Writes==2&&f.Host.Notices==2&&f.Host.Records.Stored==null&&
+                    f.Host.Records.Archived.Count==2&&ProxyLease.Equal(disabled,f.Host.Values),
+                    "second disable reconciles identical saved state without a system write");
+                CheckTrial(Get(c.Answer(c.OrdinaryRequest(),direct:true),"ok",false)&&c.lease.Owned&&
+                    f.Host.Writes==3&&f.Preflights==3&&f.PriorCalls==inspected,
+                    "second disable still permits a fresh confirmation");
+                CheckTrial(Get(c.Answer(c.OrdinaryRequest("stop"),direct:true),"ok",false)&&!c.Running&&
+                    c.proxy=="off"&&f.Host.Writes==4&&f.Host.Records.Stored==null&&
+                    f.Host.Records.Archived.Count==2&&ProxyLease.Equal(disabled,f.Host.Values),
+                    "next disconnect preserves the newer disabled state");
+            }
+        }
+
         private static void OrdinaryRaces()
         {
             foreach(string phase in new[]{"power","lateCancel","notify","missing","expired","login","tunnel"}){
@@ -1113,6 +1229,9 @@ namespace Orbit
             ProtectedReturn();
             HandoffRaces();
             OrdinaryConfirmation();
+            IndependentConnections();
+            IndependentRetry();
+            ExternalDisable();
             OrdinaryRaces();
             DisplayHandoffs();
             TrayHandoffs();
@@ -1161,6 +1280,7 @@ namespace Orbit
                 }finally{peer.StandardInput.Close();}
                 Check(peer.WaitForExit(6000)&&peer.ExitCode==0,"private peer closed");
                 Check(!saved.Same(TrialListener.Inspect(port,4)),"closed native port is not reused");
+                StandaloneController.VerifyDisabledPeer(port);
             }
         }
 

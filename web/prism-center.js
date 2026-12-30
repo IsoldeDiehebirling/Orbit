@@ -193,12 +193,32 @@ window.PrismCenter=({root,client,post,make,btn,icon,label,model,action,notify,sc
     if(showReport)setBrief(true);
     animation();inspect();schedule('center');
   }
+  function migrationPlan(s,f,rows){
+    const state={...s,private:!!(client.private||s.private),preferred:client.profile?.id||s.preferred};
+    return window.PrismMigrationModel({state,local:f,rows,now:mom(),trialReady:canTry(s)});
+  }
   function go(target){
     if(!working())return;
     if(target==='refresh'){inspect();return}
     if(target==='health'||target==='migration'||target==='recovery'||target==='diagnostics'||target==='transfer'){switchTab(target==='recovery'?'repair':target,true);return}
     if(waiting||dnsJob)return;
     const s=status();
+    if(target==='migrationConnect'||target==='migrationRetire'){
+      if(section!=='migration'||hold()||requested||error||migration.running()||client.dialog?.open)return;
+      // A link in the checklist grants nothing. Re-evaluate the current
+      // session on click, then use the original confirmation and its checks.
+      if(migrationPlan(s,fresh(s),report(s)).shortcut?.action!==target){
+        tell('当前状态已变化，请重新检查。','warn');draw();return;
+      }
+      dismiss();
+      if(target==='migrationConnect'){action('migrationConnect');return}
+      client.proxyAction();
+      client.confirmLocalExit();
+      if(client.dialog?.open&&client.callback?.action!=='retireLocal'){
+        client.close();notify('本次退出设置已变化，请重新检查。','warn');
+      }
+      return;
+    }
     if(target==='proxy'){
       if(s.trial?.active||active(s.trial)){switchTab('repair',true);return}
       if(hold())return;
@@ -558,6 +578,8 @@ window.PrismCenter=({root,client,post,make,btn,icon,label,model,action,notify,sc
       '进程变化时先打开原代理，再重试恢复。再次试运行需重新确认。');
     if(p.tun)return explain('tun','撤销星轨的临时路由和网卡 DNS。隧道连接可能断开，内核继续运行。',
       '回到代理页检查网卡状态。需要隧道时可重新开启 TUN。');
+    if(s.lease==='conflict'&&s.manualOff&&s.archiveTicket)
+      return explain('archive','Windows 已关闭手动代理。归档旧记录会保留开关、地址和例外。','归档后可在概览点「连接」，无需重新开启旧客户端。');
     if(s.lease==='conflict')return s.archiveTicket?
       explain('archive','下一步可归档旧备份，保留当前 Windows 代理。','归档后不会自动还原旧代理。仍需旧配置时先取消，核对当前代理。'):
       explain('conflict','仅核对当前代理和监听端口，不覆盖其他程序的设置。','先确认由哪个客户端管理代理，再回来重新检查。');
@@ -645,7 +667,7 @@ window.PrismCenter=({root,client,post,make,btn,icon,label,model,action,notify,sc
   function draw(){
     if(!sheet.open)return;
     const s=status(),t=s.trial||{},f=fresh(s),rows=['diagnostics','health','migration'].includes(section)?report(s):null;
-    const journey=section==='migration'?window.PrismMigrationModel({state:s,local:f,rows,now:mom(),trialReady:canTry(s)}):null;
+    const journey=section==='migration'?migrationPlan(s,f,rows):null;
     const healthData=section==='health'?window.PrismHealthModel({state:s,rows,now:mom(),local:f,
       latency:healthReading?.(model()),canDns:canDns&&dnsReady(s),
       dnsOutcome:dnsOutcome?.scope===route(s)?dnsOutcome:null}):null;
@@ -666,11 +688,6 @@ window.PrismCenter=({root,client,post,make,btn,icon,label,model,action,notify,sc
       else if(section==='health')health.render(healthData,{s,loading:!!requested,error,hold:hold(),dnsJob,privateMode:client.private||s.private});
       else repair(s,f,t);
       content.scrollTop=top;
-      if(section==='migration'){
-        const rail=content.querySelector('.xm-steps'),choice=rail?.querySelector('[aria-pressed=true]');
-        if(choice&&rail.scrollWidth>rail.clientWidth)
-          rail.scrollLeft+=choice.getBoundingClientRect().left-rail.getBoundingClientRect().left+(choice.offsetWidth-rail.clientWidth)/2;
-      }
       if(restore&&!focused.isConnected){
         const replacement=Array.from(sheet.querySelectorAll('[data-key]')).find(b=>b.dataset.key===restore&&!b.disabled);
         (replacement||buttons[section]||returnLink).focus({preventScroll:true});
@@ -681,7 +698,10 @@ window.PrismCenter=({root,client,post,make,btn,icon,label,model,action,notify,sc
   function sync(allowed){
     visible=!!allowed&&capable;
     entry.toggleAttribute('hidden',!visible);healthEntry.toggleAttribute('hidden',!visible);
-    assistant.toggleAttribute('hidden',!visible||status().lease!=='external'||client.private||status().private||!!status().trial?.active);
+    const current=status(),canMigrate=current.lease==='external'||current.lease==='off'&&current.profiles?.length||
+      current.lease==='owned'&&!current.localRetired&&validTicket(current.localExitTicket);
+    assistant.toggleAttribute('hidden',!visible||!canMigrate||client.private||current.private||current.parallel||current.testing||
+      current.readOnly||active(current.trial)||current.trial?.phase==='starting');
     if(!visible||!foreground||document.hidden){
       if(sheet.open)dismiss(false);animation();return;
     }

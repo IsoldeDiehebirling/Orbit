@@ -52,6 +52,7 @@ docs/screenshots/every679night.png
 docs/screenshots/first679.png
 docs/screenshots/line-comparison.png
 docs/screenshots/network-activity.png
+docs/screenshots/orbit-6.7.10.png
 docs/screenshots/overview-dark.png
 docs/screenshots/overview-light.png
 docs/screenshots/professional-view.png
