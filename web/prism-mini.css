@@ -143,3 +143,79 @@ body.prism-ready.compact #mini{
   }
 }
 
+
+/* 6.7 · compact status and the local data path have distinct labels. */
+body.prism-ready.compact #mini {
+  & .mini-rates>div:focus-visible{outline:2px solid var(--cyan);outline-offset:-2px}
+  --mini-owner:var(--muted);--mini-owner-bg:var(--mini-over);
+  & header{gap:12px;padding-inline:13px 7px}
+  & .brand{gap:6px}
+  & .brand b{letter-spacing:.07em}
+  & #miniOwner{
+    color:var(--mini-owner);background:var(--mini-owner-bg);font-size:11.5px;line-height:20px;
+    white-space:nowrap;text-overflow:ellipsis;overflow:hidden;max-width:33vw;padding-inline:8px;border-radius:8px;
+    box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--mini-owner) 12%,transparent)
+  }
+  & #miniOwner[data-tone=warn]{--mini-owner:light-dark(#935511,#ffcb85);--mini-owner-bg:light-dark(#ffeac3bf,#ffbc5419)}
+  & #miniOwner[data-tone=on]{--mini-owner:light-dark(#007756,#59edc3);--mini-owner-bg:light-dark(#00a88a17,#56ffcf15)}
+  & .mini-route{padding-inline:16px}
+  & .mini-places{font-size:12px;gap:6px}
+  &[data-masked] .mini-places :is(svg,#miniTo){display:none}
+  & .mini-rates{background:none;border:0;box-shadow:none;border-radius:0;gap:7px;margin-inline:9px}
+  & .mini-rates::after{display:none}
+  & .mini-rates>div{
+    border-radius:15px;isolation:isolate;
+    box-shadow:inset 0 1px 0 var(--mini-edge),inset 0 0 0 1px var(--mini-hair),0 4px 10px -6px #20376b20;
+    background:radial-gradient(ellipse at 92% 100%,color-mix(in srgb,var(--mini-chart) 12%,transparent),transparent 75%),var(--mini-card)
+  }
+  & .mini-rates canvas{height:35px;margin:-24px 0 0 auto;width:76px}
+  & .mini-rates small{white-space:nowrap}
+  &[data-flow=waiting] .mini-rates strong,&[data-flow=idle] .mini-rates strong{color:var(--muted);font-weight:500}
+  & #miniLatency[aria-label]{min-width:0}
+  @media(max-width:384px){
+    & header{gap:9px;padding-inline:9px 5px}
+    & .brand b{display:none}
+    & .mini-rates{gap:5px;margin-inline:6px}
+    & .mini-rates>div{padding-inline:9px}
+  }
+  @media(max-width:322px){
+    & .brand{display:none}
+    & header{gap:6px}
+    & .mini-rates small{font-size:10px}
+    & .mini-route{padding-inline:11px}
+  }
+  @media(max-height:166px){
+    & .mini-rates canvas{height:28px}
+  }
+  @media(max-height:145px){
+    & .mini-rates canvas{margin-top:-20px;height:25px}
+  }
+  @media(forced-colors:active){
+    & #miniOwner,& .mini-rates>div{outline:1px solid CanvasText;outline-offset:-1px}
+    & .mini-rates{border:0}
+  }
+}
+@media(hover:hover) {
+  body.prism-ready.compact #mini .mini-rates>div:hover{
+    box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--mini-chart) 43%,transparent),0 4px 12px -8px var(--mini-chart)
+  }
+}
+@media(prefers-reduced-motion:no-preference){
+  body.prism-ready.compact:not([data-prism-still]) #mini {
+    & .mini-rates>div,& #miniOwner{transition:box-shadow .18s ease-out,background-color .2s,color .2s}
+    & #miniPin svg{transition:transform .2s cubic-bezier(.2,.78,.3,1.4)}
+    & #miniPin[aria-pressed=true] svg{transform:rotate(-14deg)}
+    & .mini-route,& .mini-rates>div{animation:miniRise67 .21s ease-out both}
+    & #miniUp{animation-delay:.04s}
+  }
+  @keyframes miniRise67{from{opacity:.4;transform:translateY(3px)}}
+}
+body.prism-ready.compact[data-prism-still] #mini .title-buttons button{transition:none;scale:1}
+
+@media(min-width:394px) {
+  body.prism-ready.compact #mini .mini-rates>div[data-peak]:not([data-peak=""]):is(:hover,:focus-visible){
+    & canvas{visibility:hidden}
+    &::after{content:"30 秒峰值\A" attr(data-peak);position:absolute;right:10px;top:50%;transform:translateY(-50%);
+      color:var(--muted);font-size:11px;font-weight:520;line-height:1.65;white-space:pre;text-align:right}
+  }
+}

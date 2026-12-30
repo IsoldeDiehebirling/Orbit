@@ -192,6 +192,13 @@ namespace Orbit
             return "";
         }
 
+        // Migration must distinguish source names (e.g. HK) from display
+        // labels generated for them. Never send source names to the WebView.
+        internal bool MatchesOriginalNode(int index,string name)
+        {
+            return index>=0&&index<sourceNames.Length&&sourceNames[index]==name;
+        }
+
         internal bool Accepts(string name)
         {
             return !String.IsNullOrWhiteSpace(name) && (Groups.ContainsKey(name) || Names.Contains(name));

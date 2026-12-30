@@ -12,7 +12,10 @@ window.PrismHub=function({root,model,make,btn,icon,label,metrics,available,notif
     ['appTraffic',1,'appgraph','teal','应用流量','按应用查看用量','程序 进程 用量 连接 app traffic tcp udp'],
     ['lineCheck',1,'signal','blue','线路优选','多轮对比稳定性','节点 延迟 测速 对比 测试 ping speed'],
     ['profileCompare',3,'compare','orange','配置对比','查看版本差异','订阅 对照 比较 更新 历史 回退 还原 compare diff'],
+    ['migration',1,'branches','violet','迁移助手','从导入到独立运行','迁移 兼容 接管 回退 原代理 clash verge 旧端口'],
     ['center',1,'shield','blue','接管与诊断','迁移与限时试运行','系统代理 迁移 切换 clash windows 开始 试用'],
+    ['trend',1,'pulse','blue','线路趋势','查看延迟、成功率与时段变化','智能连接 质量 趋势 延迟 检测 历史 trend latency'],
+    ['health',1,'pulse','teal','网络健康中心','本机检查与应用连接质量','健康 网络 恢复 故障 诊断 internet health'],
     ['diagnostics',1,'pulse','teal','智能诊断','检查线路与 DNS','自检 测试 连通性 dns 测试 检测 健康'],
     ['report',1,'note','violet','诊断摘要','查看或复制脱敏结果','分享 摘要 报告 核对 支持 隐私 诊断 状态'],
     ['independence',1,'popout','blue','独立运行检查','核对原代理与启动项','本机 状态 登录 应用 进程 clash verge mihomo 原代理 端口 检查'],
@@ -57,16 +60,62 @@ window.PrismHub=function({root,model,make,btn,icon,label,metrics,available,notif
     refs.search.value='';category=0;refresh();
     if(keepFocus)refs.search.focus({preventScroll:true});
   }
+  // The hero artwork is decorative, independent of proxy state. A single static
+  // SVG preserves crisp strokes at fractional Windows scaling without new timers.
+  const orbitArt=`<svg class="ph-orbit" viewBox="0 0 360 258" fill="none" aria-hidden="true" focusable="false">
+    <defs>
+      <radialGradient id="ph-air" cx=".5" cy=".5" r=".5">
+        <stop stop-color="#67eaff" stop-opacity=".86"/><stop offset=".57" stop-color="#4bbaff" stop-opacity=".35"/><stop offset="1" stop-color="#5394ff" stop-opacity="0"/>
+      </radialGradient>
+      <radialGradient id="ph-planet" cx=".28" cy=".17" r=".92">
+        <stop stop-color="#f3ffff"/><stop offset=".11" stop-color="#b7f5ff"/><stop offset=".26" stop-color="#46ceff"/>
+        <stop offset=".48" stop-color="#158aff"/><stop offset=".71" stop-color="#1253eb"/>
+        <stop offset=".87" stop-color="#3137c6"/><stop offset=".98" stop-color="#9191ff"/><stop offset="1" stop-color="#daeaff"/>
+      </radialGradient>
+      <linearGradient id="ph-ring" x1=".1" y1=".5" x2=".9" y2=".5">
+        <stop stop-color="#fff"/><stop offset=".52" stop-color="#adf5ff"/><stop offset=".86" stop-color="#fff"/>
+      </linearGradient>
+      <linearGradient id="ph-light" x1=".3" y1=".06" x2=".62" y2=".9">
+        <stop stop-color="white" stop-opacity=".32"/><stop offset=".63" stop-color="#f6fcff" stop-opacity=".04"/><stop offset="1" stop-color="#e4e7ff" stop-opacity=".52"/>
+      </linearGradient>
+      <radialGradient id="ph-shadow"><stop stop-color="#344ddf" stop-opacity=".37"/><stop offset="1" stop-color="#4685ff" stop-opacity="0"/></radialGradient>
+      <radialGradient id="ph-star"><stop stop-color="white"/><stop offset=".25" stop-color="#cefcff"/><stop offset="1" stop-color="#a8fdff" stop-opacity="0"/></radialGradient>
+    </defs>
+    <g transform="translate(182 126)">
+      <ellipse rx="174" ry="151" fill="url(#ph-air)"/>
+      <ellipse rx="101" ry="18" cy="88" fill="url(#ph-shadow)"/>
+      <g stroke="currentColor" stroke-width=".9">
+        <circle r="128" opacity=".14"/><circle r="100" stroke-dasharray="2 5" opacity=".28"/>
+        <ellipse rx="174" ry="67" transform="rotate(-25)" opacity=".24"/>
+        <ellipse rx="160" ry="55" transform="rotate(-25)" opacity=".12"/>
+      </g>
+      <g fill="white"><circle cx="-149" cy="40" r="3"/><circle cx="88" cy="-93" r="2.8"/><circle cx="98" cy="43" r="2.6"/>
+        <path d="M-83 -68q0 6 6 6-6 0-6 6 0-6-6-6 6 0 6-6M128 -4q0 6 6 6-6 0-6 6 0-6-6-6 6 0 6-6"/>
+      </g>
+      <ellipse rx="129" ry="35" stroke="white" stroke-width="2.4" opacity=".85" transform="rotate(-25)"/>
+      <circle r="74" fill="url(#ph-planet)" stroke="#fdffff" stroke-opacity=".65" stroke-width="1.5"/>
+      <g stroke="url(#ph-light)" stroke-width="1.25" transform="rotate(-25)">
+        <ellipse rx="38" ry="74"/><ellipse rx="74" ry="36"/>
+        <path d="M-60 -43Q-10 -23 60 -43M-59 44Q0 25 59 44"/>
+      </g>
+      <g transform="rotate(-25)">
+        <path d="M-128 4C-119 54 119 50 128 4" stroke="#161ee0" opacity=".18" stroke-width="5"/>
+        <path d="M-129 0a129 35 0 0 0 258 0" stroke="url(#ph-ring)" stroke-width="3.2"/>
+        <path d="M-137 0a137 42 0 0 0 274 0" stroke="#f2fcff" stroke-width=".95" opacity=".55"/>
+        <circle cx="113" cy="17" r="23" fill="url(#ph-star)"/><circle cx="113" cy="17" r="6" fill="white"/>
+      </g>
+    </g>
+  </svg>`;
   function mount(screen){
     page=make('div','pm-scroll ph-page');
-    const content=make('div','ph-content'),banner=make('div','ph-banner'),primary=make('section','ph-surface ph-presence'),
-      account=make('section','ph-surface ph-account');
+    const content=make('div','ph-content'),banner=make('div','ph-banner'),primary=make('section','ph-presence'),
+      account=make('section','ph-account'),overview=make('div','ph-surface ph-glance');
     primary.setAttribute('aria-label','当前网络');
-    primary.innerHTML='<div class="ph-orbit" aria-hidden="true"><i></i><i></i><i></i><b></b><span></span></div>'+
+    primary.innerHTML=orbitArt+
       '<div class="ph-tint"><span class="ph-lamp"></span><span class="ph-owner"></span></div>'+
       '<h3></h3><p class="ph-caption"></p><div class="ph-steps"></div>';
     const jump=control('ph-primary','接管与诊断','center'),alt=control('ph-quiet','独立运行检查','independence');
-    jump.append(svg('chevron',13));$('.ph-steps',primary).append(jump,alt);
+    jump.append(svg('chevron',14));$('.ph-steps',primary).append(jump,alt);
     const accountTop=make('div','ph-account-top'),accountName=make('span','ph-account-title','当前配置');
     const manage=control('ph-quiet ph-manage','管理','subs');manage.append(svg('chevron',13));
     accountTop.append(svg('stack',17),accountName,manage);
@@ -74,7 +123,7 @@ window.PrismHub=function({root,model,make,btn,icon,label,metrics,available,notif
       used=make('span',''),due=make('span',''),foot=make('div','ph-bottom');
     meta.append(used,due);foot.append(meta,meter);account.append(accountTop,title,info,foot);
     banner.append(primary,account);
-    const stats=make('section','ph-surface ph-stats');
+    const stats=make('section','ph-stats');
     stats.setAttribute('aria-label','星轨内核概况');
     const cells=[['pulse','内核','activity'],['switches','分流模式','editNetwork'],['download','下载','activity'],['upload','上传','activity']].map(([g,n,a])=>{
       const b=btn('ph-cell',a),v=make('b'),unit=make('small'),desc=make('span','ph-cell-desc');
@@ -84,7 +133,7 @@ window.PrismHub=function({root,model,make,btn,icon,label,metrics,available,notif
     const favorites=make('section','ph-favorites'),head=make('div','ph-order'),organize=control('ph-quiet','自定'),
       reset=control('ph-quiet','恢复默认'),tiles=make('div','ph-tiles');
     const heading=make('h3','','常用工具'),hint=make('span','ph-hint');
-    head.append(heading,hint,reset,organize);favorites.append(head,tiles);
+    organize.append(svg('switches',15));head.append(heading,hint,reset,organize);favorites.append(head,tiles);
     organize.onclick=()=>{editing=!editing;refresh()};
     reset.onclick=()=>{pins=defaults.slice();save();refresh();organize.focus()};
     const tools=make('section','ph-tools'),row=make('div','ph-order'),filters=make('div','ph-filters'),
@@ -104,7 +153,7 @@ window.PrismHub=function({root,model,make,btn,icon,label,metrics,available,notif
     announce.setAttribute('role','status');announce.setAttribute('aria-live','polite');
     const resetFilter=control('ph-quiet','显示全部工具');resetFilter.onclick=()=>clearSearch(true);
     empty.append(svg('search',24),make('b','','没找到符合条件的工具'),resetFilter);
-    tools.append(row,bucket,empty,announce);content.append(banner,stats,favorites,tools);
+    tools.append(row,bucket,empty,announce);overview.append(banner,stats);content.append(overview,favorites,tools);
     page.append(content);screen.replaceChildren(page);
     refs={content,primary,jump,alt,title,info,meter,meta,used,due,manage,cells,accountName,organize,reset,
       favorites,tiles,hint,search,clear,tabs,bucket,empty,lookup,announce,tools};
@@ -192,12 +241,13 @@ window.PrismHub=function({root,model,make,btn,icon,label,metrics,available,notif
     switch(item.id){
       case 'profileCompare':case 'appTraffic':case 'ruleLab':case 'lineCheck':
         return normal&&available(item.id,m);
-      case 'diagnostics':case 'repair':case 'center':case 'report':
+      case 'migration':case 'health':case 'diagnostics':case 'repair':case 'center':case 'report':
         return !!m.s&&!m.parallel&&!s.testing&&available('center');
       case 'independence':case 'storage':
         return !!m.s&&!m.parallel&&!s.testing&&available(item.id);
       case 'standby':return normal&&!!s.standby&&s.engine==='native'&&!s.testing;
       case 'softwareUpdate':return !!m.s&&!m.parallel&&!s.testing&&available(item.id);
+      case 'trend':return normal&&!s.readOnly&&!s.testing&&!s.private&&!!s.profiles?.length;
       case 'ruleEdit':return normal&&available(item.id)&&!s.readOnly&&!s.testing&&!s.private&&s.engine==='native'&&typeof s.network?.rules==='string';
       case 'profiles':case 'editNetwork':case 'connections':case 'analytics':case 'add':return normal;
       case 'verge':return normal&&!s.testing;
@@ -233,12 +283,12 @@ window.PrismHub=function({root,model,make,btn,icon,label,metrics,available,notif
     row.dataset.tool=id;row.dataset.color=color;
     const trigger=btn('ph-launch',id,title);trigger.dataset.control='launch';
     const copy=make('span','ph-tool-copy');copy.append(make('b','',title),make('small','',detail));
-    trigger.append(svg(glyph,pinned?23:18,'ph-glyph'),copy);
-    if(!pinned&&!editing)trigger.append(svg('chevron',14));
+    trigger.append(svg(glyph,pinned?24:19,'ph-glyph'),copy);
+    if(!editing)trigger.append(svg('chevron',14));
     trigger.title=title+' · '+detail;
     trigger.disabled=editing||busy&&['standby','editNetwork','add','verge','ruleEdit'].includes(id);
     if(trigger.disabled&&busy&&!editing)trigger.title='当前操作结束后可打开'+title;
-    if(['ruleLab','profileCompare','appTraffic','lineCheck','storage','independence','center','diagnostics','repair','report'].includes(id))
+    if(['ruleLab','profileCompare','appTraffic','lineCheck','storage','independence','center','migration','health','diagnostics','repair','report'].includes(id))
       trigger.setAttribute('aria-haspopup','dialog');
     row.append(trigger);
     if(editing){
@@ -268,7 +318,10 @@ window.PrismHub=function({root,model,make,btn,icon,label,metrics,available,notif
     if(signature===lastKey)return;
     lastKey=signature;
     const old=document.activeElement,focusId=old?.closest('.ph-tool')?.dataset.tool,focusControl=old?.dataset?.control;
+    // Hiding the pinned section can move the filter row above the visible
+    // scroll area on narrow windows. Keep an active filter at its old height.
     const top=page.scrollTop;
+    const anchor=refs.tools.contains(old)&&!focusId?lookup.getBoundingClientRect().top:null;
     tabs.forEach((el,i)=>el.setAttribute('aria-pressed',String(i===category)));
     lookup.dataset.active=term?'1':'0';clear.hidden=!search.value;
     reset.hidden=!editing;label(organize.firstChild,editing?'完成':'自定');
@@ -276,7 +329,7 @@ window.PrismHub=function({root,model,make,btn,icon,label,metrics,available,notif
     organize.setAttribute('aria-pressed',String(editing));page.dataset.editing=editing?'1':'0';
     label(hint,editing?pins.length+' / 6':keys.length?'':'点「自定」选择常用工具');
     favorites.hidden=filtered&&!editing;
-    tiles.hidden=!keys.length;
+    tiles.hidden=!keys.length;tiles.dataset.count=String(keys.length);
     tiles.replaceChildren(...keys.map(id=>tool(live.get(id),true,m.busy)));
     const body=Array.from(live.values()).filter(item=>(filtered||!keys.includes(item.id))&&
       (!category||category===item.group)&&words.every(w=>item.corpus.includes(w)));
@@ -284,6 +337,11 @@ window.PrismHub=function({root,model,make,btn,icon,label,metrics,available,notif
     empty.hidden=!!body.length;bucket.hidden=!body.length;
     label(refs.announce,filtered?'找到 '+body.length+' 个工具':'');
     page.scrollTop=top;
+    if(anchor!=null){
+      const viewport=page.getBoundingClientRect(),field=lookup.getBoundingClientRect();
+      const y=Math.max(viewport.top+8,Math.min(anchor,viewport.bottom-field.height-8));
+      page.scrollTop+=field.top-y;
+    }
     if(focusId&&!old.isConnected)restoreFocus(focusId,focusControl);
   }
   function tick(force=false){
@@ -304,10 +362,15 @@ window.PrismHub=function({root,model,make,btn,icon,label,metrics,available,notif
     renderSummary(m);refresh();
   }
   function key(e){
-    if(!page?.isConnected||e.altKey||e.metaKey||e.isComposing)return false;
+    if(!page?.isConnected||e.altKey||e.metaKey||e.isComposing||e.keyCode===229)return false;
     const {search,bucket}=refs;
-    if(e.ctrlKey&&e.code==='KeyF'&&!e.shiftKey){
-      search.focus();search.select();search.scrollIntoView({block:'center',behavior:'instant'});return true;
+    const find=e.code==='KeyF'||((!e.code||e.code==='Unidentified')&&(e.key==='f'||e.key==='F'));
+    if(e.ctrlKey&&!e.shiftKey&&find&&!e.getModifierState?.('AltGraph')){
+      // scrollIntoView can pan the hidden desktop surface behind the client.
+      // Move only this panel and leave the app's title bar in place.
+      search.focus({preventScroll:true});search.select();
+      const viewport=page.getBoundingClientRect(),field=search.getBoundingClientRect();
+      page.scrollTop+=field.top-viewport.top-Math.max(20,(viewport.height-field.height)*.35);return true;
     }
     if(!e.ctrlKey&&!e.shiftKey&&e.key==='Escape'){
       if(search.value||category){clearSearch(true);return true}
@@ -335,7 +398,7 @@ window.PrismHub=function({root,model,make,btn,icon,label,metrics,available,notif
   // Keep the main and professional command menus on the same whitelist.
   // Entries can open panels, never run a test, save data or change a route.
   const searchIcons={ruleLab:'target',appTraffic:'bars',lineCheck:'signal',profileCompare:'compare',
-    center:'shield',diagnostics:'target',report:'list',independence:'shield',repair:'undo',
+    center:'shield',migration:'compare',health:'signal',diagnostics:'target',report:'list',independence:'shield',repair:'undo',
     ruleEdit:'switch',softwareUpdate:'refresh',storage:'stack'};
   function commands(current,open){
     const items=[{id:'workspace:hub',group:'澄境',label:'控制中心',caption:'常用工具与网络状态',

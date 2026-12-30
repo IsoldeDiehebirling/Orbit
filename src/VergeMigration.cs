@@ -93,7 +93,7 @@ namespace Orbit
         private sealed class Source
         {
             internal string Key,Name,File,Url;
-            internal bool Remote,Active;
+            internal bool Remote,Active,Script,Merge,Patches,MalformedSelection;
             internal long Updated,Used=-1,Total=-1,Expire;
             internal List<object> Selected;
         }
@@ -121,6 +121,13 @@ namespace Orbit
             return m!=null && m.TryGetValue(key,out x)?x:null;
         }
         private static string Str(Map m,string key) { return Value(m,key) as string ?? ""; }
+        private static bool Reference(Map options,string key)
+        {
+            // The UID is only evidence of a reference. Never resolve it, open
+            // the referenced file, or infer that the enhancement changes traffic.
+            object item=Value(options,key);
+            return item!=null&&(!(item is string)||!String.IsNullOrWhiteSpace((string)item));
+        }
         private static long Number(Map m,string key,long fallback)
         {
             long x;
@@ -309,6 +316,11 @@ namespace Orbit
                     string name=Alias(PublicName(Str(m,"name"),uid,Str(m,"url"),fallback),labels);
                     var item=new Source {Key=Key(),Name=name,Remote=remote,Url=url,Active=active==uid,
                         File=file,Updated=Instant(m,"updated"),Selected=Value(m,"selected") as List<object>};
+                    item.MalformedSelection=item.Selected==null&&Value(m,"selected")!=null;
+                    var options=Value(m,"option") as Map;
+                    item.Script=Reference(options,"script");
+                    item.Merge=Reference(options,"merge");
+                    item.Patches=Reference(options,"proxies")||Reference(options,"groups")||Reference(options,"rules");
                     var extra=Value(m,"extra") as Map;
                     if (remote && extra!=null) {
                         long up=Number(extra,"upload",-1), down=Number(extra,"download",-1);
@@ -393,22 +405,42 @@ namespace Orbit
                 }
                 sourceGroups.Add(name,group);
             }
-            var nodeLabels=new HashSet<string>(StringComparer.Ordinal);
-            foreach(string name in nodes.Bases) if(!nodeLabels.Add(name))blocked.Add(name);
+            var nodeLabels=new Dictionary<string,string>(StringComparer.Ordinal);
+            var bases=new HashSet<string>(StringComparer.Ordinal);
+            for(int i=0;i<nodes.Bases.Length;i++){
+                string basis=nodes.Bases[i],source=basis;
+                // Only the importer’s two-letter disambiguation is reversible.
+                // Never reinterpret a reserved built-in or numbered alias.
+                if(!nodes.MatchesOriginalNode(i,source)){
+                    if(basis.Length!=5||!basis.StartsWith("节点 ",StringComparison.Ordinal))continue;
+                    source=basis.Substring(3);
+                    if(!Regex.IsMatch(source,@"\A[A-Za-z]{2}\z",RegexOptions.CultureInvariant)||
+                        !nodes.MatchesOriginalNode(i,source))continue;
+                }
+                if(!bases.Add(basis))blocked.Add(basis);
+                if(nodeLabels.ContainsKey(source))blocked.Add(source);
+                else nodeLabels.Add(source,basis);
+            }
             var duplicates=new HashSet<string>(StringComparer.Ordinal);
+            var seen=new HashSet<string>(StringComparer.Ordinal);
             var choices=new Dictionary<string,string>(StringComparer.Ordinal);
             foreach (var item in previous) {
                 string name=Str(item as Map,"name"),now=Str(item as Map,"now");
-                if (name.Length<1 || name.Length>160 || now.Length<1 || now.Length>160) continue;
-                if (choices.ContainsKey(name)) duplicates.Add(name);
-                else choices.Add(name,now);
+                if (name.Length<1 || name.Length>160) continue;
+                if (!seen.Add(name)) duplicates.Add(name);
+                else if(now.Length>0&&now.Length<=160)choices.Add(name,now);
             }
             foreach (var item in choices) {
                 if (duplicates.Contains(item.Key) || blocked.Contains(item.Key) || blocked.Contains(item.Value)) continue;
                 PolicyGroup group,member;
                 string value=item.Value;
                 if(sourceGroups.TryGetValue(value,out member)) value=member.Name;
-                else if(!PolicyGraph.IsBuiltin(value) && (!nodeLabels.Contains(value) || !nodes.Names.Contains(value))) continue;
+                else if(!PolicyGraph.IsBuiltin(value)){
+                    string candidate;
+                    if(!nodeLabels.TryGetValue(value,out candidate)||blocked.Contains(candidate)||
+                        !nodes.Names.Contains(candidate))continue;
+                    value=candidate;
+                }
                 if (item.Key=="GLOBAL" && nodes.Accepts(value)) profile.Selected=value;
                 else if (profile.Choices.Count<128 && sourceGroups.TryGetValue(item.Key,out group) &&
                     group.Type=="select" && group.Members.Contains(value))
@@ -519,9 +551,12 @@ namespace Orbit
                 if (pick.Value) { p.Used=row.Used; p.Total=row.Total; p.Expire=row.Expire; }
                 int savedChoices,skipped,notes,totalRules,acceptedRules;
                 bool canRoute;
+                object audit;
                 NodeList clean;
                 try {
-                    var catalog=new ProviderCatalog(ProfileParser.ReadConfig(p.Content));
+                    bool network;
+                    var config=ProfileParser.ReadConfig(p.Content,out network);
+                    var catalog=new ProviderCatalog(config);
                     p.UsesExternal=catalog.RequiresDecision;
                     var noSources=new Map {{"sources",new object[0]}};
                     var merged=catalog.HasSources ?
@@ -530,6 +565,20 @@ namespace Orbit
                     skipped=list.Skipped;
                     notes=list.Notes.Length;
                     savedChoices=RestoreChoices(p,list,row.Selected);
+                    // Read the *source* graph before CleanCopy. The normalized
+                    // copy no longer contains absent members or source options.
+                    var groups=Value(config,"proxy-groups") as IList;
+                    var providers=Value(config,"rule-providers") as Map;
+                    audit=new {
+                        groupTotal=groups!=null?groups.Count:config!=null&&config.ContainsKey("proxy-groups")?-1:0,
+                        groupPartial=list.Graph.Items.Count(g=>g.Incomplete),
+                        groupAuto=list.AutoCount,
+                        choiceTotal=row.MalformedSelection?-1:row.Selected==null?0:row.Selected.Count,
+                        choiceGlobal=p.Selected.Length>0,
+                        choiceHadGlobal=row.Selected!=null&&row.Selected.Any(x=>Str(x as Map,"name")=="GLOBAL"),
+                        script=row.Script,merge=row.Merge,patches=row.Patches,network,
+                        ruleSources=providers!=null&&providers.Count>0,remote=row.Remote,active=row.Active
+                    };
                     clean=list.CleanCopy(p);
                     totalRules=clean.Routes.Total;
                     acceptedRules=clean.Routes.Accepted;
@@ -551,7 +600,7 @@ namespace Orbit
                 pending.Files.Add(row.File,digest);
                 results.Add(new {name=p.Name,link=pick.Value,count=clean.Names.Length,groups=clean.Groups.Count,
                     choices=savedChoices,skipped,notes,external=p.UsesExternal,
-                    totalRules,acceptedRules,canRoute,ready=clean.ReadyCount,unsupported});
+                    totalRules,acceptedRules,canRoute,ready=clean.ReadyCount,unsupported,audit});
             }
             store.AddMigration(pending.Drafts,false);
             lock(sync) {

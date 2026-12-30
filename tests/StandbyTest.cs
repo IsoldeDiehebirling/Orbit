@@ -22,6 +22,18 @@ namespace Orbit
         }
     }
 #endif
+    internal sealed partial class NativeEngine
+    {
+        internal INativeFlowLifetime SmartFixtureFlow(string selector,string transport)
+        {
+            lock(gate){
+                var outlet=Exit(selector,"localhost");
+                var item=new Flow(this,outlet,new MemoryStream(),transport);
+                live.Add(item.Key,item);
+                return item;
+            }
+        }
+    }
     // Real local engine, atomic route commit and private profile store. The
     // test supplies HTTPS outcomes, network generation and proxy ownership.
     // No OS proxy lease, internet access, live profile, TUN or LAN listener.
@@ -240,6 +252,210 @@ namespace Orbit
                 "maximum labels displayed in full without losing scope");
         }
 
+        private void SmartChecks()
+        {
+            var a=Fake("Smart","Primary","Backup");
+            var foreign=Fake("Elsewhere","First","Backup");
+            store.Save(a);store.Save(foreign);
+            options=new PlanOptions{Mode="rule",Dns="alidns",CloseOld=true};
+            StandbyFixtureNetwork=27;StandbyFixtureUplink="wired";
+            StandbyFixtureLease=()=>true;
+            var log=new List<string>();
+            StandbyFixture=(engine,node,ct)=>{log.Add(node);return Task.FromResult(node=="Backup"?2:0);};
+            Start(store.Get(a.Id),false,active).GetAwaiter().GetResult();
+            var s=active;
+            Verify(StandbyReason(s)=="mode"&&StandbyReason(s,true)=="ready","rule opt in only");
+            Func<Map> arm=delegate{var request=Arm(a,null);request["smart"]=true;return request;};
+            int prompts=0;
+            Func<string,bool> accept=message=>{prompts++;return true;};
+            var m=arm();m["secondProfile"]=foreign.Id;m["secondNode"]="Backup";m["secondRevision"]=foreign.Revision;Send(m,accept);
+            m=Arm(foreign,null);m["smart"]=true;Send(m,accept);
+            m=arm();m["smart"]="true";Send(m,accept);
+            m=arm();m["continuous"]=true;Send(m,accept);
+            m=arm();m["firstRevision"]=a.Revision+1;Send(m,accept);
+            m=arm();m["firstNode"]="Pool";Send(m,accept);
+            m=arm();m["firstNode"]="Primary";Send(m,accept);
+            proxy="external";Send(arm(),accept);proxy="off";
+            Verify(prompts==0&&standby==null&&log.Count==0,"no cross-profile / ambiguous / stale smart opt-in");
+            string prompt="";
+            Send(arm(),message=>{prompt=message;return false;});
+            Verify(standby==null&&prompt.Contains("规则模式")&&prompt.Contains("Smart  /  Backup")&&
+                prompt.Contains("Cloudflare")&&prompt.Contains("Google")&&prompt.Contains("回退")&&prompt.Contains("UDP"),
+                "scope, checks, rollback and flow handling disclosed before opt in");
+            Send(arm(),accept);
+            string json=new JavaScriptSerializer().Serialize(StandbySnapshot(active));
+            Verify(prompts==1&&standby.Smart&&standby.Choices.Length==1&&log.Count==0&&
+                json.Contains("\"smart\":true")&&json.Contains("\"smartReason\":\"ready\""),"arm does not probe");
+            StandbyFixtureUplink="";
+            TryStandby();
+            Verify(standby!=null&&log.Count==0&&active==s,"no probe without local uplink");
+            StandbyFixtureUplink="wired";
+            StandbyFixture=(engine,node,ct)=>{log.Add(node);StandbyFixtureUplink="other";return Task.FromResult(0);};
+            TryStandby();
+            Verify(log.Count==1&&s.Selected=="Primary"&&standbyPhase=="paused","uplink change blocks second probe");
+            log.Clear();
+            StandbyFixture=(engine,node,ct)=>{log.Add(node);return Task.FromResult(node=="Backup"?1:0);};
+            TryStandby();
+            Verify(standby!=null&&log.Count==3&&s.Selected=="Primary","partial backup rejected");
+            log.Clear();
+            StandbyFixture=(engine,node,ct)=>{
+                log.Add(node);if(node=="Backup")StandbyBeforeCommand("pick");
+                return Task.FromResult(node=="Backup"?2:0);
+            };
+            TryStandby();
+            Verify(standby==null&&active==s&&s.Selected=="Primary"&&log.Count==3,"manual preemption before smart swap");
+            log.Clear();
+            StandbyFixture=(engine,node,ct)=>{log.Add(node);return Task.FromResult(node=="Backup"?2:0);};
+            Send(arm(),accept);
+            var tcp=s.Native.SmartFixtureFlow("ORBIT","tcp");
+            var udp=s.Native.SmartFixtureFlow("ORBIT","udp");
+            var independent=s.Native.SmartFixtureFlow("Pool","udp");
+            long stamp=standby.Stamp;
+            var trace=s.Native.Trace;
+            var unrelated=new NativeTrace.Attempt{Rule="Match",Protocol="socks5"};
+            var ours=new NativeTrace.Attempt{Rule="Match",Protocol="socks5",DefaultRevision=stamp};
+            standby.Since=Now()-1;
+            trace.Record(false,unrelated,new TimeoutException());trace.Record(false,unrelated,new IOException());
+            CheckStandby(s);WaitStandby();
+            Verify(log.Count==0&&standby!=null,"independent rule targets ignored");
+            trace.Record(false,ours,new TimeoutException());trace.Record(false,unrelated,null);
+            trace.Record(false,ours,new IOException());
+            CheckStandby(s);WaitStandby();
+            Verify(log.SequenceEqual(new[]{"Primary","Primary","Backup","Backup"})&&s==active&&s.Selected=="Backup"&&
+                s.Native.StandbyStamp("Backup","rule")>stamp&&standbyPhase=="switched"&&standby==null,
+                "rule outlet only, two rounds, adoption and postcheck");
+            Verify(!tcp.Retired&&udp.Retired&&!independent.Retired&&s.Native.CloseOld,"preserve TCP, retire only affected UDP");
+            Verify(s.Api.CurrentAsync("GLOBAL",s.Token).GetAwaiter().GetResult()=="Primary"&&store.Get(a.Id).Selected=="Primary"&&
+                store.Get(a.Id).Revision==a.Revision,"other root and startup unchanged");
+            Verify(!trace.StandbyFailures(Now()-3000,Now(),stamp+1),"old attempt generation ignored");
+            m=arm();m["firstNode"]="Primary";
+            prompts=0;Send(m,accept);
+            Verify(standby==null&&prompts==0&&SmartRemaining()>0&&SmartRemaining()<=120000,"smart cooldown");
+            Interlocked.Exchange(ref smartAfter,StandbyClock()-1);
+            CheckStandby(s);
+            Verify(Interlocked.Read(ref smartAfter)==0,"idle heartbeat clears cooldown");
+            log.Clear();
+            StandbyFixture=(engine,node,ct)=>{log.Add(node);return Task.FromResult(log.Count==3||log.Count==5?2:0);};
+            Send(m,accept);TryStandby();
+            Verify(log.SequenceEqual(new[]{"Backup","Backup","Primary","Primary","Backup"})&&s.Selected=="Backup"&&
+                standby==null&&standbyDetail.Contains("回退"),"revert only after verified recovery");
+            Interlocked.Exchange(ref smartAfter,0);
+            log.Clear();
+            StandbyFixture=(engine,node,ct)=>{log.Add(node);return Task.FromResult(log.Count==3?2:0);};
+            Send(m,accept);TryStandby();
+            Verify(log.Count==5&&s.Selected=="Primary"&&standby==null&&standbyDetail.Contains("手动检查"),"never revert blindly");
+            Interlocked.Exchange(ref smartAfter,0);
+            log.Clear();
+            StandbyFixture=(engine,node,ct)=>{
+                log.Add(node);if(log.Count==4)Send(Op("stop"));return Task.FromResult(log.Count==3?2:0);
+            };
+            Send(arm(),accept);TryStandby();
+            Verify(log.Count==4&&standby==null&&standbyDetail.Contains("停止")&&s.Selected=="Backup","stop after switch keeps selected route");
+            Interlocked.Exchange(ref smartAfter,0);
+            log.Clear();
+            StandbyFixture=(engine,node,ct)=>{
+                log.Add(node);
+                if(log.Count==4)engine.Trace.Record(false,new NativeTrace.Attempt{Rule="Match",Protocol="socks5",
+                    DefaultRevision=engine.StandbyStamp("Primary","rule")},null);
+                return Task.FromResult(log.Count==3?2:0);
+            };
+            Send(m,accept);TryStandby();
+            Verify(log.Count==4&&standby==null&&s.Selected=="Primary"&&standbyDetail.Contains("成功连接"),"successful flow preempts rollback");
+            Interlocked.Exchange(ref smartAfter,0);
+            log.Clear();
+            StandbyFixture=(engine,node,ct)=>{
+                log.Add(node);
+                if(log.Count==4)StandbyFixtureNetwork++;
+                return Task.FromResult(log.Count==3?2:0);
+            };
+            Send(arm(),accept);TryStandby();
+            Verify(log.Count==4&&standby==null&&s.Selected=="Backup"&&standbyDetail.Contains("未完成"),"network generation during verification cancels rollback");
+            Interlocked.Exchange(ref smartAfter,0);
+            options.Mode="global";
+            Start(store.Get(a.Id),false,active).GetAwaiter().GetResult();
+            s=active;log.Clear();
+            StandbyFixture=(engine,node,ct)=>{log.Add(node);return Task.FromResult(node=="Backup"?2:0);};
+            Send(arm(),accept);TryStandby();
+            Verify(log.Count==4&&s.Selected=="Backup"&&s.Native.StandbyStamp("Backup")>0&&
+                s.Api.CurrentAsync("ORBIT",s.Token).GetAwaiter().GetResult()=="Primary","global smart outlet independent of rules");
+        }
+
+        private void DualSmartChecks()
+        {
+            var a=Fake("Dual","Primary","Backup");
+            a.Content=a.Content.Replace("proxy-groups:",
+                "  - {name: Other, type: http, server: 127.0.0.1, port: 10525}\nproxy-groups:");
+            store.Save(a);
+            options=new PlanOptions{Mode="rule",Dns="alidns"};
+            Interlocked.Exchange(ref smartAfter,0);
+            Start(store.Get(a.Id),false,active).GetAwaiter().GetResult();
+            var s=active;
+            Func<Map> arm=delegate{var m=Arm(a,a);m.Add("smart",true);return m;};
+            var log=new List<string>();
+            StandbyFixture=(engine,node,ct)=>{log.Add(node);return Task.FromResult(0);};
+            int prompts=0;
+            Func<string,bool> accept=text=>{prompts++;return true;};
+            foreach(string node in new[]{"Backup","Primary","Pool","DIRECT","Missing","", "Other\n"}){
+                var m=arm();m["secondNode"]=node;Send(m,accept);
+            }
+            var bad=arm();bad["secondRevision"]=a.Revision+1;Send(bad,accept);
+            bad=arm();bad["secondProfile"]=Guid.NewGuid().ToString("N");Send(bad,accept);
+            bad=arm();bad["secondProfile"]="";Send(bad,accept);
+            bad=arm();bad["continuous"]=true;Send(bad,accept);
+            Verify(prompts==0&&standby==null&&log.Count==0,"reject invalid second leaf, revision, authority or scope");
+            string prompt="";
+            Send(arm(),text=>{prompt=text;return false;});
+            Verify(standby==null&&prompt.Contains("Dual")&&prompt.Contains("Primary")&&
+                prompt.IndexOf("Backup",StringComparison.Ordinal)>0&&
+                prompt.IndexOf("Other",StringComparison.Ordinal)>prompt.IndexOf("Backup",StringComparison.Ordinal)&&
+                prompt.Contains("按顺序")&&prompt.Contains("一次")&&prompt.Contains("回退"),"dual order and scope before consent");
+            Send(arm(),accept);
+            Verify(prompts==1&&standby.Smart&&!standby.Continuous&&standby.Choices.Length==2&&log.Count==0,
+                "arm two same profile entries with no probes");
+            TryStandby();
+            Verify(log.SequenceEqual(new[]{"Primary","Primary","Backup","Other"})&&standby!=null&&
+                standbyPhase=="error"&&standbyDetail.Contains("两条")&&s.Selected=="Primary","no valid backup");
+            log.Clear();
+            StandbyFixture=(engine,node,ct)=>{
+                log.Add(node);if(node=="Backup")StandbyFixtureNetwork++;
+                return Task.FromResult(0);
+            };
+            TryStandby();
+            Verify(log.SequenceEqual(new[]{"Primary","Primary","Backup"})&&s.Selected=="Primary",
+                "network change interrupts before second leaf");
+            Send(Op("stop"));
+            log.Clear();
+            StandbyFixture=(engine,node,ct)=>{
+                log.Add(node);if(node=="Other")StandbyBeforeCommand("pick");
+                return Task.FromResult(node=="Other"?2:0);
+            };
+            Send(arm(),accept);TryStandby();
+            Verify(log.Count==4&&standby==null&&s.Selected=="Primary","manual preemption during second leaf");
+            log.Clear();
+            StandbyFixture=(engine,node,ct)=>{log.Add(node);return Task.FromResult(node=="Other"?2:node=="Backup"?1:0);};
+            Send(arm(),accept);TryStandby();
+            Verify(log.SequenceEqual(new[]{"Primary","Primary","Backup","Other","Other"})&&
+                standby==null&&active==s&&s.Selected=="Other"&&standbyDetail.Contains("备用 2")&&
+                standbyPhase=="switched"&&SmartRemaining()>0,"partial first result followed by second and verification");
+            Verify(s.Api.CurrentAsync("GLOBAL",s.Token).GetAwaiter().GetResult()=="Primary"&&
+                store.Get(a.Id).Selected=="Primary"&&store.Get(a.Id).Revision==a.Revision,"other selector and storage unchanged");
+            Interlocked.Exchange(ref smartAfter,0);
+            log.Clear();
+            // Reverse the order. Even a failed postcheck may only recheck
+            // the original route, never start a fresh cascade to the other leaf.
+            var reverse=arm();reverse["firstNode"]="Primary";reverse["secondNode"]="Backup";
+            StandbyFixture=(engine,node,ct)=>{log.Add(node);return Task.FromResult(log.Count==3||log.Count==5?2:0);};
+            Send(reverse,accept);TryStandby();
+            Verify(log.SequenceEqual(new[]{"Other","Other","Primary","Primary","Other"})&&
+                s.Selected=="Other"&&standby==null&&standbyDetail.Contains("回退"),"postcheck rollback without probing second");
+            Interlocked.Exchange(ref smartAfter,0);
+            log.Clear();
+            StandbyFixture=(engine,node,ct)=>{log.Add(node);return Task.FromResult(node=="Other"?0:2);};
+            Send(reverse,accept);TryStandby();
+            Verify(log.SequenceEqual(new[]{"Other","Other","Primary","Primary"})&&s.Selected=="Primary"&&
+                standby==null&&standbyDetail.Contains("备用 1"),"first valid candidate consumes authorization");
+        }
+
         private void Exercise(Func<string> lastList)
         {
             watch.Dispose();
@@ -429,6 +645,8 @@ namespace Orbit
                 active.Selected=="Original"&&active.Port==previous.Port&&active!=previous&&
                 standby==null&&options.Last==a.Id,"single same-profile standby");
             ContinuousChecks();
+            SmartChecks();
+            DualSmartChecks();
         }
         internal static int Main()
         {

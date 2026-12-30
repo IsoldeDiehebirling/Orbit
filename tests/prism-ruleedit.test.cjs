@@ -328,6 +328,29 @@ async function run(p){
   assert(await modal.isHidden());assert.equal(await list.count(),0);
   assert.equal(await text(),'');assert.deepEqual(await readEvents(),[]);
   assert.equal(await p.evaluate(()=>fixture.c.ruleEdit.open()),false);
+  // Navigation may only prefill an editor in the same session.
+  const checks=await p.evaluate(()=>{
+    const {state:s,c}=fixture,editor=c.ruleEdit;
+    Object.assign(s,{running:true,startedAt:300,profileId:'test',mode:'rule'});
+    s.network.rules='';c.settings();
+    const plan=editor.appPlan('应用 01.exe','DIRECT');
+    if(!plan)return [];
+    const checks=[editor.validAppSeed(plan.seed)];
+    for(const bad of ['',null,'*','ghost*.exe','../browser.exe',' x.exe','x\u202e.exe','abc@.exe','cmd']){
+      checks.push(!editor.appPlan(bad));
+    }
+    for(const [k,v] of Object.entries({startedAt:301,profileId:'another',mode:'global',epoch:s.epoch+1,testing:true,parallel:true,private:true,readOnly:true,uncertain:true})){
+      const old=s[k];s[k]=v;checks.push(!editor.validAppSeed(plan.seed));s[k]=old;
+    }
+    s.network.rules='PROCESS-NAME,x.exe,REJECT';
+    checks.push(!editor.validAppSeed(plan.seed));s.network.rules='';
+    checks.push(editor.open(plan.seed));
+    return checks;
+  });
+  assert.equal(checks.length,21);assert(checks.every(Boolean));
+  assert.equal(await field.inputValue(),'应用 01.exe');
+  assert.equal(await p.locator('#preActions :checked').inputValue(),'DIRECT');
+  assert.equal(await text(),'');await click('preCancel');assert.equal(await text(),'');
   assert.deepEqual(await p.evaluate(()=>fixture.posted.filter(m=>m.type==='client'&&m.action!=='state')),[]);
 
   assert.deepEqual(p.errors,[]);

@@ -178,6 +178,65 @@ namespace Orbit
             Assert(ShellBridge.LocalAddress(17897) == "http://127.0.0.1:17897");
             Assert(ShellBridge.TrayMessage("takeover", null, null) == null);
             Assert(ShellBridge.TrayMessage("mode", "other", "") == null);
+            Assert(TrayShortcut.Summary("off",0,"rule","off","")=="未连接  ·  内核已停止");
+            Assert(TrayShortcut.Summary("external",0,"rule","off","").Contains("其他代理生效"));
+            Assert(TrayShortcut.Summary("owned",0,"rule","off","").Contains("代理需核对"));
+            Assert(TrayShortcut.Summary("conflict",0,"rule","off","").Contains("冲突"));
+            Assert(TrayShortcut.Summary("recoverable",0,"rule","off","").Contains("待恢复"));
+            Assert(TrayShortcut.Summary("off",17897,"rule","off","")=="仅本机端口  ·  本机 17897");
+            Assert(TrayShortcut.Summary("owned",17897,"rule","off","").Contains("已连接  ·  系统代理"));
+            Assert(TrayShortcut.Summary("owned",17897,"rule","on","").Contains("TUN 和系统代理"));
+            Assert(TrayShortcut.Summary("external",17897,"global","on","").Contains("已连接  ·  TUN"));
+            Assert(TrayShortcut.Summary("external",17897,"rule","off","").Contains("其他代理生效"));
+            Assert(TrayShortcut.Summary("off",17897,"rule","attention","").Contains("待检查"));
+            Assert(TrayShortcut.Summary("conflict",17897,"rule","on","").Contains("冲突"));
+            Assert(TrayShortcut.Summary("owned",17897,"","off","").Contains("核对模式"));
+            Assert(TrayShortcut.Summary("off",0,"global","off","start").Contains("启动"));
+            Assert(TrayShortcut.Summary("external",17897,"rule","off","takeover").Contains("正在检查"));
+            Assert(TrayShortcut.Summary("owned",17897,"rule","off","restore").Contains("正在恢复"));
+            Assert(TrayShortcut.Summary("owned",17897,"rule","off","stop").Contains("停止"));
+            Assert(!TrayShortcut.Summary("private",65536,"secret","unknown","private").Contains("private"));
+            var backlog=new TrayWake();
+            var wakeJson=new JavaScriptSerializer();
+            Assert(!backlog.Pending);
+            backlog.Select("profiles");backlog.Select("search");backlog.Select("home");
+            Assert(backlog.Pending);
+            Assert(wakeJson.Serialize(backlog.Take(true,true))=="{\"type\":\"clientNavigate\",\"page\":\"home\"}");
+            Assert(!backlog.Pending&&backlog.Take(true,true)==null);
+            backlog.Select("quick");backlog.Select("refresh");
+            Assert(wakeJson.Serialize(backlog.Take(true,true))=="{\"type\":\"desktopHotKey\",\"action\":\"refresh\"}");
+            backlog.Select("quick");
+            Assert(backlog.Take(true,false)==null&&!backlog.Pending);
+            backlog.Select("quick");
+            Assert(wakeJson.Serialize(backlog.Take(true,true))=="{\"type\":\"clientNavigate\",\"page\":\"quick\"}");
+            backlog.Select("home");
+            Assert(backlog.Take(false,true)==null&&!backlog.Pending);
+            backlog.Select("search");backlog.Clear();
+            Assert(backlog.Take(true,true)==null);
+            foreach(var invalid in new[]{"takeover","start","stop","pick","restore","unexpected",null}){
+                backlog.Select(invalid);
+                Assert(!backlog.Pending&&backlog.Take(true,true)==null);
+            }
+            var quick=new TrayShortcut(2,"Primary","rule");
+            Assert(quick.Matches(2,"Primary","rule",false));
+            Assert(!quick.Matches(3,"Primary","rule",false));
+            Assert(!quick.Matches(2,"Other","rule",false));
+            Assert(!quick.Matches(2,"Primary","direct",false));
+            Assert(!quick.Matches(2,"Primary","rule",true));
+            Assert(!new TrayShortcut(-1,"","").Matches(-1,"","",false));
+            Assert(TrayShortcut.First(new[]{"Primary","\t","Home","Work"},"Primary","Home")=="Work");
+            Assert(TrayShortcut.First(new[]{"Primary","\u202e","Home"},"Primary","Home")==null);
+            Assert(TrayShortcut.First(null,"Primary",null)==null);
+            bool mask;
+            var shield=new Dictionary<string,object>{{"type","trayPrivacy"},{"enabled",true}};
+            Assert(TrayShortcut.Privacy(shield,out mask)&&mask);
+            shield["enabled"]=false;
+            Assert(TrayShortcut.Privacy(shield,out mask)&&!mask);
+            shield["enabled"]="true";
+            Assert(!TrayShortcut.Privacy(shield,out mask));
+            shield["enabled"]=true;shield["tray"]=true;
+            Assert(!TrayShortcut.Privacy(shield,out mask));
+            Assert(!TrayShortcut.Privacy(null,out mask));
             Assert(ShellBridge.TrayMessage("pick", " ", "") == null);
             foreach (var op in new[] { "pick", "mode", "restore", "stop" })
             {
@@ -412,7 +471,7 @@ namespace Orbit
             string data=new JavaScriptSerializer().Serialize(ShellBridge.ParallelState(9));
             Assert(data.Contains("\"parallel\":true") && data.Contains("\"sequence\":9") &&
                 data.Contains("\"profiles\":[]") && data.Contains("\"lease\":\"parallel\""));
-            Assert(data.Contains("\"version\":\"6.0.0\"") && data.Contains("\"running\":false") &&
+            Assert(data.Contains("\"version\":\"6.7.9\"") && data.Contains("\"running\":false") &&
                 data.Contains("\"canImportOrbit4\":false") && data.Contains("\"port\":0"));
         }
 

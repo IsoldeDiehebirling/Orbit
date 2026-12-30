@@ -20,6 +20,66 @@ window.OrbitTransfer=(()=>{
   const fmt=new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'short',day:'numeric'});
   const validKey=x=>typeof x==='string'&&/^[0-9a-f]{32}$/.test(x);
 
+  const count=n=>Number.isSafeInteger(n)&&n>=0;
+  const ratio=(n,d)=>count(n)&&count(d)&&n<=d?n+' / '+d:count(n)?String(n):'—';
+  // Never use a profile name to correlate choices. The native host returns
+  // a summary for each validated request in order, with no paths or URLs.
+  function auditCard(r){
+    const a=r.audit||{},notes=[],context=[];
+    const row=el('section','tv-row tv-review'),top=el('div','tv-profile'),caption=el('div','tv-caption');
+    const title=el('strong','',r.name);
+    row.setAttribute('aria-label',r.name);
+    const source=a.remote===true?'订阅缓存':a.remote===false?'本地文件':'';
+    const subtitle=[a.active?'原客户端当前配置':'',source,r.link?'保留 HTTPS 来源':'仅副本'].filter(Boolean).join(' · ');
+    caption.append(title,el('small','',subtitle));
+    top.append(caption);row.append(top);
+    const grid=el('dl','tv-grid');
+    function add(title,value,limited){
+      const unit=el('div','tv-unit');
+      if(limited)unit.dataset.limited='true';
+      unit.append(el('dt','',title),el('dd','',value));grid.append(unit);
+    }
+    add(count(r.ready)?'节点支持':'保留节点',count(r.ready)?ratio(r.ready,r.count):ratio(r.count),r.ready<r.count);
+    add('策略组保留',ratio(r.groups,a.groupTotal),r.groups<a.groupTotal||a.groupPartial>0||a.groupTotal===-1);
+    add('规则识别',r.totalRules===0?'无规则':ratio(r.acceptedRules,r.totalRules),r.totalRules>0&&!r.canRoute);
+    add('选线还原',a.choiceTotal===0?'无记录':a.choiceTotal===-1?'待核对':ratio(r.choices,a.choiceTotal),
+      a.choiceTotal===-1||r.choices<a.choiceTotal);
+    row.append(grid);
+    if(r.ready===0)notes.push('本机引擎不支持这份配置中的节点，仅可保存副本');
+    else if(r.unsupported)notes.push('启动线路暂不支持，使用前请改选其他节点');
+    else if(count(r.ready)&&r.ready<r.count)notes.push('本机支持 '+label(r.ready,'个节点')+'，其余节点暂不可用');
+    if(r.skipped)notes.push('已跳过 '+label(r.skipped,'个无效节点'));
+    if(a.groupTotal===-1)notes.push('无法核对原策略组总数');
+    else if(count(r.groups)&&r.groups<a.groupTotal)notes.push((a.groupTotal-r.groups)+' 个策略组未保留');
+    if(a.groupPartial>0)notes.push(a.groupPartial+' 个策略组的成员不完整');
+    if(a.choiceHadGlobal&&!a.choiceGlobal)notes.push('原全局选择未还原，请核对默认线路');
+    if(a.choiceTotal===-1)notes.push('无法读取原选线记录，请重新选择线路');
+    else if(count(r.choices)&&r.choices<a.choiceTotal)notes.push((a.choiceTotal-r.choices)+' 条原选线记录未还原，请核对重复或失效的选择');
+    if(r.totalRules&&!r.canRoute)notes.push('规则集不完整，整组暂不可用');
+    if(r.external)notes.push(r.audit?'未额外加载外部节点源或规则源':'外部节点源未读取');
+    const extras=[a.script&&'脚本',a.merge&&'合并配置',a.patches&&'局部增强'].filter(Boolean);
+    if(extras.length)notes.push('检测到'+extras.join('、')+'引用，未执行或应用');
+    if(a.network)context.push('沿用星轨网络设置');
+    if(a.ruleSources)context.push('原配置声明了规则源');
+    if(a.groupAuto>0)context.push('含 '+a.groupAuto+' 个自动策略组');
+    if(a.choiceGlobal)context.push('已还原全局选择');
+    if(r.totalRules&&r.canRoute)context.push('订阅规则可选用');
+    if(!r.audit&&!count(r.ready))notes.push('缺少完整兼容性数据，使用前请核对节点和规则');
+    if(r.notes&&!notes.length)notes.push('部分设置已按兼容范围整理，使用前请核对');
+    const state=r.ready===0?'copy':notes.length?'review':'ok';
+    row.dataset.verdict=state;
+    const badge=el('span','tv-verdict',state==='ok'?'可迁移':state==='copy'?'仅可保存':'需复查');
+    top.append(badge);
+    if(notes.length){
+      row.tabIndex=-1;
+      const warnings=el('ul','tv-findings');
+      for(const note of notes)warnings.append(el('li','',note));
+      row.append(warnings);
+    }
+    if(context.length)row.append(el('p','tv-context',context.join(' · ')));
+    return row;
+  }
+
   class Transfer{
     constructor(client){
       this.c=client;this.pending=null;this.ticket='';this.rows=[];this.dialog=null;
@@ -37,11 +97,12 @@ window.OrbitTransfer=(()=>{
       this.entry.hidden=!this.allowed();
       this.entry.disabled=!!this.c.state?.busy;
       if(this.dialog?.open){
-        if(!this.allowed()||!this.c.visible||this.c.state.epoch!==this.epoch||this.c.page!==this.page)this.close();
+        if(!this.allowed()||this.c.private||this.c.state.private||!this.c.visible||this.c.state.epoch!==this.epoch||this.c.page!==this.page)this.close();
         else this.controls();
       }
     }
     open(){
+      if(this.c.private||this.c.state?.private){this.c.notify('隐私模式下无法查看迁移清单。','warn');return false}
       if(!this.allowed()||this.c.state.busy||!this.c.visible||this.dialog?.open||
           this.c.dialog?.open||document.querySelector('dialog[open]'))return false;
       this.page=this.c.page;this.epoch=this.c.state.epoch;
@@ -83,7 +144,7 @@ window.OrbitTransfer=(()=>{
       if(!this.saving)this.discard();
       this.ticket='';this.pending=null;this.rows=[];this.picked=0;
       this.dialog.close();this.dialog.remove();this.dialog=null;
-      this.content.replaceChildren();this.error.textContent='';
+      this.content.replaceChildren();this.error.textContent='';this.filter=null;
       if(this.c.visible&&this.lastFocus?.isConnected&&!this.lastFocus.disabled)this.lastFocus.focus({preventScroll:true});
       this.lastFocus=null;
     }
@@ -99,10 +160,10 @@ window.OrbitTransfer=(()=>{
       if(this.dialog.open)this.body.focus({preventScroll:true});
     }
     consent(){
-      this.setStep(0,'从本机读取配置清单，勾选后才会打开对应的缓存文件。原有配置保持不变。');
+      this.setStep(0,'先查看本机清单，选择配置后才会读取对应缓存。原客户端和现有配置保持不变。');
       const list=el('ul','tv-checks');
       for(const [sym,title,text] of [
-        ['list','挑选要复制的配置','仅读取标准目录里的本地配置和订阅缓存。'],
+        ['list','挑选要复制的配置','预览节点、策略组、分流规则和已保存的选线，单独标出需要复查的项目。'],
         ['shield','按需保留订阅地址','默认只复制配置内容。也可单独勾选 HTTPS 来源，稍后在星轨中手动更新。'],
         ['switch','保持当前网络','迁移不会启动代理或接管系统代理，也不会执行原客户端的脚本。']
       ]){
@@ -129,8 +190,14 @@ window.OrbitTransfer=(()=>{
       },120000);
     }
     select(m){
-      this.setStep(1,'勾选要复制的配置。保留来源仅限有效的 HTTPS 地址，保存后可手动更新，定时更新保持关闭。');
+      this.setStep(1,'勾选要复制的配置。保留 HTTPS 来源后可手动更新，定时更新默认关闭。');
       this.ticket=m.ticket;this.capacity=m.capacity;
+      this.filter=null;
+      if(m.rows.length>8){
+        const f=this.filter=el('input','tv-search');f.type='search';f.placeholder='搜索配置名称';f.autocomplete='off';f.spellcheck=false;
+        f.setAttribute('aria-label',f.placeholder);f.maxLength=100;
+        f.addEventListener('input',()=>this.controls());this.content.append(f);
+      }
       const tools=el('div','tv-tools');
       this.total=el('span');tools.append(this.total);
       this.all=button('tv-alt','全选',()=>{
@@ -161,7 +228,7 @@ window.OrbitTransfer=(()=>{
           label.append(keep,'保留来源');item.append(label);
         }else item.append(el('span','tv-only','仅副本'));
         box.addEventListener('change',()=>{if(keep&&!box.checked)keep.checked=false;this.controls()});
-        this.rows.push({item,box,keep,key:row.key});list.append(item);
+        this.rows.push({item,box,keep,key:row.key,name:row.name});list.append(item);
       }
       this.content.append(list);
       if(m.skipped)this.content.append(el('p','tv-note',m.skipped+' 项无法安全识别或超出上限，未列入清单。'));
@@ -171,38 +238,36 @@ window.OrbitTransfer=(()=>{
       this.controls();this.deadline();
     }
     review(m){
-      this.setStep(2,'以下配置已通过本机校验。确认后将一次性加密保存到当前 Windows 用户的星轨配置库。');
+      this.setStep(2,'确认后将整批加密保存到星轨配置库。请先核对兼容性和未还原的选线。');
       this.ticket=m.ticket;this.rows=m.rows;
       const list=el('div','tv-list');
-      let nodes=0,links=0;
+      let nodes=0,links=0,risk=0;
       for(const r of m.rows){
         nodes+=r.count;if(r.link)links++;
-        const row=el('div','tv-row tv-review'),group=el('div','tv-name'),line=el('div');
-        line.append(el('strong','',r.name));
-        const stats=[label(r.count,'个节点'),label(r.groups,'个策略组')];
-        if(Number.isInteger(r.ready)&&r.ready<r.count)stats.push('本机支持 '+label(r.ready,'个节点'));
-        if(r.choices)stats.push('保留 '+label(r.choices,'项选择'));
-        if(r.totalRules&&r.canRoute)stats.push(label(r.totalRules,'条规则可选'));
-        group.append(line,el('p','',stats.join(' · ')));
-        const notes=[];
-        if(r.ready===0)notes.push('本机引擎暂不支持这份配置中的节点，仅可保存');
-        else if(r.unsupported)notes.push('启动线路暂不支持，使用前请改选其他节点');
-        if(r.skipped)notes.push('跳过 '+label(r.skipped,'个无效节点'));
-        if(r.external)notes.push('外部节点源未读取');
-        if(r.totalRules&&!r.canRoute)notes.push('规则集不完整，整组暂不可用');
-        if(r.notes&&!notes.length)notes.push('部分设置已按兼容范围整理');
-        if(notes.length)group.append(el('p','tv-note',notes.join(' · ')));
-        const badge=el('span',r.link?'tv-current':'tv-only',r.link?'保留来源':'仅副本');
-        row.append(group,badge);list.append(row);
+        const card=auditCard(r);list.append(card);
+        if(card.dataset.verdict!=='ok')risk++;
       }
-      const tally=el('div','tv-tally');tally.append(icon('shield'),label(nodes,'个节点')+' · '+label(links,'个 HTTPS 来源'));
+      const tally=el('div','tv-tally');
+      tally.append(icon('shield'),label(nodes,'个节点')+' · '+label(links,'个 HTTPS 来源'));
       this.reselect=button('tv-alt','重新读取清单',()=>{
         if(this.pending||this.c.state.busy)return;
         clearTimeout(this.timer);this.discard();this.consent();this.accept();
       });
       tally.append(this.reselect);
       const reminder=links?'保留的订阅地址仅用于手动更新。':'仅保存本地副本，未保留订阅地址。';
-      this.content.append(tally,list,el('p','tv-note',reminder+'脚本、监听端口和控制设置均不迁移。'));
+      this.content.append(tally);
+      if(risk){
+        const tip=el('div','tv-caution');
+        const first=list.querySelector('[data-verdict]:not([data-verdict="ok"])');
+        const jump=button('tv-jump','查看',()=>{
+          if(!first?.isConnected)return;
+          first.focus({preventScroll:true});first.scrollIntoView({block:'start',inline:'nearest'});
+        });
+        jump.setAttribute('aria-label','定位首份需要复查的配置');jump.append(icon('right'));
+        tip.append(icon('shield'),el('span','',risk+' 份配置需复查。保存不会启动内核或更改当前线路。'),jump);
+        this.content.append(tip);
+      }
+      this.content.append(list,el('p','tv-note',reminder+'脚本、监听端口和控制设置均不迁移。'));
       this.controls();this.deadline();
     }
     get saving(){return this.pending?.action==='saveVerge'}
@@ -216,11 +281,16 @@ window.OrbitTransfer=(()=>{
       if(this.stage===2)this.reselect.disabled=busy;
       if(selected){
         this.picked=this.rows.filter(x=>x.box.checked).length;
-        this.total.textContent='已选 '+this.picked+' / '+this.rows.length+' 份';
-        this.all.hidden=!this.rows.length||!this.capacity;
+        const query=this.filter?.value?.trim().toLowerCase()||'';
+        const shown=this.rows.filter(r=>!query||r.name.toLowerCase().includes(query));
+        const hiddenSelected=this.picked-shown.filter(r=>r.box.checked).length;
+        this.total.textContent='已选 '+this.picked+' / '+this.rows.length+' 份'+(query?' · 匹配 '+shown.length+' 份':'')+
+          (hiddenSelected?' · 已选中另 '+hiddenSelected+' 份':'');
+        this.all.hidden=!this.rows.length||!this.capacity||!!query;
         this.all.disabled=busy||this.expired;
         this.all.textContent=this.picked?'清空选择':this.rows.length>this.capacity?'选择前 '+this.capacity+' 份':'全选';
-        this.rows.forEach(({item,box,keep})=>{
+        this.rows.forEach(({item,box,keep,name})=>{
+          item.hidden=!!query&&!name.toLowerCase().includes(query);
           box.disabled=busy||this.expired||(!box.checked&&this.picked>=this.capacity);
           item.classList.toggle('tv-selected',box.checked);
           if(keep)keep.disabled=busy||this.expired||!box.checked;
@@ -228,14 +298,14 @@ window.OrbitTransfer=(()=>{
       }
       const retry=this.expired||selected&&(!this.rows.length||!this.capacity);
       this.status.textContent=this.pending?(this.pending.progress||verbs[this.pending.action]+'…'):retry?'等待重新读取':
-        selected?'可再保存 '+this.capacity+' 份':this.stage===2?'预览有效期 2 分钟':'本地读取 · 无需联网';
+        selected?(this.picked===this.capacity?'已达到配置库上限':'还可选择 '+(this.capacity-this.picked)+' 份'):this.stage===2?'预览有效期 2 分钟':'本地读取 · 无需联网';
       this.ok.disabled=busy||(!retry&&selected&&!this.picked);
       this.ok.textContent=retry?'重新读取清单':this.stage===0?'允许读取清单':
         selected?'预览所选配置':'确认保存 '+this.rows.length+' 份';
       this.ok.dataset.role=this.stage===2&&!this.expired?'save':'next';
     }
     accept(){
-      if(!this.allowed()||this.pending||this.c.state.busy||!this.dialog?.open)return;
+      if(!this.allowed()||this.c.private||this.c.state.private||this.pending||this.c.state.busy||!this.dialog?.open)return;
       const retry=this.expired||this.stage===1&&(!this.rows.length||!this.capacity);
       if(retry){clearTimeout(this.timer);this.discard();this.consent()}
       let verb='scanVerge',body={};
@@ -266,9 +336,12 @@ window.OrbitTransfer=(()=>{
         return true;
       }
       if(catalog||preview){
+        const accepted=preview?this.rows.filter(x=>x.box.checked):[];
         const good=validKey(m.ticket)&&Array.isArray(m.rows)&&(catalog?
-          Number.isInteger(m.capacity)&&m.capacity>=0&&m.capacity<=16&&m.rows.length<=256&&m.rows.every(r=>validKey(r.key)):
-          m.rows.length===this.picked&&this.picked>0);
+          Number.isInteger(m.capacity)&&m.capacity>=0&&m.capacity<=16&&m.rows.length<=256&&m.rows.every(r=>validKey(r?.key)&&typeof r.name==='string')&&
+          new Set(m.rows.map(r=>r.key)).size===m.rows.length:
+          m.rows.length===this.picked&&accepted.length===this.picked&&this.picked>0&&m.rows.every((r,i)=>r&&typeof r.name==='string'&&count(r.count)&&
+            r.link===!!accepted[i].keep?.checked));
         this.pending=null;
         if(!good||this.expired){
           this.discard(m.ticket);this.expired=true;this.controls();
@@ -278,7 +351,8 @@ window.OrbitTransfer=(()=>{
         return true;
       }
       if(op==='saveVerge'&&m.ok){
-        const text=m.message||'配置已保存。';this.close();this.c.navigate('profiles');
+        const text=m.message||'配置已保存。';this.close();
+        if(this.c.returnToMigration?.()!==true)this.c.navigate('profiles');
         this.c.record(text);this.c.notify(text,'ok');return true;
       }
       if(!m.ok){

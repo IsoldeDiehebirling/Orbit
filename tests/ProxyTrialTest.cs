@@ -83,7 +83,7 @@ namespace Orbit
         // The synthetic observer never subscribes to OS events. The timer
         // and worker clock are advanced explicitly by each test.
         private readonly TrialFixture fixture;
-        private StandaloneController(TrialFixture f,string mode="rule",bool testing=false,bool systemClock=false)
+        private StandaloneController(TrialFixture f,string mode="rule",bool testing=false,bool systemClock=false,bool nativePeer=false)
         {
             fixture=f;
             test=testing;
@@ -111,7 +111,7 @@ namespace Orbit
             networkObserver=new NetworkObserver(this,s);
             networkObserver.Notice=new NetworkNotice{Stable=true,Generation=networkObserver.Queue.Generation};
             if(!systemClock)trialClock=()=>Interlocked.Read(ref f.Ticks);
-            trialListener=(port,family)=>{
+            if(!nativePeer)trialListener=(port,family)=>{
                 if(port!=7897||(family!=4&&family!=6))throw new Exception("unexpected prior address");
                 int n=Interlocked.Increment(ref f.PriorCalls);
                 return f.OnInspect==null?f.Prior:f.OnInspect(n);
@@ -758,6 +758,78 @@ namespace Orbit
             }
         }
 
+        // Validate the serialized state against a temporary listener from
+        // this test binary. Neither the lease nor its settings are real.
+        internal static void VerifyDisplayedPeer(int port)
+        {
+            var f=new TrialFixture(true,"127.0.0.1:"+port);
+            using(var c=new StandaloneController(f,nativePeer:true)){
+                c.State();
+                var first=f.LastState;
+                string key=S(first,"takeoverKey");
+                var view=(Map)first["proxyReview"];
+                CheckTrial(Get(view,"ready",false)&&Get(view,"local",false)&&Get(view,"port",0)==port&&
+                    key.Length==32&&Get(view,"name","")=="本机代理","live preflight display");
+                CheckTrial(view.Count==5&&!view.ContainsKey("pid")&&!view.ContainsKey("started"),
+                    "listener identity stays native");
+                c.State();
+                CheckTrial(key==S(f.LastState,"takeoverKey"),"same identity retains display key");
+                var msg=c.OrdinaryRequest();
+                var allow=c.ProxyConfirmation(msg);
+                CheckTrial(allow!=null&&allow()&&f.Host.Writes==0,"review and native confirmation are read-only");
+            }
+            var ambiguous=new TrialFixture(true,"localhost:"+port);
+            using(var c=new StandaloneController(ambiguous,nativePeer:true)){
+                c.State();
+                var view=(Map)ambiguous.LastState["proxyReview"];
+                CheckTrial(!Get(view,"ready",true)&&S(view,"reason").Contains("localhost"),
+                    "ambiguous local host is never advertised as verified");
+                CheckTrial(c.ProxyConfirmation(c.OrdinaryRequest())==null&&ambiguous.Host.Writes==0,
+                    "ambiguous loopback cannot skip ordinary listener inspection");
+            }
+        }
+
+        private static void DisplayHandoffs()
+        {
+            foreach(var changed in new[]{new TrialListener(71,102),new TrialListener(72,101),null}){
+                var f=new TrialFixture();
+                using(var c=new StandaloneController(f)){
+                    var msg=c.OrdinaryRequest();
+                    string original=S(msg,"takeoverKey"),key=original;
+                    CheckTrial(c.lease.BindDisplayedListener(ref key,f.Prior,2)&&original==key,"first display");
+                    string late=original;
+                    CheckTrial(!c.lease.BindDisplayedListener(ref late,changed,1)&&c.TakeoverKey==original,
+                        "earlier preflight cannot displace newer result for the same key");
+                    var tray=new Map(msg);tray.Remove("requestId");
+                    var timed=c.TrialRequest();
+                    var already=c.ProxyConfirmation(msg);
+                    CheckTrial(already!=null,"initial confirmation exists");
+                    f.Prior=changed;
+                    CheckTrial(c.ProxyConfirmation(msg)==null,"replacement before ordinary confirmation");
+                    CheckTrial(c.ProxyConfirmation(tray,true)==null,"replacement before tray confirmation");
+                    CheckTrial(!Get(c.Answer(timed),"ok",false)&&f.Prompts==0,"replacement before trial confirmation");
+                    CheckTrial(f.Host.Writes==0&&f.Greets==0&&f.Preflights==0&&f.Host.Records.Stored==null,
+                        "no checks with external effects before refresh");
+                    CheckTrial(c.lease.BindDisplayedListener(ref key,changed,3)&&key.Length==32&&key!=original,
+                        "new or unavailable identity rotates key");
+                    string stale=original;
+                    CheckTrial(!c.lease.BindDisplayedListener(ref stale,new TrialListener(71,101),4)&&
+                        key==c.TakeoverKey,"out-of-order fetch cannot overwrite a newer observation");
+                    CheckTrial(c.ProxyConfirmation(msg)==null,"earlier message cannot adopt refreshed key");
+                    f.Prior=new TrialListener(71,101);
+                    CheckTrial(!already()&&!msg.ContainsKey("nativeProxyApproval"),"refresh during native prompt revokes old grant");
+                    CheckTrial(c.ProxyConfirmation(c.OrdinaryRequest())==null,"replacement not yet reviewed");
+                    string denied=key;
+                    CheckTrial(c.lease.BindDisplayedListener(ref key,f.Prior,5)&&denied!=key,
+                        "listener must be reviewed after becoming available");
+                    CheckTrial(Get(c.Answer(c.OrdinaryRequest(),direct:true),"ok",false)&&c.lease.Owned,
+                        "refreshed ordinary request can complete");
+                    CheckTrial(c.TryPrepareExit(),"refreshed origin can restore");
+                    Returned(f,"refreshed listener rollback");
+                }
+            }
+        }
+
         private static void TrayHandoffs()
         {
             foreach(bool external in new[]{false,true}){
@@ -1042,6 +1114,7 @@ namespace Orbit
             HandoffRaces();
             OrdinaryConfirmation();
             OrdinaryRaces();
+            DisplayHandoffs();
             TrayHandoffs();
             CrashConsent();
             PowerAndTrial();
@@ -1084,6 +1157,7 @@ namespace Orbit
                     saved=TrialListener.Inspect(port,4);
                     Check(saved!=null&&saved.Valid&&saved.Same(TrialListener.Inspect(port,4)),"native port owner and process time");
                     Check(!saved.Same(TrialListener.Inspect(port,6)),"separate address families");
+                    StandaloneController.VerifyDisplayedPeer(port);
                 }finally{peer.StandardInput.Close();}
                 Check(peer.WaitForExit(6000)&&peer.ExitCode==0,"private peer closed");
                 Check(!saved.Same(TrialListener.Inspect(port,4)),"closed native port is not reused");

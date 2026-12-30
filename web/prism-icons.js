@@ -1,6 +1,13 @@
 'use strict';
 (()=>{
 const glyphs={
+ subscription:'<path d="M7.1 17H6a4.6 4.6 0 0 1-.5-9.1 6.7 6.7 0 0 1 12.9-.4 4.9 4.9 0 0 1-.1 9.7h-1.4M12 11v10m-3.5-3.6L12 21l3.5-3.6"/>',
+ documentStack:'<path d="M6.5 4.7A2.2 2.2 0 0 1 8.7 2.5h6l4.8 4.8v8A2.2 2.2 0 0 1 17.3 17.5H8.7a2.2 2.2 0 0 1-2.2-2.2zM14.5 2.7V6a1.5 1.5 0 0 0 1.5 1.5h3M3 7.2v10.5a3.4 3.4 0 0 0 3.5 3.5H16M10 10h6m-6 3.5h4"/>',
+ calendar:'<rect x="2.8" y="4.6" width="18.4" height="16.6" rx="3.3"/><path d="M7.6 2.3v5m8.8-5v5M3 10.3h18m-13.6 5h2m4 0h2"/>',
+ migrate:'<path d="M3 9V5.5A2.5 2.5 0 0 1 5.5 3h13A2.5 2.5 0 0 1 21 5.5V9M3 15v3.5A2.5 2.5 0 0 0 5.5 21h13a2.5 2.5 0 0 0 2.5-2.5V15M3 12h13m-4-4 4 4-4 4"/>',
+ orbitPath:'<circle cx="4.5" cy="16.5" r="2.25"/><circle cx="19.5" cy="16.5" r="2.25"/><path d="M4.5 11.6a7.5 7.5 0 0 1 15 0" stroke-dasharray="2.5 3.1"/>',
+ smartLine:'<path d="M10 3c1.1 6.5 1.5 7.2 7.8 9-6.3 1.5-6.7 2.5-7.8 9-1.3-6.5-1.8-7.5-8-9 6.2-1.8 6.7-2.5 8-9Z"/><path d="M19.2 2v5.5M16.5 4.75H22m-2.8 12v4M17.2 18.7h4"/>',
+ verify:'<circle cx="10.5" cy="10.5" r="7.6"/><path d="m7.2 10.4 2.3 2.4 4.3-4.8m2.4 8 5.1 5.1"/>',
  hub:'<rect x="2.2" y="3.4" width="19.6" height="7" rx="3.5"/><rect x="2.2" y="13.6" width="19.6" height="7" rx="3.5"/><g fill="currentColor" stroke="none"><circle cx="6.3" cy="6.9" r="2"/><circle cx="17.7" cy="17.1" r="2"/></g>',
  branches:'<path d="M5.5 6.8v10.4M5.5 12h6.8a6 6 0 0 0 6-6"/><circle cx="5.5" cy="4.5" r="2.3"/><circle cx="5.5" cy="19.5" r="2.3"/><circle cx="18.3" cy="4.5" r="2.3"/>',
  appgraph:'<rect x="2.4" y="3" width="19.2" height="18" rx="4"/><path d="M2.8 8.5h18.5M6.5 5.8h.1m2.8 0h.1M7 16.7v-2m5 2v-5m5 5v-3"/>',

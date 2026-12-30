@@ -6,8 +6,112 @@ using Map=System.Collections.Generic.Dictionary<string,object>;
 
 namespace Orbit
 {
+    internal sealed partial class ProxyLease
+    {
+        // Display only. Never pass a cached preflight as a grant to ConfirmView.
+        internal bool ReadReviewEndpoint(string key,string status,out int port,out int family)
+        {
+            port=family=0;
+            lock(sync){
+                if(String.IsNullOrEmpty(key)||key!=handoffKey||handoffState==null||
+                   (status!="external"&&status!="off")||held!=null||owner!=null||lost)return false;
+                var state=host.Read();
+                if(!state.Matches(state.Values)||!SameBlob(handoffState,StateDigest(state,null))||
+                   (Raw.Flag(state.Values[Enable])==1)!=(status=="external"))return false;
+                if(status=="external")port=IndependenceProbe.LocalPort(Raw.StringOf(state.Values[Server]),out family);
+                return true;
+            }
+        }
+    }
+
     internal sealed partial class StandaloneController
     {
+        // This snapshot is informational. Always re-read the original listener
+        // on the native confirmation path, after confirmation and at commit.
+        private sealed class ReviewInfo
+        {
+            public string name="",reason="";
+            public int port;
+            public bool local,ready;
+        }
+        // Reuse only the friendly label. The listener identity itself is
+        // always inspected anew, including when the dialog requests a retry.
+        private sealed class ListenerLabel
+        {
+            internal TrialListener Listener;
+            internal string Name;
+        }
+        private volatile ListenerLabel lastLabel;
+        private string ListenerName(TrialListener listener)
+        {
+            var known=lastLabel;
+            if(known!=null&&listener.Same(known.Listener))return known.Name;
+            try{
+                using(var process=System.Diagnostics.Process.GetProcessById(listener.ProcessId)){
+                    string kind=IndependenceProbe.Category(process.ProcessName);
+                    string label=kind=="verge"?"Clash Verge":kind=="mihomo"?"Mihomo":"本机代理";
+                    lastLabel=new ListenerLabel{Listener=listener,Name=label};
+                    return label;
+                }
+            }catch{return "本机代理";}
+        }
+
+        private ReviewInfo ReviewProxy(Session s,ref string key,bool pending,long sequence)
+        {
+            string status=proxy;
+            if(test||lease==null||s==null||(status!="external"&&status!="off")||
+               trialListener!=(Func<int,int,TrialListener>)TrialListener.Inspect)return null;
+            var info=new ReviewInfo();
+            try{
+                int family,port;
+                if(!lease.ReadReviewEndpoint(key,status,out port,out family)){
+                    info.reason="系统代理设置已变化或有待处理的恢复记录。请在「接管与诊断」重新检查。";
+                    return info;
+                }
+                info.port=port;
+                info.local=port>0;
+                if(info.local){
+                    info.name="本机代理";
+                    if(port==s.Port){
+                        info.reason="当前代理已指向星轨端口，请先在「接管与诊断」核对代理归属。";
+                        return info;
+                    }
+                    if(family==0){
+                        info.reason=ProxyLease.AmbiguousLocal;
+                        return info;
+                    }
+                    string failure;
+                    var listener=TrialListener.Inspect(port,family,out failure);
+                    if(!lease.BindDisplayedListener(ref key,listener,sequence)){
+                        info.reason="当前代理信息已更新，请重新检查。";
+                        return info;
+                    }
+                    if(listener==null){
+                        info.reason=failure;
+                        return info;
+                    }
+                    info.name=ListenerName(listener);
+                }
+                if(pending)info.reason="有待应用的网络或配置更改。请先应用更改，再重新检查。";
+                else if(!Live(s)||s.Uncertain||NetworkSuspended(s))info.reason="网络或线路状态尚未稳定，请稍后重新检查。";
+                else info.ready=true;
+            }catch{info.reason="暂时无法读取原代理状态，请保持原客户端运行并重新检查。";}
+            return info;
+        }
+
+        internal string HandoffIssue()
+        {
+            try{
+                var s=active;
+                if(!Live(s))return "星轨内核尚未运行，请先启动内核。";
+                string previous=TakeoverKey,key=previous;
+                var info=ReviewProxy(s,ref key,NetworkPending(s,options),Interlocked.Increment(ref stateSerial));
+                if(info!=null&&!info.ready&&!String.IsNullOrEmpty(info.reason))return info.reason;
+                if(key!=previous)return ProxyLease.ReplacedListener;
+            }catch{}
+            return "本次确认已失效，或原代理、线路、网络状态发生变化。请重新检查后再确认。";
+        }
+
         private const string TrialChanged="试运行条件已变化。请在当前主窗口重新核对。";
         private const string FinishTrialFirst="请先结束试运行或转为正式使用，再更改这项设置。";
         private const int TrialInterval=60000;
@@ -91,7 +195,7 @@ namespace Orbit
                 }else return null;
                 if(view==null)view=lease.ConfirmView(op,s==null?0:s.Port,trialListener,out approval.PriorReady);
                 else if(!view())return null;
-                if(view==null)return null;
+                if(view==null||(handoff&&!lease.CurrentReviewKey(S(msg,"takeoverKey"))))return null;
                 var copy=new Map(msg);
                 var marker=lease.NetworkMarker;
                 var trial=proxyTrial;
@@ -108,7 +212,8 @@ namespace Orbit
                     var current=proxyTrial;
                     if(!handoff&&current!=trial&&(current==null||trial==null||current.Ticket!=trial.Ticket||
                         current.Origin!=trial.Origin||current.Active!=trial.Active))return false;
-                    if(handoff&&(TimedHandoff||!Live(s)||s.Uncertain||NetworkSuspended(s)||network!=NetworkGeneration(s)||
+                    if(handoff&&(!lease.CurrentReviewKey(S(copy,"takeoverKey"))||TimedHandoff||
+                        !Live(s)||s.Uncertain||NetworkSuspended(s)||network!=NetworkGeneration(s)||
                         revision!=s.Native.NetworkRevision||s.Selected!=S(copy,"previous")||
                         options.Mode!=S(copy,"mode")||NetworkPending(s,options)))return false;
                     foreach(var entry in copy){

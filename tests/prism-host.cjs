@@ -32,7 +32,7 @@ function host(opts){
     if(!s.running)return;
     const rr=rows[+s.profileId.slice(-1)],r=rr.find(n=>n.name===s.selected)||rr[0],Node=r.name;
     const Regions=Array.from(new Set(rr.slice(0,8).map(r=>r.code))).map(Code=>({Code,Error:'',Nodes:rr.slice(0,8).filter(n=>n.code===Code).map(n=>({Name:n.name,Selected:n===r,Delay:n.delay,CanSelect:true,At:'/Date('+t+')/'}))}));
-    const data={Node,GlobalSelection:Node,Mode:s.mode,Error:'',Version:'6.0.0',MixedPort:17897,Regions,Tun:false,ActiveDelay:r.delay};
+    const data={Node,GlobalSelection:Node,Mode:s.mode,Error:'',Version:'6.7.9',MixedPort:17897,Regions,Tun:false,ActiveDelay:r.delay};
     send({type:'snapshot',epoch:s.epoch,generation:++gen,port:17897,enabled:true,route:{Kind:'Local',Port:17897},data});
     send({type:'probe',generation:gen,probe:{Port:17897,Status:'Up',Detail:'正常',Milliseconds:100}});
     if(!opts.unlocated)send({type:'exit',generation:gen,result:{Valid:true,City:r.city,Lat:r.lat,Lon:r.lon,Country:r.code}});
@@ -97,8 +97,23 @@ async function shot(p,name,wait=370){
  await p.waitForTimeout(wait);
  await p.screenshot({path:path.join(qa,name+'.png'),animations:'allow'});
 }
-const click=async (p,act)=>p.locator('#o5prism [data-act="'+act+'"]:visible').first().click();
-module.exports={launch,open,shot,click,qa,assert,fs,path};
+const click=async (p,act)=>{
+  const target=p.locator('#o5prism [data-act="'+act+'"]:visible').first();
+  if(['smart','health','hub'].includes(act)&&!await target.isVisible()){
+    const toggle=p.locator('.pm-tabs .pm-tools-trigger[aria-expanded=false]:visible');
+    if(await toggle.isVisible())await toggle.click();
+  }
+  await target.click();
+};
+async function connectionOption(p,selector){
+ const sheet=p.locator('dialog.pm-connect-sheet');
+ if(!await sheet.isVisible())await click(p,'connectOptions');
+ await sheet.waitFor();
+ if(!selector)return;
+ await sheet.locator(selector).click();
+ await sheet.waitFor({state:'hidden'});
+}
+module.exports={launch,open,shot,click,connectionOption,qa,assert,fs,path};
 if(require.main===module)(async()=>{
  const b=await launch();
  try{const p=await open(b,{write:true});await shot(p,'initial');

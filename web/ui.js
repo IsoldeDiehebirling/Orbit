@@ -4,12 +4,12 @@
   const all=selector=>Array.from(document.querySelectorAll(selector));
   const text=(id,value)=>{if($(id).textContent!==String(value))$(id).textContent=value};
   const host=window.chrome?.webview;
-  let client=null,sample=null,keysReady=false,liveEarth=null,prism=null;
+  let client=null,sample=null,practice=null,keysReady=false,liveEarth=null,prism=null;
   const qualityCache=new Map();
   const parallel=()=>client?.state?.parallel===true;
   const post=m=>{
     if(parallel()&&(!['window','ready','observer'].includes(m.type)||['alert','compact','compactKey'].includes(m.action)))return;
-    host?.postMessage(client?.state&&!['client','ready','settings','window','observer','appUpdate','independence','lineCheck','dnsPreview','storage','localDns','appTraffic','ruleLab','profileCompare'].includes(m.type)?{...m,epoch:client.state.epoch}:m);
+    host?.postMessage(client?.state&&!['client','ready','settings','window','observer','appUpdate','independence','lineCheck','dnsPreview','storage','localDns','appTraffic','ruleLab','profileCompare','trayPrivacy'].includes(m.type)?{...m,epoch:client.state.epoch}:m);
   };
   const make=(tag,cls,label)=>{
     const el=document.createElement(tag);if(cls)el.className=cls;
@@ -69,7 +69,7 @@
   }
   const map=new LocationUI(notify);
   const chart=new TrafficChart();
-  const mini=new MiniMonitor(chart);
+  const mini=new MiniMonitor(chart,()=>({state:client?.state,private:!!client?.private,practice:!!practice||!!sample}));
   const timeline=new OrbitHistory({notify});
   const comparison=new OrbitComparison(timeline,{full,choose:chooseCompared,measurements,onClose:()=>{pauseRender();atlas.wake()}});
   const analytics=new OrbitAnalytics($('analyticsPage'),timeline,{notify:message=>{
@@ -106,7 +106,7 @@
   const link=new OrbitLink({map,full,nice,latency,recall:recallNode,reveal:revealNode,edit:editLinkOrigin,filterRegion});
   const used=[];
   let locatedNotice=null;
-  let practice=null,selection=null,linkEdit=null,snapshotSerial=0,identityRevision=0,awaitSnapshot=false;
+  let selection=null,linkEdit=null,snapshotSerial=0,identityRevision=0,awaitSnapshot=false;
   let requestNumber=1+Math.floor(Math.random()*2147483645);
   function syncPolish(){
     window.OrbitOverview43?.sync({client:client?.state,observer:observer.isOpen,probe:probes[port],snapshot,port,route,hidden:shellHidden,mini:mini.active,mainPage});
@@ -1228,13 +1228,20 @@
     $('peakRate').title='下载峰值 '+peak+' · 平均 '+TrafficChart.format(avg).join(' ')+' · '+rates.length+' 个采样';
   }
   function todayStats(){
-    if(Date.now()-statsTime>=5000||!today?.ms){
+    if(Date.now()-statsTime>=5000||!today||!statsTime){
       today=timeline.todayVolume();statsTime=Date.now();
       const volume=today.ms?TrafficChart.format(today.down+today.up).join(' ').replace('/s',''):'—';
       const tag=$('todayTraffic').querySelector('span');
       if(tag.textContent!=='今日流量 '+volume)tag.textContent='今日流量 '+volume;
     }
   }
+  let clockInterval=0;
+  function syncClock(){
+    const visible=!shellHidden&&!document.hidden;
+    if(!visible&&clockInterval){clearInterval(clockInterval);clockInterval=0}
+    if(visible&&!clockInterval)clockInterval=setInterval(updateClock,1000);
+  }
+  document.addEventListener('visibilitychange',()=>{syncClock();if(clockInterval)updateClock()});
   function updateClock(){
     if(lastTick&&Date.now()-lastTick>10000){lastTick=0;chart.sample(-1,-1)}
     if(shellHidden)return;
@@ -1248,7 +1255,7 @@
     client?.scores?.tick();
     window.OrbitOverview43?.tick();window.OrbitReadiness?.tick();
     if(mainPage==='analytics')analytics.refresh();
-    if(mainPage==='overview')graphStats();
+    if(mainPage==='overview'&&!prism?.showing())graphStats();
     if(showPage==='services')checks.services();
     todayStats();
   }
@@ -1340,12 +1347,13 @@
     if(m.type==='clientNavigate'&&map.isEditing){
       notify('请先保存或取消起点选择，再切换页面。');return;
     }
-    if(m.type==='clientNavigate'&&['startCore','independence','center','repair','hub'].includes(m.page)){
+    if(m.type==='clientNavigate'&&['home','quick','startCore','independence','center','repair','hub'].includes(m.page)){
       const s=client?.state,start=m.page==='startCore';
       if(!s||s.testing||s.parallel||!client.localCheck||shellHidden||mini.active||observer.isOpen||practice||
         sample||map.isEditing||document.querySelector('dialog[open]')){
         notify('请先回到主窗口，再从托盘打开。');return;
       }
+      if(m.page==='home'||m.page==='quick'){prism?.fromTray(m.page);return}
       if(start&&(s.running||s.busy||s.operation||client.inFlight)){notify(s.running?'内核已在运行。':'正在处理其他操作，请稍后重试。');return}
       navigate('overview');prism?.sync();
       if(start)client.offerStart();
@@ -1509,7 +1517,7 @@
           if(client.policies.dialog.open)client.policies.close();
           dismiss();
         }
-        shellHidden=!!m.hidden;
+        shellHidden=!!m.hidden;syncClock();
         link.suspend(shellHidden);
         OrbitMotion.suspend(shellHidden||m.compact);
         if(shellHidden||m.compact){clearNotice();hints.hide()}
@@ -1674,12 +1682,17 @@
     if(e.key==='F5'){e.preventDefault();if(mainPage==='profiles')client.send('state');else if(mainPage!=='connections')refresh()}
   });
   matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change',configure);
-  buildRegions();configure();updateClock();setInterval(updateClock,1000);record('星轨已启动');
+  buildRegions();configure();updateClock();syncClock();record('星轨已启动');
   if(window.OrbitPrism){
     try{
       prism=window.OrbitPrism.mount({client,map,chart,mini,prefs,notify,post,navigate,show,openCommands,openObserver,
         pauseRender,nice,host:!!host,format:value=>TrafficChart.format(value),
-        read:()=>({mainPage,snapshot,serial:snapshotSerial,exit,route,shellHidden,prefs,mini:mini.active,
+        read:()=>({mainPage,snapshot,serial:snapshotSerial,exit,route,shellHidden,prefs,measuring,mini:mini.active,
+          trendRevision:identityRevision,
+          trendRead:(name,hours)=>keysReady&&client?.state?.qualityScoped===true&&!client.private&&
+            !client.state.private&&[1,6,24].includes(hours)?{metrics:timeline.assess([name],hours,true,'timeline').get(name),
+            limited:timeline.coverageLimit,retention:timeline.retention,identityRevision}:null,
+          qualityRead:names=>keysReady?timeline.assess(names,24,true,false):null,
           editing:map.isEditing,practice:!!practice,sample:!!sample,observer:observer.isOpen,link:!!link.open,
           reduced:!!OrbitMotion.reduced,showPage,overlay:comparison.isOpen||insights.isOpen||commands.isOpen})});
       prism.sync();

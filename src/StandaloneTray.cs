@@ -7,6 +7,89 @@ namespace Orbit
 {
     // The view only keeps labels and selection metadata. It must never retain
     // the session, a profile, credentials or a callback into a stopped engine.
+    internal sealed class TrayShortcut
+    {
+        internal readonly int Epoch;
+        internal readonly string Previous,Mode;
+        internal TrayShortcut(int epoch,string previous,string mode)
+        {
+            Epoch=epoch;Previous=previous;Mode=mode;
+        }
+        internal bool Matches(int epoch,string selected,string mode,bool trial)
+        {
+            return !trial&&Epoch>=0&&Epoch==epoch&&Previous==selected&&Mode==mode&&
+                (mode=="global"||mode=="rule"||mode=="direct");
+        }
+        internal static string Title(string mode)
+        {
+            return mode=="global"?"全局代理":mode=="rule"?"规则分流":mode=="direct"?"直连":"待核实";
+        }
+        // A local listener does not imply that Windows is using this client.
+        // Keep the label free of node names, hostnames and subscription data.
+        internal static string Summary(string lease,int port,string mode,string tun,string work)
+        {
+            bool local=port>0 && port<=65535;
+            string suffix=local?"  ·  本机 "+port:"";
+            if(lease=="conflict")return "代理归属冲突"+suffix;
+            if(lease=="recoverable")return "代理待恢复"+suffix;
+            if(work=="start")return "正在启动内核";
+            if(work=="stop")return "正在停止内核";
+            if(work=="takeover")return "正在检查系统代理"+suffix;
+            if(work=="restore"||work=="recover")return "正在恢复代理"+suffix;
+            if(!local){
+                if(lease=="external")return "其他代理生效  ·  星轨未连接";
+                return lease=="off"?"未连接  ·  内核已停止":"代理需核对  ·  内核已停止";
+            }
+            if(tun=="attention")return "TUN 待检查"+suffix;
+            if(tun=="starting"||tun=="closing")return (tun=="starting"?"正在开启 TUN":"正在关闭 TUN")+suffix;
+            if(mode!="global"&&mode!="rule"&&mode!="direct")return "正在核对模式"+suffix;
+            if(tun=="on")return (lease=="owned"?"已连接  ·  TUN 和系统代理":"已连接  ·  TUN")+suffix;
+            if(tun!="off")return "TUN 待检查"+suffix;
+            if(lease=="owned")return "已连接  ·  系统代理"+suffix;
+            if(lease=="external")return "其他代理生效"+suffix;
+            return (lease=="off"?"仅本机端口":"代理需核对")+suffix;
+        }
+        internal static bool Privacy(Dictionary<string,object> m,out bool enabled)
+        {
+            enabled=false;object type,value;
+            if(m==null||m.Count!=2||!m.TryGetValue("type",out type)||!Object.Equals(type,"trayPrivacy")||
+                !m.TryGetValue("enabled",out value)||!(value is bool))return false;
+            enabled=(bool)value;return true;
+        }
+        internal static string First(IEnumerable<string> choices,string selected,string except)
+        {
+            return choices==null?null:choices.FirstOrDefault(n=>!String.IsNullOrWhiteSpace(n)&&
+                n!=selected&&n!=except&&n.Length<=160&&n.All(c=>!Char.IsControl(c)&&
+                    !(c>='\u2028'&&c<='\u202e')&&!(c>='\u2066'&&c<='\u2069')));
+        }
+    }
+
+    // The shell owns this on the UI thread. Only the last destination is retained
+    // during WebView recreation, never a node name, credential or client command.
+    internal sealed class TrayWake
+    {
+        private string destination;
+        internal bool Pending { get { return destination!=null; } }
+        internal void Clear(){destination=null;}
+        internal void Select(string name)
+        {
+            switch(name){
+                case "home":case "quick":case "hub":case "profiles":case "connections":
+                case "independence":case "center":case "repair":case "readiness":
+                case "startCore":case "search":case "refresh":destination=name;break;
+                default:Clear();break;
+            }
+        }
+        internal object Take(bool visible,bool allowQuick)
+        {
+            var name=destination;
+            Clear();
+            if(!visible || name==null || (name=="quick"&&!allowQuick))return null;
+            if(name=="search"||name=="refresh")return new {type="desktopHotKey",action=name};
+            return new {type="clientNavigate",page=name};
+        }
+    }
+
     internal sealed class TrayGroupMenu
     {
         internal sealed class Group

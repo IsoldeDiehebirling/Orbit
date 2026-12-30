@@ -1,0 +1,33 @@
+'use strict';
+const assert=require('node:assert/strict'),project=require('../web/prism-trend.js'),History=require('../web/history.js');
+const now=Date.UTC(2026,10,29,8,0,0),m=60000,a=(min,n)=>[now-min*m,n],calc=vals=>project(vals,now,1);
+const points=Array.from({length:12},(_,i)=>a(59-5*i,i<6?100:200));
+assert.equal(calc(points).state,'slower');assert.equal(calc(points).change,100);
+assert.equal(calc(points.map(([at,ms])=>[at,300-ms])).state,'faster');
+assert.equal(calc(points.map(([at])=>[at,90])).state,'similar');
+assert.equal(calc(points.slice(-3)).state,'insufficient');
+assert.equal(calc(points.slice(0,7)).state,'old');
+assert.equal(calc(points.map(([at])=>[at,0])).state,'failed');
+assert.equal(calc(points.map(([at,n],i)=>[at,i>8?0:n])).state,'failureRate');
+assert.equal(calc([a(0,0),a(8,300)]).total.median,300);
+assert.equal(calc([a(0,0),a(8,300)]).total.rate,50);
+assert.equal(calc([a(0,0),a(8,300)]).series[8].median,null);
+assert.equal(calc([a(-1,20),a(61,50),a(0,600001),[null,5],null,{},a(20,1.5)]).state,'empty');
+assert.equal(calc([a(0,10),a(0,10)]).total.count,1);
+assert.equal(calc([a(60,11),a(55,10),a(0,0)]).series[0].count,1);
+assert.equal(calc([a(60,11),a(55,10),a(0,0)]).series[1].count,1);
+assert.equal(calc([a(60,11),a(55,10),a(0,0)]).series[11].ok,0);
+assert.equal(calc(points).total.median,150);assert.equal(project([],now,48),null);
+assert.equal(project([a(100,250)],now,6).total.count,1);
+assert.equal(project([a(1200,250)],now,24).total.count,1);
+assert.deepEqual(calc(points),calc([...points].reverse()));
+assert.equal(calc(Array.from({length:20},(_,i)=>a(i,i+1))).total.p95,19);
+const h=new History({now:()=>now,storage:null}),name='Tokyo 03',set=k=>h.setIdentities([{name,key:k.repeat(32)}]);
+function snap(min,ms){h.onSnapshot({Node:name,Regions:[{Nodes:[{Name:name,At:now-min*m,Delay:ms}]}]})}
+function read(){return h.assess([name],1,true,'timeline').get(name)?.timeline||[]}
+set('a');snap(13,92);snap(11,100);set('b');snap(8,0);snap(6,75);
+assert.deepEqual(read(),[a(8,0),a(6,75)]);
+assert.deepEqual(h.assess([name],1,true,true).get(name).trend,[0,75]);
+set('a');assert.deepEqual(read(),[a(13,92),a(11,100)]);
+set('b');h.clear();assert.deepEqual(read(),[]);
+console.log('PASS trend model, boundaries, outage, no-data, P95, isolated identities and clearing');

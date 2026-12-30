@@ -1,6 +1,6 @@
 'use strict';
 // Entirely isolated: the host is a synthetic JS bridge and all requests are fulfilled from local files.
-const {launch,open,click,qa,assert,fs,path}=require('./prism-host.cjs');
+const {launch,open,click,connectionOption,qa,assert,fs,path}=require('./prism-host.cjs');
 const shots=process.argv.includes('--shots'),out=path.resolve(qa,'../qa-center53');
 let checks=0;
 const ok=(v,k)=>{assert.ok(v,k);checks++},eq=(a,b,k)=>{assert.deepEqual(a,b,k);checks++};
@@ -26,13 +26,13 @@ const ready=async(p,extra={})=>{
     const s=qa.s,owned=s.lease==='owned',off=s.lease==='off';
     const state={checkedAt:Date.now(),running:s.running,port:s.port,listener:s.running,listenerKnown:s.running,lease:s.lease,stale:false,desktopOnly:false,
       proxyOn:!off,managed:false,autoDetect:false,pac:false,owner:owned?'orbit':off?'off':'verge',systemPort:owned?s.port:off?0:7897,
-      tun:!!s.tun?.active,login:'own',loginVersion:'6.0.0',vergeRunning:true,mihomoRunning:true,previousOwner:'verge',clientCount:6,
+      tun:!!s.tun?.active,login:'own',loginVersion:'6.7.9',vergeRunning:true,mihomoRunning:true,previousOwner:'verge',clientCount:6,
       previousPort:7897,previousSource:owned?'lease':'current',previousCount:12,previousNew:0,previousKept:12,...extra};
     qa.send({type:'independenceResult',ticket,state});
   },{ticket:request.ticket,extra});
   await frame(p);ok(await p.locator('#pmCenter[open]').isVisible(),'sheet still open');
 };
-const start=async(p,state={})=>{await p.locator('.pm-center-entry').click();await ready(p,state)};
+const start=async(p,state={})=>{await connectionOption(p,'.pm-center-entry');await ready(p,state)};
 const pic=async(p,n,full=false)=>{
   if(!shots)return;
   fs.mkdirSync(out,{recursive:true});await p.waitForTimeout(255);
@@ -45,7 +45,7 @@ const fit=async(p,label)=>{
   const bad=await p.locator('#pmCenter').evaluate(d=>{
     const r=d.getBoundingClientRect(),errors=[];
     if(r.top<0||r.left<0||r.bottom>innerHeight+.5||r.right>innerWidth+.5||d.scrollHeight>d.clientHeight+1)errors.push('viewport');
-    for(const e of d.querySelectorAll('.xc-head,.xc-foot,.xc-scroll,.xc-preferences,.xc-stat,.xc-button,.xc-row,.xc-time,.xc-tab,.xc-row-copy,.xc-intro,.xc-textbutton,.xc-grouphead')){
+    for(const e of d.querySelectorAll('.xc-head,.xc-foot,.xc-scroll,.xc-preferences,.xc-stat,.xc-button,.xc-row,.xc-time,.xc-tab,.xc-row-copy,.xc-intro,.xc-textbutton,.xc-grouphead,.xc-plan,.xc-plan-item')){
       if(e.scrollWidth>e.clientWidth+2)errors.push(e.className+' '+e.scrollWidth+'>'+e.clientWidth);
     }
     return errors;
@@ -58,7 +58,7 @@ const end=async p=>{eq(p.errors,[],'no errors or outside traffic');await p.close
 async function overview(b,dark){
   const p=await open(b,{width:1463,height:914,dark,freeze:true});
   const file=key=>pic(p,key+(dark?'-dark':''));
-  ok(!await p.locator('.pm-center-entry').isVisible(),'unadvertised feature hidden');
+  ok(await p.locator('.pm-center-entry').evaluate(el=>el.hidden),'unadvertised feature hidden');
   await set(p,{},true);
   await pic(p,dark?'home-dark':'home',true);
   eq(await p.locator('.pm-center-entry').getAttribute('aria-haspopup'),'dialog','overview entry');
@@ -88,6 +88,8 @@ async function overview(b,dark){
   await p.keyboard.press('End');
   eq(await p.locator('#pmCenter').getAttribute('data-section'),'repair','end key opens repair');
   eq(await find(p,'restore').innerText(),'重新检查','no reset without ownership');
+  eq(await p.locator('.xc-plan').getAttribute('data-plan'),'inspect','external proxy is read-only');
+  ok((await p.locator('.xc-plan').innerText()).includes('Clash Verge'),'known proxy is named in the preview');
   await fit(p,'repair');await file('repair');
   await p.keyboard.press('Home');
   eq(await p.locator('#pmCenter').getAttribute('data-section'),'transfer','home opens migration');
@@ -112,7 +114,7 @@ async function overview(b,dark){
   await ready(p);
   ok((await body(p)).includes('正在试运行'),'active trial status');
   ok(/^4[12]:/.test(await p.locator('.xc-counter').innerText()),'remaining time');
-  ok((await p.locator('.pm-center-entry').innerText()).includes('试运行'),'overview timer');
+  ok((await p.locator('.pm-center-entry').textContent()).includes('试运行'),'overview timer');
   await fit(p,'active');await file('active');
   await find(p,'trialKeep').click();
   const keep=await last(p,'trialKeep');
@@ -122,7 +124,7 @@ async function overview(b,dark){
   eq((await calls(p,'trialEnd')).length,0,'closing the panel keeps a live trial');
   await pic(p,dark?'running-dark':'running',true);
   ok(await p.locator('.pm-segments [data-mode="1"]').isDisabled(),'trial mode is stable');
-  await click(p,'toggle');await ready(p);
+  await connectionOption(p,'.pm-system .pm-switch');await ready(p);
   ok(await find(p,'trialEnd').isVisible(),'system proxy control brings up live trial');
   await find(p,'trialEnd').click();const stop=await last(p,'trialEnd');
   eq(stop.ticket,'b'.repeat(32),'restore limited to live ticket');
@@ -131,6 +133,7 @@ async function overview(b,dark){
   ok((await body(p)).includes('需要核对原代理'),'changed origin review');
   eq(await find(p,'trialEnd').innerText(),'重试恢复','no claim of successful rollback');
   await file('review');await tab(p,'repair');
+  eq(await p.locator('.xc-plan').getAttribute('data-plan'),'trial','preview reflects trial scope');
   eq(await find(p,'restore').innerText(),'结束试运行并恢复','trial-specific recovery');await file('repair-live');
   await p.keyboard.press('Escape');await end(p);
 }
@@ -140,6 +143,9 @@ async function proof(b){
   await set(p,{},true);await start(p,{owner:'missing',previousOwner:'missing'});
   ok(!await find(p,'trialStart').isVisible()||await find(p,'trialStart').isDisabled(),'do not offer a trial if old listener is missing');
   ok((await body(p)).includes('原代理'),'explains reachability');
+  await tab(p,'repair');
+  eq(await p.locator('.xc-plan').getAttribute('data-plan'),'external','missing external listener is highlighted');
+  eq(await find(p,'restore').innerText(),'重新检查','external owner cannot be overwritten');
   await tab(p,'diagnostics');
   eq(await p.locator('[data-check=proxy]').getAttribute('data-tone'),'bad','missing listener is actionable');
   await find(p,'dns').click();
@@ -173,21 +179,45 @@ async function proof(b){
   eq(clear,{type:'localDns',action:'clear',requestId:clear.requestId,epoch:1},'flush limited to native resolver');
   await event(p,{...clear,type:'localDnsResult',phase:'cancel',message:'已取消'});
   ok(await find(p,'clearDns').isEnabled(),'can retry after declining DNS clear');
+  await tab(p,'diagnostics');await find(p,'dns').click();
+  const failed=await last(p,'probe');
+  await p.evaluate(req=>qa.send({...req,type:'localDnsResult',phase:'done',ok:false,checkedAt:Date.now(),message:'解析未通过'}),failed);
+  await frame(p);await tab(p,'repair');
+  eq(await p.locator('.xc-plan').getAttribute('data-plan'),'dns','failed DNS probe offers cache-only repair');
+  eq((await calls(p,'clear')).length,1,'failed probe never triggers a clear');
+  await find(p,'restore').click();
+  const fix=await last(p,'clear');
+  eq(fix,{type:'localDns',action:'clear',requestId:fix.requestId,epoch:1},'repair calls native confirmation');
+  ok(fix.requestId!==clear.requestId,'repair requests use fresh IDs');
+  await event(p,{...fix,type:'localDnsResult',phase:'cancel',message:'已取消'});
+  await tab(p,'diagnostics');await find(p,'dns').click();
+  const expiring=await last(p,'probe');
+  await p.evaluate(req=>qa.send({...req,type:'localDnsResult',phase:'done',ok:false,checkedAt:Date.now(),message:'解析未通过'}),expiring);
+  await frame(p);await tab(p,'repair');await p.evaluate(()=>qa.tick(61000));await p.waitForTimeout(610);
+  eq(await find(p,'restore').innerText(),'重新检查','expired samples withdraw DNS repair');
   await set(p,{tun:{phase:'active',active:true,trialBusy:false}});
   ok(await find(p,'clearDns').isDisabled(),'TUN blocks DNS changes');
   eq(await find(p,'restore').innerText(),'关闭星轨 TUN','no implied global reset');
+  eq(await p.locator('.xc-plan').getAttribute('data-plan'),'tun','preview lists virtual adapter scope');
   await find(p,'restore').click();const tun=await last(p,'tun');
   eq(tun,{type:'client',action:'tun',requestId:tun.requestId,epoch:1,id:'qa0',previous:'[高级] 美国 03',mode:'rule',confirmed:true,enable:false},'only asks to disable the active TUN');
   await event(p,{type:'clientResult',action:'tun',requestId:tun.requestId,ok:false,message:'已取消'});
   await set(p,{tun:{phase:'off',active:false},lease:'conflict',archiveTicket:''});
   eq(await find(p,'restore').innerText(),'核对冲突','conflict is read only');
-  await set(p,{lease:'external',tun:{phase:'attention',active:false}});
+  eq(await p.locator('.xc-plan').getAttribute('data-plan'),'conflict','no blind archive');
+  await set(p,{archiveTicket:'c'.repeat(32)});
+  eq(await p.locator('.xc-plan').getAttribute('data-plan'),'archive','archive review keeps current proxy');
+  eq((await calls(p,'archiveProxy')).length,0,'archive preview cannot alter the records');
+  await set(p,{lease:'external',archiveTicket:'',tun:{phase:'attention',active:false}});
   ok((await body(p)).includes('需要核对网卡状态'),'unverified cleanup is never green');
   eq((await calls(p,'restore')).length,0,'never restored another program');
   await event(p,{...flags,hidden:true});ok(!await p.locator('#pmCenter').isVisible(),'hidden app dismisses dialog');
   await event(p,flags);await set(p,{lease:'external',trial:{phase:'idle',canStart:true}});
   await start(p);ok(await find(p,'switch').isDisabled(),'unresolved adapter blocks takeover');
   await p.keyboard.press('Escape');await set(p,{tun:{phase:'off',active:false}});
+  await start(p,{listener:false,listenerKnown:true});await tab(p,'repair');
+  eq(await p.locator('.xc-plan').getAttribute('data-plan'),'listener','missing local listener is distinct from an external port');
+  await p.keyboard.press('Escape');
   await start(p,{managed:true});ok(await find(p,'switch').isDisabled(),'managed mode prevents switching');
   await p.keyboard.press('Escape');await start(p);await find(p,'switch').click();
   ok(await p.locator('#clientDialog[open]').isVisible(),'formal switch opens original confirmation');
@@ -204,7 +234,7 @@ async function proof(b){
   await click(p,'advanced');await p.locator('#ppCenter').click();await ready(p);
   ok(await p.locator('#pmCenter').isVisible(),'professional shortcut');
   await event(p,{...flags,compact:true});ok(!await p.locator('#pmCenter').isVisible(),'compact hides sheet');
-  await event(p,flags);await set(p,{parallel:true});ok(!await p.locator('.pm-center-entry').isVisible(),'secondary window has no access');
+  await event(p,flags);await set(p,{parallel:true});ok(await p.locator('.pm-center-entry').evaluate(el=>el.hidden),'secondary window has no access');
   await end(p);
 }
 
@@ -229,6 +259,18 @@ async function layout(b){
 async function paths(b){
   const p=await open(b,{width:1020,height:680,freeze:true});
   await set(p,{mode:'direct'},true);await start(p);
+  await tab(p,'repair');
+  const now=await p.evaluate(()=>Date.now());
+  await set(p,{networkRecovery:{generation:1,phase:'waiting',updatedAt:now}});
+  eq(await p.locator('.xc-plan').getAttribute('data-plan'),'waiting','no retry while a network is settling');
+  await set(p,{networkRecovery:{generation:1,phase:'waiting',stage:'dhcp',attempt:2,waitMs:8000,updatedAt:now}});
+  ok((await body(p)).includes('第 2/3 次重试，本轮间隔 8 秒'),'delayed network address');
+  await set(p,{networkRecovery:{generation:1,phase:'checking',stage:'renew',updatedAt:now}});
+  ok((await body(p)).includes('正在刷新当前转发组件'),'component renewal');
+  await set(p,{networkRecovery:{generation:1,phase:'attention',updatedAt:now}});
+  eq(await p.locator('.xc-plan').getAttribute('data-plan'),'uplink','current network evidence directs to local review');
+  eq((await calls(p,'retryNetworkRecovery')).length,0,'uplink preview never initiates an online request');
+  await set(p,{networkRecovery:{generation:1,phase:'ready',updatedAt:now}});await tab(p,'transfer');
   ok(!await find(p,'trialStart').isVisible(),'direct cannot verify a proxy line');
   await set(p,{mode:'global',pending:true});
   ok(await find(p,'switch').isDisabled(),'no switching with pending settings');

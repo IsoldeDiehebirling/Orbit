@@ -12,7 +12,7 @@ function Get-OrbitWebFiles([string]$Folder){
     [void]$names.Add('index.html')
     foreach($tag in [regex]::Matches($page,'<(?:script|link)\b[^>]*>','IgnoreCase')){
         $m=[regex]::Match($tag.Value,'(?:href|src)="([A-Za-z0-9_-]+\.(?:js|css))\?v=([^"]+)"')
-        if(!$m.Success -or $m.Groups[2].Value -cne '6.0.0'){throw "Invalid web asset reference: $($tag.Value)"}
+        if(!$m.Success -or $m.Groups[2].Value -cne '6.7.9'){throw "Invalid web asset reference: $($tag.Value)"}
         $name=$m.Groups[1].Value
         if(!$names.Add($name)){throw "Repeated web asset: $name"}
         $entry=Get-Item -LiteralPath (Join-Path $Folder $name) -Force
@@ -33,7 +33,7 @@ function Get-OrbitWebFiles([string]$Folder){
         'prism-rulelab.js','prism-rulelab.css',
         'prism-apptraffic.js','prism-apptraffic.css',
         'prism-compare.js','prism-compare.css',
-        'prism-hub.js','prism-hub.css',
+        'prism-hub.js','prism-hub.css','prism-overview.css','prism-pages.css','prism-crystal.css','prism-motion.js','prism-score.js','prism-trend.js','prism-trend.css','prism-smart.js','prism-smart.css','prism-health-model.js','prism-health.js','prism-health.css','prism-migration-model.js','prism-migration.js','prism-migration.css','prism-capsule.js','prism-capsule.css',
         'prism-pro.js','prism-pro.css','prism-pro-profiles.css','prism-pro-dialogs.css','prism-pro-data.css','prism-pro-atlas.css','prism-pro-studio.css',
         'prism-icons.js','prism-art.js','prism-globe.js','prism-catalog.js','prism-verge-traffic.js','prism-network.js','prism-verge-filter.js','prism-routes.js','prism-app.js')){
         if(!$names.Contains($required)){throw "Missing web asset: $required"}
@@ -44,7 +44,7 @@ Push-Location -LiteralPath $PSScriptRoot
 try {
     $webFiles=@(Get-OrbitWebFiles (Join-Path $PSScriptRoot 'web'))
     $identity=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'src\app.manifest'))
-    if($identity -cnotmatch '<assemblyIdentity\s+version="6\.0\.0\.0"[^>]*\bname="Orbit\.Five\.Client"' -or
+    if($identity -cnotmatch '<assemblyIdentity\s+version="6\.7\.9\.0"[^>]*\bname="Orbit\.Five\.Client"' -or
        $identity -cnotmatch '<requestedExecutionLevel\s+level="asInvoker"\s+uiAccess="false"'){
         throw 'Unexpected application manifest identity or privilege level'
     }
@@ -133,7 +133,7 @@ try {
     Copy-Item -LiteralPath "$PSScriptRoot\docs\cities-sources.md" -Destination "$output\licenses" -Force
     $solar=[IO.File]::ReadAllText("$PSScriptRoot\docs\solar-sources.md").Replace('(../assets/earth/SOURCES.md)','(../web/earth/SOURCES.md)')
     [IO.File]::WriteAllText("$output\licenses\solar-sources.md",$solar,$utf8)
-    $sources=[IO.File]::ReadAllText("$PSScriptRoot\docs\geo-data.md").Replace('# 星轨 4.3.2 数据与组件来源','# 星轨 6.0.0 数据与组件来源')
+    $sources=[IO.File]::ReadAllText("$PSScriptRoot\docs\geo-data.md").Replace('# 星轨 4.3.2 数据与组件来源','# 星轨 6.7.9 数据与组件来源')
     $sources=$sources.Replace('(../assets/earth/SOURCES.md)','(web/earth/SOURCES.md)').Replace('(cities-sources.md)','(licenses/cities-sources.md)').Replace('(solar-sources.md)','(licenses/solar-sources.md)')
     [IO.File]::WriteAllText("$output\geo-data.md",$sources,$utf8)
     $guide=Get-Item -LiteralPath "$PSScriptRoot\docs\星轨6.0使用指南.md" -Force
@@ -175,7 +175,7 @@ try {
     $source+=Join-Path $PSScriptRoot 'quic\NativeQuicBridge.cs'
     & $csc @opt @source
     if($LASTEXITCODE -ne 0){throw 'Application build failed.'}
-    if([Diagnostics.FileVersionInfo]::GetVersionInfo("$output\Orbit5.exe").FileVersion -ne '6.0.0.0'){
+    if([Diagnostics.FileVersionInfo]::GetVersionInfo("$output\Orbit5.exe").FileVersion -ne '6.7.9.0'){
         throw 'Unexpected application file version'
     }
     Write-Output "$output\Orbit5.exe"

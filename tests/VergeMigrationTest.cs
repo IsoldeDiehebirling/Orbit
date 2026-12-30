@@ -177,6 +177,15 @@ rules: [ 'MATCH,我的选择' ]
                 Check((int)Row(b,0)["count"]==2 && (int)Row(b,0)["groups"]==1 &&
                     (int)Row(b,0)["choices"]==2 && (bool)Row(b,0)["external"],"group and source retention");
                 Check((bool)Row(b,0)["link"] && !(bool)Row(b,1)["link"],"HTTPS opt-in");
+                var audit=(Map)Row(b,0)["audit"];var local=(Map)Row(b,1)["audit"];
+                Check(audit.Count==13&&audit.Values.All(v=>v is int||v is bool),"counts and flags only");
+                Check((int)audit["choiceTotal"]==3&&(bool)audit["choiceGlobal"]&&(bool)audit["choiceHadGlobal"],
+                    "selection denominator includes removed entries");
+                Check((int)audit["groupTotal"]==1&&(int)audit["groupPartial"]==0&&(int)audit["groupAuto"]==0,
+                    "source groups");
+                Check((bool)audit["script"]&&!(bool)audit["merge"]&&!(bool)audit["patches"]&&(bool)audit["network"]&&
+                    !(bool)audit["ruleSources"]&&(bool)audit["remote"]&&(bool)audit["active"],"profile enhancements");
+                Check(local.Values.All(v=>Object.Equals(v,0)||Object.Equals(v,false)),"no inherited enhancements");
                 Reject(()=>Preview(m,a,Pick(a,0)),"replayed first stage");
                 Reject(()=>m.Save(Ticket(a),17,None),"ticket mismatch");
                 Reject(()=>m.Save(Ticket(b),18,None),"epoch");
@@ -250,6 +259,10 @@ rules: ['MATCH,入口/组合']
                     var scan=Scan(service);
                     var review=Preview(service,scan,Pick(scan,0));
                     Check((int)Row(review,0)["choices"]==3,"global and two unique valid selections only");
+                    var audit=(Map)Row(review,0)["audit"];
+                    Check((int)audit["groupTotal"]==8&&(int)audit["groupPartial"]>0&&(int)audit["groupAuto"]==1,
+                        "pre-normalization partial and auto groups");
+                    Check((int)audit["choiceTotal"]==10&&(bool)audit["choiceGlobal"],"group alias denominator");
                     Check(service.Save(Ticket(review),17,None)==1,"save mapped choices");
                 }
                 using(var db=Store("aliases")) {
@@ -261,6 +274,57 @@ rules: ['MATCH,入口/组合']
                         "no raw group keys in sanitized profile");
                 }
             } finally { Initialize(); }
+        }
+
+        private static void Audit()
+        {
+            const string rows=@"items:
+  - uid: RMAIN
+    type: local
+    file: RMAIN.yaml
+    option: { merge: hidden-merge-id, script: null, groups: secret-group-id, rules: secret-rule-id }
+    selected:
+      - { name: GLOBAL, now: HK }
+";
+            const string body=@"dns: { enable: true }
+proxies:
+  - { name: 東京, type: http, server: node.example.invalid, port: 8800 }
+  - { name: HK, type: http, server: node.example.invalid, port: 8801 }
+";
+            try{
+                using(var db=Store("audit")){
+                    var service=Service(db);
+                    Func<string,string,Map> preview=(manifest,profile)=>{
+                        File.WriteAllText(indexFile,manifest,Encoding.UTF8);
+                        File.WriteAllText(first,profile,Encoding.UTF8);
+                        var scan=Scan(service);
+                        var result=Preview(service,scan,Pick(scan,0));
+                        var json=Json.Serialize(result);
+                        Check(!json.Contains("hidden-merge-id")&&!json.Contains("secret-group-id")&&
+                            !json.Contains("secret-rule-id")&&!json.Contains("节点 HK"),"source identifiers suppressed");
+                        Check(db.List().Count==0,"audit is read-only");
+                        return result;
+                    };
+                    var draft=preview(rows.Replace("now: HK","now: 节点 HK"),body);
+                    var audit=(Map)Row(draft,0)["audit"];
+                    Check((bool)audit["network"]&&(bool)audit["merge"]&&(bool)audit["patches"]&&!(bool)audit["script"],
+                        "node-only network and option flags");
+                    Check((bool)audit["choiceHadGlobal"]&&!(bool)audit["choiceGlobal"]&&(int)Row(draft,0)["choices"]==0,
+                        "generated display label rejected");
+                    draft=preview(rows+"      - { name: GLOBAL }\n",body);
+                    Check((int)Row(draft,0)["choices"]==0,"malformed duplicate is ambiguous");
+                    draft=preview(rows.Replace("selected:\n      - { name: GLOBAL, now: HK }","selected: invalid"),body);
+                    Check((int)((Map)Row(draft,0)["audit"])["choiceTotal"]==-1,"non-list selection");
+                    draft=preview(rows,body+"  - { name: HK, type: http, server: node.example.invalid, port: 8802 }\n");
+                    Check((int)Row(draft,0)["choices"]==0,"repeated original node name");
+                    draft=preview(rows,body+"rule-providers:\n  sample: { type: inline, behavior: domain, payload: ['example.org'] }\nrules: ['RULE-SET,sample,DIRECT','MATCH,HK']\n");
+                    Check((bool)((Map)Row(draft,0)["audit"])["ruleSources"],"inline rule source flag");
+                    draft=preview(rows,body);
+                    Check((int)Row(draft,0)["choices"]==1&&(bool)((Map)Row(draft,0)["audit"])["choiceGlobal"],
+                        "two-letter original name");
+                    Check(service.Save(Ticket(draft),17,None)==1&&db.List().Single().Selected=="节点 HK","short name bound");
+                }
+            }finally{Initialize();}
         }
 
         private static void Guard()
@@ -438,6 +502,7 @@ rules: ['MATCH,入口/组合']
                 Repair();
                 Batch();
                 GroupAliases();
+                Audit();
                 Guard();
                 Atomic();
                 Check(reads==0,"external request");

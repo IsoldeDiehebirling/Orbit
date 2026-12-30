@@ -1,7 +1,7 @@
 'use strict';
 // Only a native, foreground confirmation can start a probe. Keep the draft,
 // live readings and display keys in this dialog, never in persistent storage.
-window.PrismLineCheck=({root,post,model,make,art,nice,icon,search,action,schedule,notify})=>{
+window.PrismLineCheck=({root,post,model,make,art,nice,icon,search,action,schedule,notify,ranker})=>{
   const box=make('dialog','pm-compare'),element=(tag,cls,value)=>make(tag,'pc-'+cls,value);
   const glyph=(name,size)=>{const s=element('span','symbol');s.innerHTML=icon(name,size);s.setAttribute('aria-hidden','true');return s};
   const button=(cls,text,run)=>{
@@ -351,6 +351,7 @@ window.PrismLineCheck=({root,post,model,make,art,nice,icon,search,action,schedul
         single?'线路检测通过':'本次推荐 · '+name);
       if(winner>=0)title.title=full(choice[winner]);
       summary.append(badge,title,element('span','pass',n+' / '+choice.length+' 条通过'));
+      if(ranker&&multi)summary.append(button('ranking','看评分',()=>{dismiss(false);action('smart')}));
       const copy=multi?(single?'本次仅测 3 轮。延迟取成功请求的中位数，展开可查看每轮结果。':
         '本次仅测 3 轮。全部通过且波动小的线路，按'+(names.length===2?'较慢一站的':'')+'延迟中位数从低到高推荐。'):
         winner<0?'单轮快测未全部通过，请查看各站点的失败原因。':single?'每个站点仅检测一次，三轮对比可查看延迟波动。':
@@ -406,7 +407,7 @@ window.PrismLineCheck=({root,post,model,make,art,nice,icon,search,action,schedul
         choose(errors.invalid);return true;
       }
       if(!fresh(m.at)){choose(errors.expired);return true}
-      stop(false);phase='done';at=m.at;results=m.rows;winner=m.best;draw();focus(h);
+      stop(false);phase='done';at=m.at;results=m.rows;winner=m.best;ranker?.capture({choice,results,site,rounds,at});draw();focus(h);
       expiry=setTimeout(()=>choose(errors.expired),Math.max(1,300000-Date.now()+at));
     }
     return true;
@@ -417,7 +418,7 @@ window.PrismLineCheck=({root,post,model,make,art,nice,icon,search,action,schedul
     input.value=note.textContent=stamp=phase='';choice=[];results=[];displayed=[];at=0;winner=picked=-1;
     if(back&&restore?.isConnected)focus(restore);restore=null;schedule('lineCheck');
   }
-  function open(){
+  function open(smart=false){
     if(!visible||!foreground||!available()||document.querySelector('dialog[open]'))return;
     const why=blocker();if(why){notify(why,'warn');return}
     stamp=snapshot();restore=document.activeElement;site='both';rounds=1;capacity=4;
@@ -425,6 +426,7 @@ window.PrismLineCheck=({root,post,model,make,art,nice,icon,search,action,schedul
     let eligibleCount=0;
     canExpand=rows.some(value=>eligible(value)&&++eligibleCount>4);
     choice=r?[r]:[];input.value=root.querySelector('.pm-searchbox input')?.value||'';
+    if(smart){rounds=3;input.value=''}
     box.showModal();choose();schedule('lineCheck');
   }
   function sync(allowed){

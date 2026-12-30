@@ -39,7 +39,7 @@ const OrbitClient = (() => {
       this.delays=new Map();this.observedAt=new Map();this.tests=new Map();this.page='overview';this.visible=true;
       this.pinJob=null;this.nodeQuery='';this.composing=false;this.nodeResult=null;
       this.nextExpiry=0;this.lastObservation=0;
-      this.connections=new OrbitConnections($('connectionsPage'),{request:()=>{
+      this.connections=new OrbitConnections($('connectionsPage'),{privacyChanged:enabled=>post({type:'trayPrivacy',enabled}),request:()=>{
         this.connRequest=++this.serial;
         this.send('connections',{requestId:this.connRequest});
       },close:body=>{
@@ -323,6 +323,11 @@ const OrbitClient = (() => {
         case 'dnsPreviewResult':this.dnsPreviewResult(m);return true;
         case 'clientNavigate':
           if(['connections','profiles'].includes(m.page)){this.close();this.navigate(m.page)}return true;
+        case 'trayPrivacy':
+          // A re-created WebView inherits the active native shield. Restoration
+          // can only hide information, never opt the user out of privacy mode.
+          if(m.enabled===true&&!this.connections.private)this.connections.shield.click();
+          return true;
         case 'clientState':this.update(m.state);return true;
         case 'clientSources':{
           const owner=m.update?this.review:this.reading;
@@ -402,11 +407,20 @@ const OrbitClient = (() => {
             return true;
           }
           if(m.ok&&m.action==='commitImport'){
-            this.id=m.id;this.key='';this.navigate('profiles');this.draw();
+            this.id=m.id;this.key='';
+            const home=this.firstRun&&this.dialog.open&&this.inFlight==='commitImport'&&
+              !this.state.running&&this.state.profiles?.some(p=>p.id===m.id);
+            this.navigate(home?'overview':'profiles');this.draw();
+            if(home)m={...m,message:'配置已添加。可点「切换线路」选择节点，再确认连接。'};
           }
           if(this.dialog.open&&this.inFlight===m.action){
             this.inFlight='';
-            if(m.ok||m.action==='retireLocal')this.close();else this.error(m.message);
+            if(m.ok||m.action==='retireLocal')this.close();else{
+              this.error(m.message);
+              if(m.action==='takeover'&&this.handoff){
+                this.handoff.failed=true;this.drawHandoff();
+              }
+            }
             if(!m.ok&&this.panel==='clChanges'){
               if(m.action!=='commitChanges')put('changeSummary','没有保存任何更改。');
               if(m.reasons?.length)this.showSkips(m.reasons,true);
@@ -478,6 +492,7 @@ const OrbitClient = (() => {
       this.proxyWatch?.sync();
       this.standby?.sync();this.processRules?.sync();this.ruleEdit?.sync();
       if(this.dialog.open&&!this.inFlight){
+        if(this.handoff)this.drawHandoff(true);
         if(this.callback?.localExit)this.checkLocalExit();
         else if(last&&['restore','stop'].includes(this.callback?.action)&&retired(last)!==retired(state))this.close();
       }
@@ -1224,6 +1239,7 @@ const OrbitClient = (() => {
       this.send('resolveSources',{requestId,id:draft.id,ticket:draft.ticket,sources,confirmed:true});
     }
     open(panel,title,confirm){
+      this.clearHandoff();
       const previous=this.panel,transition=this.dialog.open&&previous!==panel;
       $('clRetireLocal').hidden=true;
       this.panel=panel;this.inFlight='';this.callback=null;this.showSkips([]);
@@ -1235,6 +1251,9 @@ const OrbitClient = (() => {
       if(transition)OrbitMotion.change($(panel),7);
     }
     erase(){
+      this.firstRun=false;
+      this.connectIntent=null;
+      this.clearHandoff();
       this.discardDnsPreview();this.ruleLink?.dismiss();
       this.ruleMerge?.dismiss();
       this.ruleEdit?.dismiss();
@@ -1346,8 +1365,9 @@ const OrbitClient = (() => {
       $('skipPage').value=String(offset);
       $('skipPrev').disabled=offset===0;$('skipNext').disabled=offset+10>=total;
     }
-    add(tab='remote'){
+    add(tab='remote',firstRun=false){
       if(!this.state)return;
+      this.firstRun=!!(firstRun&&!this.state.running&&!this.state.profiles?.length);
       this.source='';
       this.open('clImport','添加配置','校验并预览');this.importBusy(false);this.importTab(tab);
     }
@@ -1510,6 +1530,91 @@ const OrbitClient = (() => {
       this.callback.localExit=intent;
       OrbitMotion.change($('clConfirm'),7);
     }
+    // The summary is display-only. Only the native process can grant a handoff.
+    openHandoff(s){
+      this.ask('接管 Windows 系统代理？','','确认接管','takeover',
+        {lease:s.lease,mode:s.mode,previous:s.selected,takeoverKey:s.takeoverKey});
+      this.dialog.dataset.handoff='1';
+      const question=$('clQuestion'),card=el('span','cl-handoff-card'),route=el('span','cl-handoff-route'),
+        status=el('span','cl-handoff-status'),note=el('span','cl-handoff-note'),
+        help=el('span','cl-handoff-help'),recheck=el('button','cl-handoff-recheck');
+      status.setAttribute('role','status');
+      recheck.type='button';recheck.append(icon('refresh'),'重新检查');
+      recheck.onclick=()=>this.refreshHandoff();
+      const controls=el('span','cl-handoff-controls');
+      controls.append(status,recheck);card.append(route,controls,note);
+      question.replaceChildren(card,help);
+      this.handoff={route,status,note,help,recheck};
+      this.refreshHandoff();
+    }
+    clearHandoff(){
+      if(!this.handoff)return;
+      clearTimeout(this.handoff.timer);this.handoff=null;
+      delete this.dialog.dataset.handoff;$('clQuestion').replaceChildren();
+    }
+    refreshHandoff(){
+      const v=this.handoff;
+      if(!v||this.inFlight||v.waiting||!this.dialog.open)return;
+      this.error('');
+      v.waiting=true;v.failed=false;
+      this.drawHandoff();
+      v.timer=setTimeout(()=>{
+        if(this.handoff!==v||!v.waiting)return;
+        v.waiting=false;v.failed=true;
+        this.drawHandoff();
+        this.error('本机检查超时。请确认内核运行正常，再重新检查。');
+        $('clAccept').disabled=true;
+      },6000);
+      this.send('state');
+    }
+    drawHandoff(newState=false){
+      const v=this.handoff,s=this.state;
+      if(!v||!this.dialog.open||this.callback?.action!=='takeover')return;
+      const review=s.proxyReview,external=s.lease==='external';
+      const source=external?review?.name||'其他代理':'系统代理关闭';
+      const port=review?.local&&Number.isInteger(review.port)&&review.port>0&&review.port<=65535?review.port:0;
+      const fields=this.callback.fields;
+      const changed=fields.mode!==s.mode||fields.previous!==s.selected||fields.epoch!==s.epoch||
+        fields.lease!==s.lease||(!v.waiting&&fields.takeoverKey!==s.takeoverKey);
+      if(newState&&v.waiting){
+        clearTimeout(v.timer);v.waiting=false;
+        if(!changed)fields.takeoverKey=s.takeoverKey;
+      }
+      const eligible=!!s.running&&!s.busy&&!s.uncertain&&!s.tun?.active&&['off','external'].includes(s.lease);
+      const reason=changed?'当前代理或线路已变化。请关闭此窗口，重新确认切换信息。':
+        review?.ready!==true||!eligible||typeof s.takeoverKey!=='string'||s.takeoverKey.length!==32?
+        review?.reason||'暂时无法核实系统代理。请检查当前设置后重试。':'';
+      const ready=!v.failed&&!v.waiting&&!reason;
+      $('clAccept').disabled=!ready||!!this.inFlight;
+      v.recheck.disabled=!!this.inFlight||v.waiting;
+      const endpoint=(heading,name,detail)=>{
+        const row=el('span','cl-handoff-end');
+        row.append(el('span','',heading),el('b','',name),el('small','',detail));return row;
+      };
+      const label=external&&port?'本机端口 '+port:external?'外部代理':'未启用手动代理';
+      const mode=modes[s.mode]||'当前';
+      const routeKey=JSON.stringify([s.lease,source,label,s.port,mode]);
+      if(v.routeKey!==routeKey){
+        v.routeKey=routeKey;
+        v.route.replaceChildren(endpoint('当前',external||s.lease==='off'?source:'设置已变化',external||s.lease==='off'?label:'请重新确认'),
+          icon('arrow'),endpoint('接管后','星轨 · '+mode+'模式','127.0.0.1:'+s.port));
+        const check=s.mode==='global'?'先通过当前线路检查 Cloudflare HTTPS。':
+          s.mode==='rule'?'先按当前规则检查 Cloudflare HTTPS，此请求可能直连。':'接管前只检查本机端口。';
+        v.help.replaceChildren(
+          el('span','','星轨将接管当前用户的 HTTP 和 HTTPS 代理。'+(external?'请保持原代理运行，避免其他客户端自动改回设置。':'')),
+          el('span','',check+(external?'检查失败会保留原代理。':'检查失败会保留原设置。')),
+          el('span','','接管后会再检查端口，失败时尝试恢复。正常停止内核或退出时，星轨会恢复原设置。'));
+      }
+      const stage=v.waiting?'pending':v.failed?'failed':ready?'ready':'blocked';
+      const message={pending:'正在核实本机设置…',failed:'需再次核验',ready:'本机检查通过',blocked:'暂时无法接管'}[stage];
+      if(v.status.dataset.stage!==stage){
+        v.status.dataset.stage=stage;
+        v.status.replaceChildren(icon(ready?'shield':'signal'),message);
+      }
+      v.note.hidden=v.waiting||v.failed||!reason;
+      v.note.textContent=v.note.hidden?'':reason;
+      return ready;
+    }
     proxyAction(){
       const s=this.state;if(!s)return;
       if(s.testing){this.notify('测试模式不会改动系统代理');return}
@@ -1538,6 +1643,7 @@ const OrbitClient = (() => {
         this.notify(s.lease==='conflict'?'系统设置或备份已变化，请检查 Windows 代理设置。':'检测到自动配置或管理策略，可单独使用本机端口。');return;
       }
       if(!s.running){this.navigate('profiles');this.notify('先启动一份配置，再选择是否接管系统代理。');return}
+      if(s.proxyReview)return this.openHandoff(s);
       this.ask('接管 Windows 系统代理？',(s.lease==='external'?'当前已有其他代理。请保持原代理运行，确认其代理守护不会改回设置。\n\n':'')+
         '将当前用户的 HTTP 和 HTTPS 代理指向 127.0.0.1:'+s.port+'。当前为'+modes[s.mode]+'模式。'+
         (s.mode==='global'?'先通过当前线路检查 Cloudflare HTTPS。':s.mode==='rule'?'先通过星轨端口按当前规则检查 Cloudflare HTTPS，此请求可能直连。':'接管前只检查本机端口。')+
@@ -1579,6 +1685,31 @@ const OrbitClient = (() => {
       this.ask('启动星轨内核？','“'+p.name+'”  ·  '+(p.selected||'已选线路')+
         '\n\n仅启动本机代理端口。Windows 系统代理保持原设置。','启动内核','start',{id:p.id,revision:p.revision});
     }
+    // Only the overview asks to continue from a local start to the existing Windows review.
+    connectStart(onSent){
+      const p=this.profile,s=this.state;
+      if(!s||!p||s.running||s.busy||s.operation||s.testing||s.parallel||s.libraryClosed||
+        this.dialog.open||this.inFlight||$('powerToggle').disabled)return;
+      const intent={id:p.id,revision:p.revision,epoch:s.epoch,onSent};
+      if(p.autoCount){
+        this.startConsent('连接星轨','继续',p);
+        this.connectIntent=intent;
+        put('startFoot','先启动本机内核，再确认是否使用星轨作为 Windows 系统代理。自动测速仅对本次启动有效。');
+        return;
+      }
+      const requestId=++this.serial;
+      if(onSent({...intent,requestId}))this.send('start',{id:p.id,revision:p.revision,requestId});
+    }
+    disconnect(){
+      const s=this.state;
+      if(!s?.running||s.busy||s.operation||s.testing||s.parallel||this.inFlight||this.dialog.open||
+         s.trial?.active||s.tun?.trialBusy||!(s.lease==='owned'||s.tun?.active))return;
+      const detail=retired(s)?'将关闭 Windows 手动代理，保留旧地址和例外列表。':
+        s.lease==='owned'?'星轨会先恢复之前的 Windows 系统代理。恢复失败时将保留内核运行。':'';
+      this.ask('断开星轨连接？',detail+(s.tun?.active?'将关闭本次 TUN 虚拟网卡。':'')+
+        '停止星轨内核会中断使用它的连接，已保存的订阅和配置会保留。','断开连接','stop',{},true);
+      this.callback.disconnect={id:s.profileId,lease:s.lease,tun:!!s.tun?.active};
+    }
     power(){
       const s=this.state;
       if(s?.running)this.ask('停止独立内核？',(retired(s)?'将关闭 Windows 手动代理，保留旧地址和例外列表。':s.lease==='owned'?'将先恢复原来的系统代理设置。':'')+(s.tun?.active?'同时关闭本次 TUN 虚拟网卡。':'')+'星轨的活动连接会中断，已保存的配置会保留。','停止内核','stop',{},true);
@@ -1600,6 +1731,7 @@ const OrbitClient = (() => {
     }
     async submit(){
       if(!this.dialog.open||this.inFlight)return;
+      if(this.handoff&&!this.drawHandoff())return;
       if(this.callback?.ruleStamp&&!this.ruleLink?.checkMode())return;
       if(this.callback?.localExit&&!this.checkLocalExit())return;
       this.error('');
@@ -1654,6 +1786,24 @@ const OrbitClient = (() => {
         f.requestId=++this.serial;
         this.takeoverRequest={requestId:f.requestId,epoch:f.epoch,stopping:false};
         put('clAccept','正在检查…');
+        if(this.handoff)this.handoff.recheck.disabled=true;
+      }
+      if(command.action==='stop'&&this.callback?.disconnect){
+        const d=this.callback.disconnect,s=this.state;
+        if(!s.running||s.epoch!==command.fields.epoch||s.lease!==d.lease||s.profileId!==d.id||
+            !!s.tun?.active!==d.tun||s.busy||s.operation||s.trial?.active||s.testing||s.parallel||s.tun?.trialBusy){
+          this.error('连接状态已变化，请返回概览重新确认。');$('clAccept').disabled=true;return;
+        }
+      }
+      if(command.action==='start'&&this.connectIntent){
+        const i=this.connectIntent,s=this.state,requestId=++this.serial;
+        if(s.running||s.epoch!==i.epoch||s.busy||s.operation||s.testing||s.parallel||s.libraryClosed||
+           this.id!==i.id||this.profile?.revision!==i.revision||command.fields.id!==i.id||
+           !i.onSent({...i,requestId})){
+          this.error('配置或连接状态已变化，请返回概览重试。');$('clAccept').disabled=true;return;
+        }
+        command.fields.requestId=requestId;
+        this.connectIntent=null;
       }
       if(command.action==='start'&&this.callback){
         const f=command.fields,s=this.state;

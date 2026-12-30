@@ -1,5 +1,5 @@
 'use strict';
-const {launch,open,shot,click,qa,assert,fs,path}=require('./prism-host.cjs');
+const {launch,open,shot,click,connectionOption,qa,assert,fs,path}=require('./prism-host.cjs');
 (async()=>{
  const browser=await launch();let checks=0;const results=[];
  const ok=(test,msg)=>{assert.ok(test,msg);checks++};
@@ -13,7 +13,9 @@ const {launch,open,shot,click,qa,assert,fs,path}=require('./prism-host.cjs');
     const suffix=dark?'dark':'light',take=name=>shot(p,'contrast-'+suffix+'-'+name,160);
     const a=await test(()=>[...document.querySelectorAll('.pm-traffic span')].map(x=>getComputedStyle(x,'::before').content));
     ok(a.every(t=>t&&t!=='none')&&new Set(a).size===3,'distinct window controls');
-    ok(await test(()=>getComputedStyle(document.querySelector('.pm-switch')).backgroundImage==='none'),'opaque switch');
+    await connectionOption(p);
+    ok(await test(()=>getComputedStyle(document.querySelector('.pm-system .pm-switch')).backgroundImage==='none'),'opaque switch');
+    await press('Escape');await p.locator('.pm-connect-sheet').waitFor({state:'hidden'});
     ok(await test(()=>[...document.querySelectorAll('#o5prism button:not([hidden])')].filter(x=>x.getClientRects().length>0).every(b=>(b.getAttribute('aria-label')||b.textContent||b.title||'').trim())),'named buttons');
     await take('home');
     await press('Control+k');await p.waitForSelector('.pm-command');await p.fill('.pm-command','jp');

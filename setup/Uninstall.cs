@@ -156,7 +156,7 @@ namespace OrbitSetup
                 string target=Package.Target;
                 if(!String.Equals(self.Location,Path.Combine(target,Package.Helper),StringComparison.OrdinalIgnoreCase))return 2;
                 var before=WindowsLogin.Capture();
-                if(MessageBox.Show("要从这台电脑卸载星轨 "+Package.Version+" 吗？\n\n将保留个人设置、订阅和其他版本，仅移除本版入口与登录启动项。\n如果本次升级替换了 5.3.0 的桌面入口，核验通过后将恢复该入口。\n如已安装按需 TUN 服务，可在 Windows「已安装的应用」中单独卸载。",Title,
+                if(MessageBox.Show("要从这台电脑卸载星轨 "+Package.Version+" 吗？\n\n将保留个人设置、订阅和其他版本，仅移除本版入口与登录启动项。\n如果本次升级替换了 6.7.3 的桌面入口，核验通过后将恢复该入口。\n如已安装按需 TUN 服务，可在 Windows「已安装的应用」中单独卸载。",Title,
                     MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return 1;
                 if(Running()){
                     MessageBox.Show("请先从系统托盘退出星轨 "+Package.Version+"，再重新卸载。",Title,MessageBoxButtons.OK,MessageBoxIcon.Information);
@@ -167,10 +167,10 @@ namespace OrbitSetup
                 bool complete=RemoveFiles(target,Path.Combine(profile,"Temp"),Expected(target,self));
                 bool restored;
                 complete&=ShortcutMigration.Remove(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
-                    target,Package.VerifyPrevious530,out restored);
+                    target,Package.VerifyPrevious673,out restored);
                 complete&=Registration.Remove(before);
                 string message="星轨 "+Package.Version+" 已卸载，个人设置与订阅已保留。";
-                if(restored)message+="\n桌面「星轨」已恢复为 5.3.0。";
+                if(restored)message+="\n桌面「星轨」已恢复为 6.7.3。";
                 if(!complete)message+="\n部分文件或系统入口未能清理。";
                 MessageBox.Show(message,Title,
                     MessageBoxButtons.OK,MessageBoxIcon.Information);

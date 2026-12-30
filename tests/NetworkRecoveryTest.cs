@@ -241,6 +241,142 @@ namespace Orbit
             }
         }
 
+        private static async Task SlowReconnect()
+        {
+            // All elapsed times below are virtual. An offline Wi-Fi interface
+            // may not send an address event when DHCP finally succeeds.
+            for(int at=1;at<=3;at++){
+                int reads=0,waits=0,elapsed=0,notice=0;
+                string key=await NetworkRecoveryRun.SettleTransition(
+                    ()=>++reads<6+at?"":"uplink",
+                    (ms,ct)=>{elapsed+=ms;if(ms>=4000)waits++;return Task.FromResult(0);},
+                    ()=>true,()=>notice++,CancellationToken.None);
+                Check(key=="uplink"&&reads==7+at&&waits==at&&notice==1&&elapsed<=40200,
+                    "late uplink requires two matching samples, finite backoff "+at);
+            }
+            foreach(bool allow in new[]{false,true}){
+                int reads=0,total=0,notice=0;
+                string key=await NetworkRecoveryRun.SettleTransition(
+                    ()=>{reads++;return "";},(ms,ct)=>{total+=ms;return Task.FromResult(0);},
+                    ()=>allow,()=>notice++,CancellationToken.None);
+                Check(key==""&&reads==(allow?9:6)&&total==(allow?39400:11400)&&notice==(allow?1:0),
+                    "offline retries bounded; no additional work on revoked or manual requests");
+            }
+            foreach(var samples in new[]{new[]{"wifi","wifi"},new[]{"","wan","wan"},new[]{"wifi",null},
+                new[]{"a","b","c","d","e","f"},new[]{"","","","","","b","b"}}){
+                int n=0,notice=0;
+                var key=await NetworkRecoveryRun.SettleTransition(()=>samples[n++],(ms,ct)=>Task.FromResult(0),
+                    ()=>true,()=>notice++,CancellationToken.None);
+                Check(n==samples.Length&&notice==0&&key==(samples.Length==6?"":samples[n-1]),
+                    "normal, tunnel and oscillating paths do not receive a second window");
+            }
+            foreach(bool tunnel in new[]{true,false}){
+                int reads=0,notice=0;
+                var key=await NetworkRecoveryRun.SettleTransition(()=>{
+                    reads++;
+                    if(reads<7)return "";
+                    if(reads==7)return "wifi";
+                    if(reads==8)return tunnel?null:"changed";
+                    return "wired";
+                },(ms,ct)=>Task.FromResult(0),()=>true,()=>notice++,CancellationToken.None);
+                Check(notice==1&&key==(tunnel?null:"wired")&&reads==(tunnel?8:10),
+                    "late tunnel prevents recovery; unstable result discarded");
+            }
+            foreach(bool confirm in new[]{false,true}){
+                foreach(bool cancel in new[]{false,true}){
+                    using(var stop=new CancellationTokenSource()){
+                        int reads=0;bool allowed=true;
+                        try{
+                            var key=await NetworkRecoveryRun.SettleTransition(()=>++reads<7?"":"wifi",
+                                (ms,ct)=>{
+                                    if(reads==(confirm?7:6)){
+                                        if(cancel)stop.Cancel();
+                                        else allowed=false;
+                                    }
+                                    return Task.FromResult(0);
+                                },()=>allowed,()=>{},stop.Token);
+                            Check(key==""&&!cancel,"obsolete late review must not publish");
+                        }catch(OperationCanceledException){Check(cancel,"late review observed cancellation");}
+                        Check(reads==(confirm?7:6),"no further gateway read after revocation");
+                    }
+                }
+            }
+            var entered=Gate();int finished=0;
+            using(var queue=new NetworkRecoveryQueue<string>(async (item,seq,ct)=>{
+                if(item=="address"){
+                    await NetworkRecoveryRun.SettleTransition(()=>"",(ms,token)=>{
+                        if(ms<4000)return Task.FromResult(0);
+                        entered.TrySetResult(true);
+                        return Task.Delay(Timeout.Infinite,token);
+                    },()=>true,()=>{},ct);
+                }
+                Interlocked.Increment(ref finished);
+            })){
+                queue.Signal("address","resume");
+                await Await(entered.Task);
+                Check(!queue.Signal("baseline","start")&&queue.Generation==1&&queue.NeedsWake(1),
+                    "registration race does not displace a pending wake");
+                Check(queue.Signal("new address","network"),"new event cancels retry delay");
+                await Await(queue.Drain);
+                Check(finished==1&&queue.Generation==2&&queue.NeedsWake(2),"latest network alone can complete");
+            }
+        }
+
+        private static void LocalCache()
+        {
+            int clears=0;
+            Action clear=()=>clears++;
+            foreach(string reason in new[]{"start","suspend","retry","unknown"}){
+                Check(!NetworkRecoveryRun.ExpireOnChange(reason,true,"old","new",()=>true,clear),
+                    "no proactive flush for "+reason);
+            }
+            foreach(string sample in new[]{"",null,"same"}){
+                Check(!NetworkRecoveryRun.ExpireOnChange("network",false,"same",sample,()=>true,clear),
+                    "ambiguous or duplicate network must not detach existing lookups");
+            }
+            Check(!NetworkRecoveryRun.ExpireOnChange("network",true,"old","new",()=>false,clear)&&clears==0,
+                "newer event, manual command or tunnel can revoke cache expiry");
+            Check(NetworkRecoveryRun.ExpireOnChange("network",false,"old","new",()=>true,clear)&&clears==1,
+                "fresh network in rule or local mode expires cached answers");
+            Check(NetworkRecoveryRun.ExpireOnChange("network",true,"same","same",()=>true,clear)&&clears==2,
+                "same interface after outage can have a different upstream resolver");
+            Check(NetworkRecoveryRun.ExpireOnChange("resume",true,"same","same",()=>true,clear)&&clears==3,
+                "resume detaches answers even on the same network");
+        }
+
+        private static async Task LateDnsAnswer()
+        {
+            var entered=Gate();
+            var stale=new TaskCompletionSource<System.Net.IPAddress[]>(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            var first=System.Net.IPAddress.Parse("192.0.2.7");
+            var next=System.Net.IPAddress.Parse("192.0.2.8");
+            int calls=0;
+            using(var dial=new NativeDial("system",false,17000,name=>{
+                if(Interlocked.Increment(ref calls)==1){
+                    entered.TrySetResult(true);
+                    return stale.Task;
+                }
+                return Task.FromResult(new[]{next});
+            },(ip,name,ct)=>{throw new Exception("unexpected remote lookup");},null)){
+                var old=dial.ResolveAsync("uplink.example",CancellationToken.None);
+                await Await(entered.Task);
+                Check(NetworkRecoveryRun.ExpireOnChange("network",false,"wifi","wired",
+                    ()=>true,dial.ClearNetworkCache),"interface change invalidates this engine's answers");
+                var fresh=dial.ResolveAsync("uplink.example",CancellationToken.None);
+                await Await(fresh);
+                Check(fresh.Result[0].Equals(next)&&calls==2&&!old.IsCompleted,
+                    "new requests no longer join an old-interface lookup");
+                stale.TrySetResult(new[]{first});
+                await Await(old);
+                Check(old.Result[0].Equals(first),"existing waiter is not disconnected");
+                Check(!NetworkRecoveryRun.ExpireOnChange("network",false,"wired","wired",
+                    ()=>true,dial.ClearNetworkCache),"repeated observations leave a fresh cache alone");
+                var cached=await dial.ResolveAsync("uplink.example",CancellationToken.None);
+                Check(cached[0].Equals(next)&&calls==2,"stale completion cannot poison new cached answer");
+            }
+        }
+
         private static async Task Trial(string expected,Outcome outcome,int pass=0,
             string revoke="",bool cancel=false,bool listener=true,bool renew=true)
         {
@@ -263,6 +399,83 @@ namespace Orbit
                     Check(!cancel&&actual==outcome,"probe outcome "+revoke+" "+actual);
                 }catch(OperationCanceledException){Check(cancel&&stop.IsCancellationRequested,"probe cancellation");}
                 Check(expected==log,"expected "+expected+" got "+log);
+            }
+        }
+
+        private static async Task SameGatewayReturn()
+        {
+            // A change from one observed address to no usable address can
+            // arrive before Windows sends another address burst. A genuine
+            // gap should survive it once, never opening an old route ticket.
+            using(var queue=new NetworkRecoveryQueue<string>((item,version,ct)=>Task.FromResult(0))){
+                Check(queue.Signal("cold","start")&&!queue.RecordGap(queue.Generation),"startup cannot arm retries");
+                Check(queue.Signal("address")&&queue.RecordGap(queue.Generation),"capture local gap");
+                long prior=queue.Generation;
+                for(int i=0;i<5;i++)queue.Signal("later");
+                long latest=queue.Generation;
+                Check(!queue.MayProbe(prior)&&!queue.RecordGap(prior)&&!queue.Acknowledge(prior),"obsolete gap rejected");
+                Check(!NetworkRecoveryRun.ObserveOnly("network",queue.NeedsWake(latest),"A","A"),
+                    "same interface after interrupted offline check was classified as duplicate");
+                Check(queue.Acknowledge(latest)&&!queue.RecordGap(prior),"consume only current gap");
+                queue.Signal("same");
+                Check(NetworkRecoveryRun.ObserveOnly("network",queue.NeedsWake(queue.Generation),"A","A"),
+                    "fresh duplicate is local only");
+                queue.Interrupt();
+                Check(!queue.RecordGap(queue.Generation),"foreground operation revoked note");
+                queue.Signal("suspend","suspend");
+                Check(!queue.RecordGap(queue.Generation),"sleep cannot create gap");
+                queue.Dispose();
+                Check(!queue.RecordGap(queue.Generation),"shutdown cannot create gap");
+                await Await(queue.Drain);
+            }
+            // Stale addresses may survive for several samples after a link
+            // has gone away. Require at least three trailing blank samples,
+            // then two identical new readings without an intervening tunnel.
+            for(int stale=1;stale<=5;stale++){
+                for(int round=1;round<=3;round++){
+                    int reads=0,notices=0,elapsed=0,stages=0;
+                    string key=await NetworkRecoveryRun.SettleTransition(
+                        ()=>++reads<=stale?"old"+reads:reads<6+round?"":"new",
+                        (ms,ct)=>{elapsed+=ms;return Task.FromResult(0);},
+                        ()=>true,()=>notices++,CancellationToken.None,
+                        (attempt,ms)=>Check(attempt==++stages&&ms==(4000<<(attempt-1)),
+                            "DHCP progress matches scheduled delay"));
+                    bool eligible=stale<=3;
+                    Check(eligible?key=="new"&&notices==1&&stages==round&&reads==7+round:
+                        key==""&&notices==0&&stages==0&&reads==6,"only a sustained outage gets an extra wait");
+                    Check(elapsed<=40200,"bounded delay after stale gateway");
+                }
+            }
+            bool allowed=true;
+            int total=0;
+            string blocked=await NetworkRecoveryRun.SettleTransition(()=>"",(ms,ct)=>{
+                total+=ms;return Task.FromResult(0);
+            },()=>allowed,()=>{},CancellationToken.None,(attempt,ms)=>allowed=false);
+            Check(blocked==""&&total==11400,"foreground work during progress cancels backoff");
+        }
+
+        private static async Task Progress()
+        {
+            for(int revoke=0;revoke<=3;revoke++){
+                bool authorized=true;
+                int stages=0,probes=0;
+                Outcome result=await NetworkRecoveryRun.Check(()=>authorized,ct=>Task.FromResult(true),
+                    ()=>{},ct=>Task.FromResult(++probes==3),ct=>true,(ms,ct)=>Task.FromResult(0),
+                    CancellationToken.None,attempt=>{
+                        Check(attempt==++stages,"HTTPS progress out of order");
+                        if(attempt==revoke)authorized=false;
+                    });
+                Check(revoke==0?result==Outcome.Refreshed&&stages==3&&probes==3:
+                    result==Outcome.Revoked&&stages==revoke&&probes==revoke-1,
+                    "revalidate authorization after progress notification");
+            }
+            using(var stop=new CancellationTokenSource()){
+                try{
+                    await NetworkRecoveryRun.Check(()=>true,ct=>Task.FromResult(true),()=>{},
+                        ct=>{throw new InvalidOperationException("unexpected probe");},ct=>true,
+                        (ms,ct)=>Task.FromResult(0),stop.Token,attempt=>stop.Cancel());
+                    Check(false,"missing cancellation");
+                }catch(OperationCanceledException){Check(stop.IsCancellationRequested,"cancelled before probe");}
             }
         }
 
@@ -360,6 +573,11 @@ namespace Orbit
                 PowerBursts().GetAwaiter().GetResult();
                 InteractivePriority().GetAwaiter().GetResult();
                 Settle().GetAwaiter().GetResult();
+                SlowReconnect().GetAwaiter().GetResult();
+                SameGatewayReturn().GetAwaiter().GetResult();
+                Progress().GetAwaiter().GetResult();
+                LocalCache();
+                LateDnsAnswer().GetAwaiter().GetResult();
                 DeferredWake().GetAwaiter().GetResult();
                 Routes().GetAwaiter().GetResult();
                 Ownership();

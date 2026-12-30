@@ -1,0 +1,124 @@
+'use strict';
+// 澄境 2.5. Animations never delay a command or change its destination.
+// Keep real values in the DOM, including during digit transitions.
+window.PrismMotion=function({root,read,view,blocked}){
+  const $=selector=>root.querySelector(selector),tabs=$('.pm-tabs');
+  const ease='cubic-bezier(.17,.83,.24,1)',spring='cubic-bezier(.2,.84,.31,1.12)';
+  const active=new Set(),slots=new WeakMap();
+  let live=false,prior='',theme='',first=true;
+  function allowed(){
+    return !document.hidden&&root.dataset.visible!=='0'&&root.dataset.steady!=='1'&&!document.body.hasAttribute('data-prism-still');
+  }
+  function stop(){
+    for(const a of active)a.cancel();
+    active.clear();
+  }
+  function tween(el,frames,duration=260,easing=ease,extra={}){
+    if(!el?.animate||!allowed())return;
+    const last=slots.get(el);if(last)last.cancel();
+    const a=el.animate(frames,{duration,easing,...extra});
+    slots.set(el,a);active.add(a);
+    a.oncancel=a.onfinish=()=>{active.delete(a);if(slots.get(el)===a)slots.delete(el)};
+    return a;
+  }
+  function appear(el,y=8,duration=260,delay=0){
+    tween(el,[{opacity:.24,transform:'translate3d(0,'+y+'px,0)'},{opacity:1,transform:'none'}],duration,ease,{delay,fill:'backwards'});
+  }
+  function indicate(from,to){
+    if(!to||to===from||!allowed()||!from?.isConnected||from.parentElement!==to.parentElement||
+       !to.offsetHeight||!from.offsetHeight)return;
+    const dy=from.offsetTop-to.offsetTop;
+    if(!dy||Math.abs(dy)>350)return;
+    const glyph=to.querySelector('svg');
+    tween(glyph,[{transform:'scale(.8)'},{transform:'scale(1.1)',offset:.6},{transform:'none'}],300);
+    // One surface moves underneath the labels. Avoid measuring a transformed DOMRect.
+    tween(to,[{transform:'translateY('+dy+'px) scale(.96,1)',opacity:.72},
+      {transform:'translateY(0) scale(1.005,1.04)',opacity:1,offset:.84},{transform:'none',opacity:1}],281,ease,{pseudoElement:'::before'});
+  }
+  // The selected background travels independently of the button text and focus ring.
+  const segment='.sm-tab,.xc-tab,.xc-time,.at-filters button,.sm-qt-range,.pa-scope';
+  const chosen=':is([aria-selected=true],[aria-pressed=true])';
+  root.addEventListener('click',event=>{
+    const to=event.target.closest?.(segment);
+    if(!to||!allowed()||to.disabled||to.matches(chosen)||matchMedia('(forced-colors: active)').matches)return;
+    const from=to.parentElement.querySelector(':scope > button'+chosen);
+    if(!from||!from.matches(segment))return;
+    requestAnimationFrame(()=>{
+      if(!allowed()||!to.isConnected||!to.matches(chosen)||!to.closest('dialog[open],.pa-scopes'))return;
+      // Measure both buttons after the dialog recenters. Animate within the shared track.
+      const track=to.parentElement;
+      if(!from.offsetWidth||!to.offsetWidth||from.offsetParent!==track||to.offsetParent!==track||
+         Math.abs(from.offsetTop-to.offsetTop)>to.offsetHeight/2)return;
+      const frame=b=>({transform:'translate('+b.offsetLeft+'px,'+b.offsetTop+'px)',
+        width:b.offsetWidth+'px',height:b.offsetHeight+'px',borderRadius:getComputedStyle(b).borderRadius});
+      const frames=[frame(from),frame(to)];
+      track.classList.add('pc-glide');
+      const anim=tween(track,frames,245,ease,{pseudoElement:'::before'});
+      const done=()=>{if(!slots.has(track)||slots.get(track)===anim)track.classList.remove('pc-glide')};
+      if(anim)anim.finished.then(done,done);else done();
+    });
+  },true);
+  let lastPro;
+  function observePro(){
+  const pro=document.getElementById('ppRail');
+  if(pro){
+    lastPro=pro.querySelector('nav button.active');
+    new MutationObserver(()=>{
+      const next=pro.querySelector('nav button.active');
+      if(next&&next!==lastPro&&document.body.dataset.proUi==='1')indicate(lastPro,next);
+      if(next)lastPro=next;
+    }).observe(pro,{attributes:true,subtree:true,attributeFilter:['class']});
+  }
+  }
+  queueMicrotask(observePro);
+  function page(prev,name){
+    if(!live||!allowed())return;
+    if(innerWidth>=830&&!$('.pm-window').classList.contains('pm-compact')){
+      indicate(tabs.querySelector('[data-act="'+prev+'"]'),tabs.querySelector('[data-act="'+name+'"]'));
+    }
+    if(name==='home'){
+      appear($('.pm-caption'),9);
+      $('.pm-stats').querySelectorAll('.pm-meter').forEach((el,i)=>appear(el,8,270,i*35));
+    }else appear($('.pm-screen'),7,230);
+  }
+  function sync(visible,model){
+    live=visible;
+    const next=model?.hero||'',nextTheme=root.dataset.dark;
+    if(!visible||!allowed()){
+      if(active.size)stop();
+      prior='';theme=nextTheme;return;
+    }
+    if(!blocked()&&view()==='home'){
+      if(first&&next&&!model.loading){
+        first=false;
+        appear($('.pm-caption'),12,360,40);
+        $('.pm-stats').querySelectorAll('.pm-meter').forEach((el,i)=>appear(el,12,360,70+i*50));
+      }else if(prior&&next&&prior!==next&&!model.loading){
+        appear($('.pm-node strong'),7,275);
+        appear($('.pm-source'),4,230,38);
+      }
+    }
+    if(theme&&nextTheme!==theme)tween($('.pm-window-base'),[{opacity:.46},{opacity:1}],340);
+    prior=!model?.loading&&view()==='home'?next:'';theme=nextTheme;
+  }
+  function value(el,next,unit,lastUnit){
+    const text=String(next),before=el.textContent;
+    if(before===text)return;
+    if(!live||!allowed()||before==='—'||text==='—'||blocked()||unit!==lastUnit||
+       !/^[0-9.]{1,9}$/.test(text)||!/^[0-9.]{1,9}$/.test(before)){
+      el.textContent=text;return;
+    }
+    const up=Number(text)>Number(before),fragment=document.createDocumentFragment();
+    for(let j=0;j<text.length;j++){
+      const old=before[j+before.length-text.length],digit=document.createElement('i');
+      digit.textContent=text[j];
+      if(old!==text[j]&&text[j]!=='.'){
+        digit.className=up?'pc-d-up':'pc-d-down';
+      }
+      fragment.append(digit);
+    }
+    el.replaceChildren(fragment);
+  }
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
+  return {sync,page,value};
+};

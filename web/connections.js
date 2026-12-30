@@ -333,7 +333,8 @@ const OrbitConnections = (() => {
     #labRevision = null;
     #labDetail = null;
 
-    constructor(root, {request,close}) {
+    constructor(root, {request,close,privacyChanged}) {
+      this.privacyChanged=privacyChanged;
       this.root = root;
       this.request = request;
       this.requestClose = close;
@@ -361,6 +362,7 @@ const OrbitConnections = (() => {
       this.shield = button('cn-shield','隐私模式','shield', () => {
         this.closeDetail();
         this.private = !this.private;
+        this.privacyChanged?.(this.private);
         this.#routeKeys = new WeakMap();
         this.revealed = false;
         this.clearFilters();

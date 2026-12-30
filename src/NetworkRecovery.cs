@@ -35,6 +35,17 @@ namespace Orbit
         {
             lock(gate)return !closed&&version==sequence&&wakePending;
         }
+        // DHCP can disappear and return on the same interface while another
+        // address event supersedes the current delay. Carry only this local
+        // observation, never the old selection, route ticket or lease.
+        internal bool RecordGap(long sequence)
+        {
+            lock(gate){
+                if(closed||sleeping||version!=sequence||sequence<=interruptedThrough)return false;
+                wakePending=true;
+                return true;
+            }
+        }
         internal bool Acknowledge(long sequence)
         {
             lock(gate){
@@ -61,7 +72,9 @@ namespace Orbit
                 // A confirmed foreground retry is proof the machine is awake
                 // even when Windows has not delivered the paired Resume event.
                 bool awake=reason=="resume"||reason=="retry";
-                if(payload==null||closed||sleeping&&!awake)return false;
+                // Attach subscribes first. A real OS event racing registration
+                // must not be replaced by the synthetic, observe-only baseline.
+                if(payload==null||closed||sleeping&&!awake||reason=="start"&&version!=0)return false;
                 sleeping=reason=="suspend";
                 wakePending=!sleeping&&(wakePending||awake||reconnect);
                 long latest=Interlocked.Increment(ref version);
@@ -157,13 +170,71 @@ namespace Orbit
             return "";
         }
 
+        // A resumed adapter may complete DHCP after the normal settling
+        // window, without another notification. Three consecutive empty
+        // reads at the end also cover stale addresses lingering after a
+        // disconnect. Rotating gateways never establish a stable pair.
+        // These three extra samples are local reads, never
+        // hold the route semaphore, and cannot create a probe authorization.
+        internal static async Task<string> SettleTransition(Func<string> sample,
+            Func<int,CancellationToken,Task> delay,Func<bool> canWait,Action waiting,CancellationToken ct,
+            Action<int,int> progress=null)
+        {
+            int offline=0;
+            string key=await Settle(delegate {
+                string value=sample();
+                offline=value==""?offline+1:0;
+                return value;
+            },delay,ct).ConfigureAwait(false);
+            if(key!=""||offline<3||!canWait())return key;
+            waiting();
+            for(int round=0;round<3;round++){
+                ct.ThrowIfCancellationRequested();
+                if(!canWait())return "";
+                int ms=4000<<round;
+                if(progress!=null){
+                    progress(round+1,ms);
+                    ct.ThrowIfCancellationRequested();
+                    if(!canWait())return "";
+                }
+                await delay(ms,ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                if(!canWait())return "";
+                string candidate=sample();
+                ct.ThrowIfCancellationRequested();
+                if(candidate==null)return null;
+                if(candidate=="")continue;
+                if(!canWait())return "";
+                await delay(700,ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                if(!canWait())return "";
+                string confirmation=sample();
+                ct.ThrowIfCancellationRequested();
+                if(confirmation==null)return null;
+                if(confirmation==candidate&&canWait())return candidate;
+            }
+            return "";
+        }
+
+        // A local cache can outlive the interface on which its DNS answers
+        // were learned. Clearing only this engine's cache is independent of
+        // permission to test a remote endpoint or restart a forwarding worker.
+        internal static bool ExpireOnChange(string reason,bool reconnect,string previous,string key,
+            Func<bool> current,Action clear)
+        {
+            if((reason!="network"&&reason!="resume")||String.IsNullOrEmpty(key)||
+                ObserveOnly(reason,reconnect,previous,key)||!current())return false;
+            clear();
+            return true;
+        }
+
         internal enum Outcome { Healthy, Refreshed, Unavailable, Listener, Revoked }
 
         // No remote request until listener, current authorization, and a
         // fixed proxy-only route have been checked. No fallback to DIRECT.
         internal static async Task<Outcome> Check(Func<bool> authorized,Func<CancellationToken,Task<bool>> listener,
             Action clearCache,Func<CancellationToken,Task<bool>> probe,Func<CancellationToken,bool> renew,
-            Func<int,CancellationToken,Task> delay,CancellationToken ct)
+            Func<int,CancellationToken,Task> delay,CancellationToken ct,Action<int> progress=null)
         {
             ct.ThrowIfCancellationRequested();
             if(!authorized())return Outcome.Revoked;
@@ -180,6 +251,11 @@ namespace Orbit
                     ct.ThrowIfCancellationRequested();
                     if(!authorized())return Outcome.Revoked;
                     if(!renewed)return Outcome.Unavailable;
+                }
+                if(progress!=null){
+                    progress(i+1);
+                    ct.ThrowIfCancellationRequested();
+                    if(!authorized())return Outcome.Revoked;
                 }
                 bool ok=await probe(ct).ConfigureAwait(false);
                 ct.ThrowIfCancellationRequested();
@@ -242,10 +318,13 @@ namespace Orbit
             internal bool Eligible;
         }
 
+        private delegate void RecoveryReport(string phase,string detail,bool stable,
+            string stage="",int attempt=0,int waitMs=0);
         private sealed class NetworkNotice
         {
             internal long Generation,Updated;
-            internal string Phase,Reason,Detail,Selected;
+            internal string Phase,Reason,Detail,Selected,Stage;
+            internal int Attempt,WaitMs;
             internal long Revision;
             internal WeakReference Marker;
             internal bool Stable;
@@ -434,7 +513,7 @@ namespace Orbit
             string key=null;
             Func<bool> current=()=>networkObserver==observer && sequence==observer.Queue.Generation &&
                 !token.IsCancellationRequested && !s.Token.IsCancellationRequested && !ended && !exiting && Live(s);
-            Action<string,string,bool> report=(phase,detail,stable)=>{
+            RecoveryReport report=(phase,detail,stable,stage,attempt,waitMs)=>{
                 if(!current())return;
                 // Only a completed attempt owns this baseline. Network
                 // notifications can supersede a check after its first sample.
@@ -444,6 +523,7 @@ namespace Orbit
                 }
                 observer.Notice=new NetworkNotice{Generation=sequence,Updated=Now(),Reason=signal.Reason,
                     Phase=phase,Detail=detail,Stable=stable,Selected=signal.Selected,Revision=signal.Revision,
+                    Stage=stage,Attempt=attempt,WaitMs=waitMs,
                     Marker=signal.Marker==null?null:new WeakReference(signal.Marker)};
                 if(current())State();
             };
@@ -459,17 +539,37 @@ namespace Orbit
                     // the same transition before touching the host or UI.
                     await Task.Delay(signal.Reason=="retry"?150:signal.Reason=="start"?400:1250,ct).ConfigureAwait(false);
                     if(!current())return;
-                    report("waiting","正在等待默认网络出口稳定。",false);
-                    key=await NetworkRecoveryRun.Settle(sampleUplink,Task.Delay,ct).ConfigureAwait(false);
+                    report("waiting","正在等待默认网络出口稳定。",false,"settle");
+                    bool gap=false;
+                    key=await NetworkRecoveryRun.SettleTransition(delegate {
+                        string sample=sampleUplink();
+                        if(sample==""&&!gap){
+                            gap=true;
+                            observer.Queue.RecordGap(sequence);
+                        }
+                        return sample;
+                    },Task.Delay,()=>signal.Reason!="retry"&&current()&&observer.Queue.MayProbe(sequence),
+                        delegate {
+                            // A user command must not sit behind a 16 s retry
+                            // delay. The normal short settling pass stays local.
+                            observer.Begin(stop);
+                        },ct,(attempt,ms)=>report("waiting","默认出口尚未就绪，正在等待网络分配地址。",
+                            false,"dhcp",attempt,ms)).ConfigureAwait(false);
+                    observer.End(stop);
                     if(!current())return;
-                    if(key==null){report("paused","检测到活动隧道，暂停网络恢复。",false);return;}
+                    if(key==null){
+                        observer.LastLink=null;
+                        report("paused","检测到活动隧道，暂停网络恢复。",false);
+                        return;
+                    }
                     if(key==""){
                         observer.LastLink=null;
                         report("attention","未能确认稳定的默认出口。请检查本地网络或稍后重试。",false);
                         return;
                     }
                     settled=true;
-                    if(NetworkRecoveryRun.ObserveOnly(signal.Reason,observer.Queue.NeedsWake(sequence),observer.LastLink,key)){
+                    bool reconnect=gap||observer.Queue.NeedsWake(sequence);
+                    if(NetworkRecoveryRun.ObserveOnly(signal.Reason,reconnect,observer.LastLink,key)){
                         report("watching",observer.Listening?"出口稳定。网络切换或唤醒时将重新核对。":
                             "网络通知不可用，可手动重新检查。",true);
                         return;
@@ -478,6 +578,9 @@ namespace Orbit
                         report("paused","已优先处理手动操作，稍后可重新检查。",true);
                         return;
                     }
+                    bool expired=NetworkRecoveryRun.ExpireOnChange(signal.Reason,reconnect,observer.LastLink,key,
+                        ()=>current()&&observer.Queue.MayProbe(sequence)&&!NativeTunRoute.Active&&work!="tun",
+                        s.Native.ExpireNetworkAnswers);
                     if(!signal.Eligible||signal.Marker==null||!NetworkControlAvailable(s)){
                         report("paused",NeedsNetworkOwner,true);
                         return;
@@ -485,7 +588,7 @@ namespace Orbit
                     long remaining=observer.NextProbe-networkTime.ElapsedMilliseconds;
                     if(signal.Reason!="retry"&&remaining>0){
                         observer.Begin(stop);
-                        report("waiting","网络接连切换，稍后将自动核对最后一次连接。",false);
+                        report("waiting","网络接连切换，稍后将自动核对最后一次连接。",false,"cooldown",0,(int)remaining);
                         Func<bool> stillEligible=()=>current()&&observer.Queue.MayProbe(sequence)&&signal.Selected==s.Selected&&
                             signal.Revision==s.Native.NetworkRevision&&NetworkControlAvailable(s)&&
                             lease.NetworkMatches(signal.Marker,s.Port)&&sampleUplink()==key&&observer.Queue.MayProbe(sequence);
@@ -518,7 +621,7 @@ namespace Orbit
                     Func<bool> valid=()=>intact()&&s.Native.NetworkSelection(signal.Selected,signal.Revision)&&ticketCurrent();
                     if(!valid()){report("paused",NetworkChanged,sampleUplink()==key);return;}
                     observer.NextProbe=networkTime.ElapsedMilliseconds+NetworkRecoveryRun.ProbeSpacingMs;
-                    report("checking","正在核对本机端口和固定节点的 HTTPS 连接。",false);
+                    report("checking","正在核对本机混合端口。",false,"listener");
                     Func<CancellationToken,Task<bool>> testRoute=async cancel=>{
                         using(var deadline=CancellationTokenSource.CreateLinkedTokenSource(cancel)){
                             deadline.CancelAfter(4500);
@@ -532,7 +635,7 @@ namespace Orbit
                     Func<CancellationToken,bool> renew=cancel=>{
 #if ORBIT_COMPAT
                         return s.Native.MaintainWorkers(true,cancel,()=>report("checking",
-                            "原线路连续两次验证失败，正在刷新当前转发组件。",false),
+                            "原线路连续两次验证失败，正在刷新当前转发组件。",false,"renew"),
                             signal.Selected,signal.Revision,intact,ticketCurrent);
 #else
                         return false;
@@ -540,7 +643,10 @@ namespace Orbit
                     };
                     long stamp=signal.Revision; // The HTTPS proof is independent of datagram support.
                     var result=await NetworkRecoveryRun.Check(valid,c=>startupListener(s.Port,c),
-                        s.Native.ExpireNetworkAnswers,testRoute,renew,Task.Delay,ct).ConfigureAwait(false);
+                        ()=>{if(!expired)s.Native.ExpireNetworkAnswers();},testRoute,renew,Task.Delay,ct,
+                        attempt=>report("checking",attempt==3?"正在复核刷新后的 HTTPS 连接。":
+                            attempt==2?"首次连接未通过，正在复核原线路。":"正在核对固定节点的 HTTPS 连接。",
+                            false,attempt==3?"confirm":"verify",attempt)).ConfigureAwait(false);
                     if(result==NetworkRecoveryRun.Outcome.Healthy||result==NetworkRecoveryRun.Outcome.Refreshed){
                         if(!valid())result=NetworkRecoveryRun.Outcome.Revoked;
                         else if(stamp>=0&&s.Native.NetworkRevision==stamp)
@@ -604,6 +710,9 @@ namespace Orbit
 #endif
             return new {available=true,phase,reason=valid?n.Reason:"network",
                 detail,
+                stage=valid&&!stale?n.Stage:"",
+                attempt=valid&&!stale?n.Attempt:0,
+                waitMs=valid&&!stale?n.WaitMs:0,
                 updatedAt=valid&&!stale?n.Updated:0L,
                 retry=eligible&&phase!="waiting"&&phase!="checking"&&Volatile.Read(ref busy)==0,generation};
         }

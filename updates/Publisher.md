@@ -4,7 +4,7 @@
 
 ## 从 5.x 迁移
 
-旧客户端只识别 5.x 版本号。首次升级需要运行已核验的 `Orbit-6.0.0-Setup-x64.exe`。安装位置为 `%LOCALAPPDATA%\Programs\Orbit5-6.0.0\Orbit5.exe`。后续 6.x 更新可在主界面收到提醒，也可在「设置 → 软件更新」中检查。
+旧客户端只识别 5.x 版本号。首次升级需要运行已核验的 `Orbit-6.7.9-Setup-x64.exe`。安装位置为 `%LOCALAPPDATA%\Programs\Orbit5-6.7.9\Orbit5.exe`。后续 6.x 更新可在主界面收到提醒，也可在「设置 → 软件更新」中检查。
 
 本机 5.x 和 6.x 频道分别使用 `%LOCALAPPDATA%\Orbit5Updates\stable` 与 `%LOCALAPPDATA%\Orbit5Updates\stable6`。两者沿用相同的签名公钥，清单中的产品和频道字段仍为 `Orbit5` 与 `stable`。旧安装包可在存储管理中验签。6.x 更新器仅接受 6.x 正式版作为安装和重启目标。
 
@@ -37,7 +37,7 @@ $batch = Read-Host '输入已核验的发布批次目录'
 & .\updates\Publish-Update.ps1 -ReleaseDir $batch -OutputDir 'D:\OrbitUpdates\stable6' -NotesPath '.\updates\ReleaseNotes.json'
 ```
 
-以 6.0.0 为例，频道文件为 `Orbit-6.0.0-Setup-x64.exe` 和 `latest.json`。脚本返回两个文件的完整路径、UTC 发布时间、安装程序和主程序的 SHA-256 摘要。客户端采用默认来源时读取本机当前用户的稳定版目录。若另有 HTTPS 托管环境，安装包和清单应放在同一独立目录，保留原文件名与文件内容，先部署安装包，再替换清单。上述脚本不执行这一步。
+以 6.7.9 为例，频道文件为 `Orbit-6.7.9-Setup-x64.exe` 和 `latest.json`。脚本返回两个文件的完整路径、UTC 发布时间、安装程序和主程序的 SHA-256 摘要。客户端采用默认来源时读取本机当前用户的稳定版目录。若另有 HTTPS 托管环境，安装包和清单应放在同一独立目录，保留原文件名与文件内容，先部署安装包，再替换清单。上述脚本不执行这一步。
 
 默认目录签发后，用下列命令校验客户端内嵌公钥、签名清单、安装包和主程序摘要。此检查会运行安装包的 `--verify` 自检，模拟安装阶段，不写入实际安装目录。自定义目录可追加 `-ChannelDir` 参数。
 
@@ -47,7 +47,7 @@ $batch = Read-Host '输入已核验的发布批次目录'
 
 ## 校验与重试
 
-- 版本来自主程序的程序集元数据。主程序与安装器必须是相同版本的 x64 图形程序，程序集名称分别为 `Orbit5`、`Orbit5Setup`。只接受从 6.0.0 开始的星轨 6 正式版本。
+- 版本来自主程序的程序集元数据。主程序与安装器必须是相同版本的 x64 图形程序，程序集名称分别为 `Orbit5`、`Orbit5Setup`。只接受从 6.7.9 开始的星轨 6 正式版本。
 - 工具核对批次摘要、便携包内的每个文件及解压结果、安装器内嵌的便携包和摘要，以及主程序内嵌的 `Orbit.PublisherPublic.xml`。所有校验完成后才会签名。
 - 签名覆盖内部 JSON 的原始 UTF-8 字节，使用 RSA 3072 位、PKCS#1 v1.5 和 SHA-256。外层 `latest.json` 只含两个标准 Base64 字段 `payload` 与 `signature`。这是星轨更新清单的签名，独立于 Windows Authenticode 代码签名。
 - 发布时先写入并回读安装包，再原子替换清单。若清单正被占用，旧清单保持有效。关闭占用后，对同一批次重试即可。每次只允许一个发布进程。

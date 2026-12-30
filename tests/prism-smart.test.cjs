@@ -1,0 +1,100 @@
+'use strict';
+// Offline client simulator. No request reaches the system proxy or the Internet.
+const {launch,open,click,assert,fs,path}=require('./prism-host.cjs');
+const pass=delay=>({phase:'ok',status:204,timeout:false,delay});
+(async()=>{
+ const b=await launch();
+ try{
+  const p=await open(b,{width:1230,height:795,transports:true,write:true,freeze:true,count:42,timeout:6000});
+  const tap=sel=>p.locator(sel).first().click();
+  const set=async extra=>p.evaluate(v=>{qa.s.standby={phase:'off',enabled:false,smartReason:'ready',...v};qa.update()},extra);
+  const calls=type=>p.evaluate(t=>qa.calls.filter(m=>m.type===t),type);
+  const shot=async name=>{
+   if(!process.env.ORBIT_SMART_SHOTS)return;
+   await p.waitForTimeout(380);
+   const dir=path.join(__dirname,'..','build','ops65');fs.mkdirSync(dir,{recursive:true});
+   await p.screenshot({path:path.join(dir,name+'.png')});
+  };
+  const fits=async()=>{
+   assert.ok(await p.locator('.pm-smart[open]').evaluate(el=>{
+    const r=el.getBoundingClientRect();
+    return r.left>=-1&&r.top>=-1&&r.bottom<=innerHeight+1&&r.right<=innerWidth+1&&el.scrollHeight<=el.clientHeight+1&&
+      [...el.querySelectorAll('.sm-head,.sm-foot,.sm-body,.sm-tabs,.sm-choices,.sm-hero')].every(e=>e.scrollWidth<=e.clientWidth+1);
+   }));
+  };
+  await p.evaluate(()=>qa.send({type:'windowState',lineCheck:true,hidden:false,compact:false,fullscreen:false}));
+  await set({smartReason:'proxy'});await click(p,'smart');await fits();await shot('empty');
+  assert.equal((await calls('lineCheck')).length,0);
+  await tap('[data-tab=guard]');assert.match(await p.locator('.pm-smart').innerText(),/代理归属/);
+  await shot('preview');await tap('.sm-option');await tap('.sm-option[aria-pressed=false]');
+  assert.equal(await p.locator('.sm-tile[data-kind=reserve]').count(),2);
+  assert.equal(await p.locator('.sm-primary').count(),0);assert.equal((await calls('standby')).length,0);
+  await tap('[data-tab=rank]');await tap('.sm-primary');
+  assert.equal(await p.locator('.pc-round[aria-pressed=true]').getAttribute('data-rounds'),'3');
+  for(let i=1;i<=2;i++)await tap('.pc-option[data-n="'+i+'"]');
+  await tap('.pc-primary');
+  const {epoch,ticket,lines,rounds}=(await calls('lineCheck')).at(-1);
+  assert.equal(lines.length,3);assert.equal(rounds,3);
+  const rows=[118,61,82].map((n,slot)=>({slot,google:[n,n+2,n+4].map(pass),cloudflare:[n+5,n+7,n+6].map(pass)}));
+  await p.evaluate(v=>{
+    const {rows,...msg}=v;qa.send({...msg,phase:'start'});qa.send({...msg,phase:'done',at:Date.now(),best:1,rows});
+  },{epoch,ticket,type:'lineCheckResult',rows});
+  await tap('.pc-ranking');await fits();
+  assert.equal(await p.locator('.sm-points').count(),3);
+  await shot('rank');
+  await p.keyboard.press('Escape');
+  await click(p,'routes');await tap('[data-scope=best]');
+  const recommended=p.locator('.pm-lineitem[data-proof]');
+  await recommended.first().waitFor();
+  assert.equal(await recommended.count(),3);
+  assert.equal(await recommended.first().locator('.pm-ping').textContent(),'67 ms');
+  assert.match(await recommended.first().getAttribute('title'),/6\/6 次通过/);
+  assert.match(await p.locator('.pm-sort').textContent(),/推荐顺序/);
+  await p.locator('.pm-find-tools input').fill('delay<80');
+  assert.equal(await recommended.count(),1);
+  await tap('.pm-locate');await tap('.pm-locate');
+  assert.equal(await recommended.count(),1);
+  assert.equal(await p.locator('.pm-find-tools input').inputValue(),'delay<80');
+  assert.equal((await calls('lineCheck')).length,1);
+  await recommended.first().click();await p.locator('#clientDialog[open]').waitFor();
+  assert.equal((await calls('client')).filter(m=>m.action==='pick').length,0);
+  await tap('#clCancel');
+  await click(p,'smart');await tap('.sm-mode:nth-child(2)');
+  assert.equal(await p.locator('.sm-mode[aria-pressed=true]').innerText(),'稳定');
+  await p.setViewportSize({width:390,height:844});await fits();await shot('phone');
+  await p.setViewportSize({width:360,height:528});await fits();
+  await p.setViewportSize({width:1140,height:740});
+  await tap('.sm-use');await p.locator('#clientDialog[open]').waitFor();
+  assert.equal((await calls('client')).filter(m=>m.action==='pick').length,0);
+  await tap('#clCancel');await click(p,'theme');await set({});await click(p,'smart');await shot('night');
+  await tap('[data-tab=guard]');await tap('.sm-option');await fits();await shot('guard');
+  assert.equal((await calls('standby')).length,0);
+  await tap('.sm-primary');
+  const req=(await calls('standby')).at(-1);
+  assert.ok(req.smart&&req.action==='arm'&&req.firstNode&&!req.secondNode);
+  await set({enabled:true,smart:true,phase:'verifying',choices:[{node:req.firstNode}]});
+  await p.locator('.sm-secondary').waitFor();
+  assert.match(await p.locator('.sm-foot').innerText(),/保留新线路/);
+  await tap('.sm-secondary');assert.equal((await calls('standby')).at(-1).action,'stop');
+  await set({});await tap('.sm-suggest');await fits();
+  const before=await p.locator('.sm-tile[data-kind=reserve] .sm-node').allTextContents();
+  assert.equal(before.length,2);await tap('.sm-swap');
+  assert.deepEqual(await p.locator('.sm-tile[data-kind=reserve] .sm-node').allTextContents(),before.slice().reverse());
+  await shot('two');await p.setViewportSize({width:390,height:844});await fits();await shot('two-mobile');
+  await p.setViewportSize({width:320,height:525});await fits();await p.setViewportSize({width:1140,height:740});
+  await tap('.sm-primary');
+  const pair=(await calls('standby')).at(-1);
+  assert.ok(pair.smart&&pair.firstNode&&pair.secondNode&&pair.firstNode!==pair.secondNode);
+  assert.ok(pair.firstProfile===pair.secondProfile&&pair.firstRevision===pair.secondRevision);
+  await set({enabled:true,smart:true,phase:'armed',choices:[{node:pair.firstNode},{node:pair.secondNode}]});
+  assert.equal(await p.locator('.sm-tile[data-kind=reserve]').count(),2);
+  await set({});await tap('.sm-option');await p.evaluate(()=>{qa.s.networkRecovery={generation:2,phase:'waiting'};qa.update()});
+  await p.locator('.sm-primary').waitFor({state:'hidden'});assert.equal(await p.locator('.sm-tile[data-kind=reserve]').count(),0);
+  await set({});await tap('[data-tab=rank]');
+  await p.evaluate(()=>{qa.tick(301000);qa.update()});await p.locator('.sm-grade').waitFor({state:'hidden'});
+  await p.keyboard.press('Escape');assert.equal(await p.locator('.pm-smart[open]').count(),0);
+  await recommended.first().waitFor({state:'detached'});
+  assert.equal((await calls('client')).filter(m=>m.action==='pick').length,0);
+  assert.deepEqual(p.errors,[]);console.log('PASS smart entry, measurements, scenes, layout, explicit review, stop and expiry');
+ }finally{await b.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

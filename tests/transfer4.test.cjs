@@ -52,7 +52,7 @@ const summary=[
     const layout=async()=>{
       assert.deepEqual(await p.evaluate(()=>{
         const dialog=document.getElementById('transferVergeDialog'),errors=[];
-        for(const node of [dialog,...dialog.querySelectorAll('button,.tv-row,.tv-body,.tv-steps,.tv-footer,.tv-head,.tv-checks,.tv-note'),document.querySelector('.cl-subhead')]){
+        for(const node of [dialog,...dialog.querySelectorAll('button,.tv-row,.tv-body,.tv-steps,.tv-footer,.tv-head,.tv-checks,.tv-note,.tv-caption,.tv-grid,.tv-unit,.tv-profile,.tv-findings,.tv-caution'),document.querySelector('.cl-subhead')]){
           const r=node.getBoundingClientRect();
           if(!r.height)continue;
           if(node.scrollWidth>node.clientWidth+2)errors.push(node.className+' overflow');
@@ -132,6 +132,60 @@ const summary=[
     assert.equal(await p.locator(d+' .tv-error').innerText(),'读取失败');
     await p.keyboard.press('Escape');
     console.log('PASS stale reply, cancel, reentry, hide, epoch, read-only, fallback, focus and errors');
+    const detailed=[
+      {...summary[0],ready:38,acceptedRules:53,audit:{active:true,remote:true,groupTotal:6,groupPartial:0,groupAuto:1,choiceTotal:3,choiceHadGlobal:true,choiceGlobal:true}},
+      {...summary[1],acceptedRules:3,choices:1,audit:{active:false,remote:false,groupTotal:5,groupPartial:1,groupAuto:0,choiceTotal:3,choiceHadGlobal:true,choiceGlobal:false,network:true,ruleSources:true,script:true,merge:true,patches:true}}
+    ];
+    const theme=async dark=>p.evaluate(dark=>{
+      document.body.classList.add('prism-ready');document.body.dataset.prismTheme=dark?'dark':'light';document.body.style.colorScheme=dark?'dark':'light';
+    },dark);
+    await theme(false);await p.setViewportSize({width:1250,height:890});await click('#transferVerge');
+    await layout();await capture('migration-consent');await select();await capture('migration-select');
+    await click(ok);const request=await cmd();
+    await reply({type:'vergePreview',requestId:request.requestId,ticket:batch,rows:detailed});
+    await layout();await capture('migration-proof');
+    const cards=p.locator('.tv-review');
+    assert.equal(await cards.nth(0).getAttribute('data-verdict'),'ok');
+    assert.equal(await cards.nth(1).getAttribute('data-verdict'),'review');
+    assert.equal(await cards.nth(1).locator('dd').count(),4);
+    assert.deepEqual(await cards.nth(1).locator('dd').allTextContents(),['7 / 12','4 / 5','3 / 5','1 / 3']);
+    assert.match(await cards.nth(1).innerText(),/原全局选择未还原/);
+    assert.match(await cards.nth(1).innerText(),/2 条原选线记录未还原/);
+    assert.match(await cards.nth(1).innerText(),/脚本、合并配置、局部增强/);
+    assert.match(await cards.nth(1).innerText(),/整组暂不可用/);
+    await theme(true);await layout();await capture('migration-proof-dark');
+    await p.setViewportSize({width:390,height:844});await layout();await capture('migration-small');
+    await p.setViewportSize({width:320,height:568});await layout();
+    await click('.tv-jump');assert.equal(await p.evaluate(()=>document.activeElement.dataset.verdict),'review');
+    await p.evaluate(()=>{window.nav='';client.returnToMigration=()=>{window.returned=!tv.dialog;return true}});
+    await click(ok);const confirm=await cmd();
+    await reply({type:'clientResult',action:'saveVerge',ok:true,requestId:confirm.requestId+1});
+    assert(!await p.evaluate(()=>window.returned));
+    await reply({type:'clientResult',action:'saveVerge',ok:true,requestId:confirm.requestId});
+    assert(await p.evaluate(()=>window.returned&&!window.nav));
+    await click('#transferVerge');await select();await click(ok);
+    await reply({type:'vergePreview',requestId:(await cmd()).requestId,ticket:batch,rows:[detailed[0],{...detailed[1],link:true}]});
+    assert.equal(await p.locator(d+' .tv-review').count(),0);
+    assert.deepEqual(await cmd(),{action:'discard',ticket:batch});await p.keyboard.press('Escape');
+    await click('#transferVerge');await click(ok);
+    const many=Array.from({length:11},(_,i)=>({...rows[0],active:false,key:(i+1).toString(16).padStart(32,'0'),name:'测试配置 '+(i+1)}));
+    await reply({type:'vergeCatalog',ticket,capacity:2,rows:many,requestId:(await cmd()).requestId});
+    await layout();await p.locator('.tv-search').fill('11');
+    assert.equal(await p.locator('.tv-row:visible').count(),1);
+    await click('.tv-row:visible .tv-pick input');
+    await p.locator('.tv-search').fill('3');assert.equal(await p.locator('.tv-row:visible').count(),1);
+    await click('.tv-row:visible .tv-pick input');await click(ok);
+    assert.deepEqual((await cmd()).picks,[{key:many[2].key,link:false},{key:many[10].key,link:false}]);
+    await reply({type:'vergePreview',requestId:(await cmd()).requestId,ticket:batch,rows:[
+      {...detailed[0],ready:0,link:false}, {...detailed[1],name:'<span>未经信任</span>',audit:{choiceTotal:-1,groupTotal:-1}}
+    ]});
+    assert.equal(await cards.nth(0).getAttribute('data-verdict'),'copy');
+    assert.match(await cards.nth(1).innerText(),/无法读取原选线记录/);
+    assert.equal(await cards.nth(1).locator('strong span').count(),0);
+    await p.evaluate(()=>{client.private=true;tv.sync()});assert.equal(await p.locator(d).count(),0);
+    assert.deepEqual(await cmd(),{action:'discard',ticket:batch});
+    await p.evaluate(()=>{client.private=false;tv.sync();document.body.classList.remove('prism-ready');delete document.body.dataset.prismTheme;document.body.style.colorScheme=''});
+    console.log('PASS compatibility proof, retained choices, source mismatch, privacy, filtering and assistant return');
     const sizes=[[1366,768],[980,560],[800,500],[390,844],[320,590],[768,360]],themes=['default','space','tactical','aurora','glacier'];
     for(const theme of themes){
       await p.evaluate(theme=>{document.body.dataset.theme=document.documentElement.dataset.theme=theme},theme);

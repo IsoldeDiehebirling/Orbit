@@ -1,5 +1,5 @@
 'use strict';
-const {launch,open,shot,click,qa,assert,fs,path}=require('./prism-host.cjs');
+const {launch,open,shot,click,connectionOption,qa,assert,fs,path}=require('./prism-host.cjs');
 let checks=0;
 const ok=(a,msg)=>{assert.ok(a,msg||'condition');checks++},eq=(a,b,msg)=>{assert.deepEqual(a,b,msg||'value');checks++};
 const out=[];
@@ -10,6 +10,12 @@ const out=[];
    let p;if(process.argv.length>2&&!process.argv.slice(2).includes(test))continue;
    try{
     const begin=checks;
+    const checkMissing=async index=>{
+      const absent=find('.pm-meter:nth-child('+index+') .pm-val');
+      eq(await absent.locator('b').textContent(),'—');
+      eq(await absent.locator('span').textContent(),'');
+      eq(await absent.locator('span').evaluate(el=>getComputedStyle(el,'::after').content),'"暂无读数"');
+    };
     p=await open(browser,{write:true,freeze:true,timeout:3500,...opts});
     const find=s=>p.locator(s).first(),c=a=>click(p,a),k=s=>p.keyboard.press(s),tap=s=>find(s).click(),show=s=>find(s).isVisible(),txt=s=>find(s).innerText(),get=(s,a)=>find(s).getAttribute(a),wait=ms=>p.waitForTimeout(ms),check=s=>p.waitForSelector(s,{state:'visible'}),hidden=s=>p.waitForSelector(s,{state:'hidden'}),calls=()=>p.evaluate(()=>qa.calls.filter(x=>x.type==='client').map(x=>x.action)),hub=()=>p.evaluate(()=>qa.s),tip=()=>p.evaluate(()=>document.querySelector('.pm-world .pm-end.pm-place b')?.textContent),confirm=()=>tap('#clAccept'),cancel=()=>tap('#clCancel'),onHome=()=>get('body','data-prism-home');
     eq(await onHome(),'1','home is visible');
@@ -21,8 +27,8 @@ const out=[];
      const msg=await p.evaluate(()=>qa.calls.find(m=>m.action==='importOrbit4'));
      eq(msg,{action:'importOrbit4',epoch:1,confirmed:true,type:'client'});
      eq((await calls()).filter(a=>a!=='nodes'),['importOrbit4']);eq((await hub()).running,false);
-     eq(await get('.pm-window','data-page'),'subs');await c('home');await check('.pm-engine');
-     ok((await txt('.pm-node')).includes('美国 03'));eq(await get('.pm-switch','aria-checked'),'false');
+     eq(await get('.pm-window','data-page'),'subs');await c('home');await connectionOption(p);await check('.pm-engine');await k('Escape');
+     ok((await txt('.pm-node')).includes('美国 03'));eq(await get('.pm-system .pm-switch','aria-checked'),'false');
     }
     if(test==='quick'){
      const labels=()=>p.locator('.pm-favorite[data-pinned] b').allTextContents(),before=await labels();
@@ -59,9 +65,9 @@ const out=[];
      await p.locator('.pm-graph').focus();await k('ArrowLeft');ok((await txt('.pm-at')).includes(':'));
      await k('Escape');eq(await get('.pm-window','data-page'),'activity');
      await k('Escape');eq(await get('.pm-window','data-page'),'home');
-     await p.evaluate(()=>{qa.tick(4500);qa.update()});await wait(80);eq(await txt('.pm-meter:nth-child(1) b'),'—');
+     await p.evaluate(()=>{qa.tick(4500);qa.update()});await wait(80);await checkMissing(1);
      await p.evaluate(()=>{qa.traffic(0,0);qa.update()});await wait(80);eq(await txt('.pm-meter:nth-child(1) b'),'0');
-     await p.evaluate(()=>{qa.tick(600001);qa.update()});await wait(80);eq(await txt('.pm-meter:nth-child(3) b'),'—');eq(await txt('.pm-favorite .pm-lat'),'—');
+     await p.evaluate(()=>{qa.tick(600001);qa.update()});await wait(80);await checkMissing(3);eq(await txt('.pm-favorite .pm-lat'),'—');
     }
     if(test==='tabs'){
      for(const [act,selector] of [['subs','#profilesPage'],['activity','#connectionsPage'],['activity','#analyticsPage'],['extras','#atlasPage']]){
@@ -72,14 +78,15 @@ const out=[];
      await tap('#overview');await c('settings');await c('preferences');await check('#drawer');await k('Escape');await hidden('#drawer');eq(await get('.pm-window','data-page'),'settings');
     }
     if(test==='power'){
-     eq(await get('.pm-switch','aria-checked'),'false');ok(await find('.pm-switch').isDisabled());eq(await txt('.pm-engine span'),'启动内核');
-     await c('power');await wait(100);eq((await hub()).running,true);eq(await get('.pm-switch','aria-checked'),'false');
-     await c('toggle');await check('#clientDialog[open]');ok((await txt('#clQuestion')).includes('127.0.0.1:17897'));eq((await calls()).includes('takeover'),false);
-     await cancel();eq(await get('.pm-switch','aria-checked'),'false');await c('toggle');await confirm();await hidden('#clientDialog[open]');await wait(60);eq(await get('.pm-switch','aria-checked'),'true');
+     await connectionOption(p);
+     eq(await get('.pm-system .pm-switch','aria-checked'),'false');ok(await find('.pm-system .pm-switch').isDisabled());eq(await txt('.pm-engine span'),'启动内核');
+     await connectionOption(p,'.pm-engine');await wait(100);eq((await hub()).running,true);eq(await get('.pm-system .pm-switch','aria-checked'),'false');
+     await connectionOption(p,'.pm-system .pm-switch');await check('#clientDialog[open]');ok((await txt('#clQuestion')).includes('127.0.0.1:17897'));eq((await calls()).includes('takeover'),false);
+     await cancel();eq(await get('.pm-system .pm-switch','aria-checked'),'false');await connectionOption(p,'.pm-system .pm-switch');await confirm();await hidden('#clientDialog[open]');await wait(60);eq(await get('.pm-system .pm-switch','aria-checked'),'true');
      await tap('[data-mode="0"]');await check('#clientDialog');eq((await hub()).mode,'global');await confirm();await wait(80);eq((await hub()).mode,'rule');
-     await c('toggle');await confirm();await wait(90);eq((await hub()).lease,'external');eq((await hub()).running,true);
-     await c('power');await cancel();eq((await hub()).running,true);await c('power');await confirm();await wait(60);eq((await hub()).running,false);
-     eq(await txt('.pm-engine span'),'启动内核');
+     await connectionOption(p,'.pm-system .pm-switch');await confirm();await wait(90);eq((await hub()).lease,'external');eq((await hub()).running,true);
+     await connectionOption(p,'.pm-engine');await cancel();eq((await hub()).running,true);await connectionOption(p,'.pm-engine');await confirm();await wait(60);eq((await hub()).running,false);
+     await connectionOption(p);eq(await txt('.pm-engine span'),'启动内核');await k('Escape');
     }
     if(test==='origin'){
      await tap('.pm-world .pm-place.pm-start');await check('.pm-originbox');eq(await p.locator('.pm-city-choice').count(),12);await shot(p,'pick-origin');
@@ -93,11 +100,11 @@ const out=[];
      eq(await calls(),[]);await c('hero');await check('#clientDialog');eq(await calls(),[]);await confirm();await wait(60);eq(await calls(),['openLibrary']);await c('hero');await check('#clImport');await cancel();eq(await calls(),['openLibrary']);
     }
     if(test==='parallel'){
-     eq(await calls(),[]);ok(await find('.pm-switch').isDisabled());ok(await find('[data-act="mini"]').isDisabled());ok((await txt('.pm-node')).includes('只读'));
+     eq(await calls(),[]);ok(await find('.pm-system .pm-switch').isDisabled());ok(await find('[data-act="mini"]').isDisabled());ok((await txt('.pm-node')).includes('只读'));
      await c('quick');ok((await txt('.pm-keyempty')).includes('并行'));await k('Escape');await c('subs');eq(await calls(),[]);
     }
     if(test==='direct'){
-     eq(await txt('.pm-node strong'),'直连模式');eq(await show('.pm-place.pm-end'),false);eq(await txt('.pm-meter:nth-child(3) b'),'—');
+     eq(await txt('.pm-node strong'),'直连模式');eq(await show('.pm-place.pm-end'),false);await checkMissing(3);
      await tap('.pm-favorite:nth-child(2)');await wait(60);eq((await hub()).mode,'direct');eq(await txt('.pm-node strong'),'直连模式');
     }
     if(test==='long'){
@@ -125,7 +132,7 @@ const out=[];
     if(test==='errors'){
      await p.evaluate(()=>{qa.s.uncertain=true;qa.update()});await wait(70);eq(await show('.pm-place.pm-end'),false);ok(await find('[data-mode="0"]').isDisabled());
      await p.evaluate(()=>{qa.s.uncertain=false;qa.s.lease='conflict';qa.update()});await wait(70);ok((await txt('.pm-status')).includes('变化'));
-     await p.evaluate(()=>{qa.send({type:'clientState',state:{...qa.s,lease:'owned',sequence:0}})});await wait(40);eq(await get('.pm-switch','aria-checked'),'false');
+     await p.evaluate(()=>{qa.send({type:'clientState',state:{...qa.s,lease:'owned',sequence:0}})});await wait(40);eq(await get('.pm-system .pm-switch','aria-checked'),'false');
     }
     if(test==='hidden'){
      await c('quick');await p.evaluate(()=>qa.send({type:'windowState',hidden:true,compact:false,lowMemory:false}));await wait(70);eq(await show('.pm-switcher'),false);

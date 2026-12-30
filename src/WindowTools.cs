@@ -106,7 +106,8 @@ namespace Orbit
                     if(OnUpdatePage(page,generation))Publish(new{type="clientResult",action,requestId,
                         id=ShellBridge.Text(data,"id"),ok=false,message});
                 };
-                const string stale="代理、原监听进程或恢复记录无法核实，请先检查原代理并重新确认。";
+                Func<string> stale=()=>action=="takeover"?controller.HandoffIssue():
+                    "代理或恢复记录已变化，请先在「接管与诊断」核对后再确认。";
                 try{
                     if(!shown()){fail("请回到星轨主窗口再确认。");return;}
                     if(action=="stop"&&!controller.CanRestore&&!controller.TrialPending&&controller.CurrentLease!="recoverable"){
@@ -114,7 +115,7 @@ namespace Orbit
                         return;
                     }
                     var review=controller.ProxyConfirmation(data);
-                    if(review==null){fail(stale);return;}
+                    if(review==null){fail(stale());return;}
                     string body;
                     switch(action){
                         case "takeover":
@@ -139,8 +140,8 @@ namespace Orbit
                         default:return;
                     }
                     if(!ConfirmTool("系统代理",body,shown)){fail("已取消，没有更改系统代理。");return;}
-                    if(!review()||!shown()){fail(stale);return;}
-                }catch{fail(stale);return;}
+                    if(!review()||!shown()){fail(stale());return;}
+                }catch{fail(stale());return;}
                 controller.HandleMap(data);
             });
         }

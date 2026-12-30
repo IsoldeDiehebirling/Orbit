@@ -4,11 +4,11 @@
 // window can authorise this session, and only a state update acknowledges it.
 window.OrbitStandby=(()=>{
   const pageSize=32;
-  const stages={off:'未开启',armed:'已开启',checking:'检查中',switching:'切换中',switched:'已切换',cooldown:'冷却中',paused:'已暂停',error:'需检查'};
+  const stages={off:'未开启',armed:'已开启',checking:'检查中',switching:'切换中',verifying:'复核中',switched:'已切换',cooldown:'冷却中',paused:'已暂停',error:'需检查'};
   const why={
     idle:'启动内核后可设置备用线路。',
     changed:'线路或配置发生变化。请先确认主线及已应用的设置。',
-    mode:'请切到全局模式，手动指定一个主用节点。',
+    mode:'如需在这里设置备用顺序，请切到全局模式并手动指定主线。规则模式可在「智能连接」中设置智能守护。',
     dns:'请在「网络与规则」中选择阿里公共 DNS 或 Cloudflare，保存并应用。',
     proxy:'请先关闭其他系统代理，或由星轨接管系统代理。',
     tun:'使用备用线路前，请先关闭 TUN 并结束自检。',
@@ -51,10 +51,11 @@ window.OrbitStandby=(()=>{
   const owner=s=>JSON.stringify([s.epoch,s.profileId,s.selected,s.profiles.map(p=>[p.id,p.revision])]);
   const phase=x=>Object.hasOwn(stages,x.phase)?x.phase:x.enabled?'armed':'off';
   const enabled=x=>x.enabled===true;
+  const smart=x=>enabled(x)&&x.smart===true;
   const guarding=x=>enabled(x)&&x.continuous===true;
   const cooling=x=>enabled(x)&&(x.cooling===true||phase(x)==='cooldown');
   const copy=x=>phase(x)==='error'?(enabled(x)?'已开启 · 异常':'已关闭 · 异常'):
-    guarding(x)&&phase(x)==='armed'?'守护中':stages[phase(x)];
+    smart(x)&&phase(x)==='armed'?'智能守护':guarding(x)&&phase(x)==='armed'?'守护中':stages[phase(x)];
   const time=value=>revision(value)&&value>0&&value<8.64e15?new Date(value).toLocaleTimeString('zh-CN',{hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'}):'';
 
   function attach(c){
@@ -84,6 +85,8 @@ window.OrbitStandby=(()=>{
       const s=c.state,x=s.standby;
       if(masked())return 'private';
       if(!s.running)return 'idle';
+      // Smart standby also works in rule mode. The controller owns eligibility.
+      if(smart(x))return x.smartReason==='ready'?'':Object.hasOwn(why,x.smartReason)||x.smartReason==='cooldown'?x.smartReason:'changed';
       if(s.uncertain||s.pending||s.changedProfile||!eligible(profile(s.profileId))||!named(s.selected)||s.selected.length>160)return 'changed';
       if(s.busy||c.inFlight)return 'busy';
       if(s.mode!=='global'||s.automatic)return 'mode';
@@ -141,7 +144,7 @@ window.OrbitStandby=(()=>{
       entry.hidden=!present();if(entry.hidden){done();return}
       const s=c.state,x=s.standby;
       set(value,copy(x));entry.dataset.phase=phase(x);
-      entry.title=enabled(x)?'查看本次备用顺序与检查结果，或停用备用线路':'指定最多两条备用线路，仅在确认后生效';
+      entry.title=smart(x)?'查看或停止本次智能守护':enabled(x)?'查看本次备用顺序与检查结果，或停用备用线路':'指定最多两条备用线路，仅在确认后生效';
       if(!v)return;
       if(!visible()||!v.dialog.open){done();return}
       if(v.warned&&v.warned!==s){v.warned=null;v.warning=''}
@@ -162,7 +165,7 @@ window.OrbitStandby=(()=>{
     function submit(action){
       if(!current()||v.picker||v.pending&&!(action==='stop'&&v.pending.action==='try'))return;
       const s=c.state,x=s.standby;
-      if(action!=='stop'&&blocked())return;
+      if(action!=='stop'&&(smart(x)||blocked()))return;
       const request={type:'standby',action,epoch:s.epoch};
       if(action==='arm'){
         if(enabled(x)||!v.picks[0])return;
@@ -220,13 +223,13 @@ window.OrbitStandby=(()=>{
       if(!v)return;
       const previous=v.picker?.index;
       dropPicker();frame();
-      const s=c.state,x=s.standby,on=enabled(x),guard=blocked();
+      const s=c.state,x=s.standby,on=enabled(x),guard=blocked(),isSmart=smart(x),verifying=isSmart&&phase(x)==='verifying';
       const list=on?(Array.isArray(x.choices)?x.choices.slice(0,2):[]):v.picks;
       const pending=v.pending?.action;
       const last=masked()?'':named(x.detail);
       const repeat=on?guarding(x):v.continuous;
       const transfers=repeat&&revision(x.transfers)?x.transfers:0;
-      const key=JSON.stringify([v.owner,v.masked,guard,on,phase(x),repeat,transfers,cooling(x),pending,last,x.checkedAt,list,v.warning]);
+      const key=JSON.stringify([v.owner,v.masked,guard,on,isSmart,phase(x),repeat,transfers,cooling(x),pending,last,x.checkedAt,list,v.warning]);
       if(!force&&v.rendered===key)return;
       clearTimeout(v.countdown);
       v.rendered=key;
@@ -235,7 +238,7 @@ window.OrbitStandby=(()=>{
       v.body.replaceChildren();v.foot.replaceChildren();v.body.scrollTop=0;
       const info=el('div','sb-caption');
       const stamp=time(x.checkedAt);
-      const mode=on?span('',repeat?'本次持续守护':'单次切换'):
+      const mode=on?span('',isSmart?'智能守护 · 仅一次':repeat?'本次持续守护':'单次切换'):
         !masked()&&s.running?modePicker(!!guard||!!pending):span('','切换顺序');
       info.append(mode,span('',stamp?'上次检查 '+stamp:'仅本次会话'));
       if(!on&&list.length===2&&!guard&&!pending){
@@ -248,10 +251,11 @@ window.OrbitStandby=(()=>{
       v.body.append(info);
       if(!masked()&&s.running){
         const stack=el('div','sb-stack');
-        stack.append(el('div','sb-line sb-main',span('sb-index',el('i')),span('sb-kind','主用线路'),routeLabel(s.profileId,s.selected)));
+        stack.append(el('div','sb-line sb-main',span('sb-index',el('i')),span('sb-kind',verifying?'当前线路':'主用线路'),routeLabel(s.profileId,s.selected)));
         for(let index=0;index<2;index++){
           const item=list[index];
           if(on&&!item)continue;
+          if(verifying&&item.profileId===s.profileId&&item.node===s.selected)continue;
           const order=span('sb-index',String(index+1));
           const kind=span('sb-kind',slotNames[index]);
           const row=el('div','sb-line',order);
@@ -277,26 +281,34 @@ window.OrbitStandby=(()=>{
         v.body.append(stack);
       }
       const cross=!masked()&&list.some(r=>r?.profileId!==s.profileId);
-      const text=on&&repeat&&transfers?'再次出现故障时，仍按上方顺序验证备用线路。原主线移到末尾，不主动切回。':
+      const text=verifying?'已切换，正在复核新线路。此时停止复核将保留新线路。':
+        isSmart?'主线连续两轮均无法访问两个检测站点，且同一订阅的备用线路通过双站验证后，才会切换默认出口。其他分流规则保持不变，已有 TCP 连接尽量保留，相关 UDP 连接需重建。':
+        on&&repeat&&transfers?'再次出现故障时，仍按上方顺序验证备用线路。原主线移到末尾，不主动切回。':
         'TCP 连接连续失败或手动检查时，星轨会验证两个 HTTPS 目标。仅在两轮检查均无目标可达时，才切到首条验证通过的备用线路。'+
         (repeat?'每次切换后冷却 2 分钟，原主线排到末尾。仅在本次会话内生效。':'切换一次后自动停止。');
       if(!guard||on)v.body.append(el('p','sb-hint',text));
       if(cross)v.body.append(el('p','sb-cross',icon('info'),span('','备用包含其他配置。若跨机场切换，请核对对应订阅的额度和倍率。')));
       if(last)v.body.append(el('p','sb-report',last));
-      const checking=on&&['checking','switching'].includes(phase(x));
-      note(guard==='busy'&&checking?'':why[guard]||v.warning||'');
+      const checking=on&&['checking','switching','verifying'].includes(phase(x));
+      const hint=isSmart&&guard==='mode'?'智能守护需要规则或全局模式下的固定线路。':
+        isSmart&&guard==='cooldown'?'冷却中，请稍后再试。':why[guard];
+      note(checking&&(guard==='busy'||isSmart&&guard!=='private')?v.warning||'':hint||v.warning||'');
       const status=pending?({arm:'等待窗口确认…',try:'正在请求检查…',stop:'正在停用…'})[pending]:
-        on?repeat&&transfers?'本次已切换 '+transfers+' 次':'关闭面板后继续生效':'需在星轨窗口确认';
+        verifying?'停止后保留新线路':on?repeat&&transfers?'本次已切换 '+transfers+' 次':'关闭面板后继续生效':'需在星轨窗口确认';
       const footnote=span('sb-scope',status);
       v.foot.append(footnote);
       if(on){
-        const stop=button('sb-action sb-stop','',()=>submit('stop'),repeat?'停止守护':'停用备用');
-        const check=button('sb-action sb-try','',()=>submit('try'),cooling(x)?'冷却中':phase(x)==='checking'?'检查中…':'立即检查主线');
-        stop.id='sbStop';check.id='sbTry';
-        check.title=cooling(x)?'冷却结束后可再次检查':'检查主线是否正常，达到故障条件时会自动尝试备用';
-        stop.disabled=!!pending&&pending!=='try';check.disabled=!!guard||!!pending||checking||cooling(x);
-        v.foot.append(stop,check);
-        if(cooling(x)&&!masked())countdown(check,x.remainingMs);
+        const stop=button('sb-action sb-stop','',()=>{if(stop.isConnected)submit('stop')},verifying?'停止复核':isSmart||repeat?'停止守护':'停用备用');
+        stop.id='sbStop';stop.disabled=!!pending&&pending!=='try';
+        v.foot.append(stop);
+        if(!isSmart){
+          const check=button('sb-action sb-try','',()=>submit('try'),cooling(x)?'冷却中':phase(x)==='checking'?'检查中…':'立即检查主线');
+          check.id='sbTry';
+          check.title=cooling(x)?'冷却结束后可再次检查':'检查主线是否正常，达到故障条件时会自动尝试备用';
+          check.disabled=!!guard||!!pending||checking||cooling(x);
+          v.foot.append(check);
+          if(cooling(x)&&!masked())countdown(check,x.remainingMs);
+        }
       }else{
         const cancel=button('sb-action','',done,'取消');
         const arm=button('sb-action sb-primary','',()=>submit('arm'),repeat?'开启守护':'确认并开启');

@@ -11,7 +11,7 @@ function bridge(theme){
   const listeners=[],queue=[];
   const send=data=>listeners.forEach(fn=>fn({data:structuredClone(data)}));
   const s={sequence:0,epoch:0,running:false,tun:{phase:'off',admin:false,integrated:true},testing:false,busy:false,profileId:'',preferred:'',selected:'',port:0,
-    engine:'native',version:'6.0.0',mode:'global',lease:'external',profiles:[],network:{dns:'system',port:0,ipv6:false,rules:''},operation:'',pinsSupported:true,selectionIds:true};
+    engine:'native',version:'6.7.9',mode:'global',lease:'external',profiles:[],network:{dns:'system',port:0,ipv6:false,rules:''},operation:'',pinsSupported:true,selectionIds:true};
   const update=()=>{s.sequence++;send({type:'clientState',state:s})};
   const regions=[['US','美国'],['JP','日本'],['HK','香港'],['SG','新加坡'],['DE','德国'],['TW','台湾'],['FR','法国']];
   const rows=Array.from({length:84},(_,i)=>{
@@ -100,7 +100,7 @@ async function run(browser,width,height,theme){
   }),[]);
   try{
     await page.addInitScript(bridge,theme);
-    await page.goto('https://orbit.local/index.html?v=6.0.0');await enterProfessional(page);
+    await page.goto('https://orbit.local/index.html?v=6.7.9');await enterProfessional(page);
     await page.waitForSelector('.client-idle #launchHero');
     await page.waitForFunction(()=>!!document.querySelector('#earth')?.dataset.ready);
     if(width===1280)await shot('home');

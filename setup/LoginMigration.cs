@@ -39,9 +39,22 @@ namespace OrbitSetup
         internal const string Release521="A80D8A7AE5C32D68193C3F53B996E38324073F3F301336F6B64482458CADBB62";
         internal const string Release530="FBEC6FDE067114C385299C718637896AAFC66BE30151B032D16A068591F9947F";
 
+        internal const string Release630="D1831D858E201D5E425A62318551D91A1430285A71E92E6CC0650DF809F36E31";
+        internal const string Release673="BAE9557F3FC2D7EDA21193BE00A262F64F42D9F37024305B90AC58B5A548F8CF";
+        internal const string Release672="75707CAFC2769DD9F635CC7211752CAE776B2932E35ECAD611FB28BEA903DA60";
+        internal const string Release671="BDF75ED9A14AE879C2CFDA02B2C6854A2B1A2D3220D1DD9F25E252887E7F1A66";
+        internal const string Release670="261AF93BF77B61CEF38E9CC04713CAAFBF773550966589E9D125D477268BE140";
+        internal const string Release660="3D65CC3E23DDC5AE0B4D71FF8133E2BBA1FF81160900C080E63A651C6C7B0E52";
+        internal const string Release650="699E61383A942687C4B33F9DEDD8F6818FEBACB6B074F7A841FBF577A031EFB3";
+        internal const string Release640="AA532E3B515B9C87CC6EDCEA641368F2982551AF9C47C098AFBE0B8707A8294A";
+        internal const string Release620="3AEA7460BAD229B73833841991FE005F15D6FE1705AF9148467264DDC34AD35A";
+        internal const string Release610="E5B683904AB543FA119755E8F4856BA999BF38C5EC70008E2DFF9464B6C430B1";
+        internal const string Release601="EACD593ACEFAE708BA11C896E2B56B946B10B3A72A935C982D3B82B3ED7F9318";
+        internal const string Release600="7624E9067193BB39DD54034A4F75B32C6F1AC041B093D211A151CB210E860944";
+
         internal static IEnumerable<string> PreviousInstallations()
         {
-            foreach(string hash in new[]{Release530,Release521,Release520,Release510,Release501})yield return PriorVersion(hash);
+            foreach(string hash in new[]{Release673,Release672,Release671,Release670,Release660,Release650,Release640,Release630,Release620,Release610,Release601,Release600,Release530,Release521,Release520,Release510,Release501})yield return PriorVersion(hash);
         }
 
         // Share the same closed list between the pre-metadata digest check
@@ -56,6 +69,18 @@ namespace OrbitSetup
                 case Release520:return "5.2.0";
                 case Release521:return "5.2.1";
                 case Release530:return "5.3.0";
+                case Release673:return "6.7.3";
+                case Release672:return "6.7.2";
+                case Release671:return "6.7.1";
+                case Release670:return "6.7.0";
+                case Release660:return "6.6.0";
+                case Release650:return "6.5.0";
+                case Release640:return "6.4.0";
+                case Release630:return "6.3.0";
+                case Release620:return "6.2.0";
+                case Release610:return "6.1.0";
+                case Release601:return "6.0.1";
+                case Release600:return "6.0.0";
                 default:return null;
             }
         }

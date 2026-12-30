@@ -229,7 +229,7 @@ window.PrismIndependence=({root,post,icon,make,model,action,schedule})=>{
   }
   function sync(allowed){
     visible=allowed&&capable;
-    entry.hidden=!visible;
+    entry.toggleAttribute('hidden',!visible);
     if(!box.open)return;
     if(!visible){dismiss(false);return}
     if(frameKey&&frameKey!==current()){

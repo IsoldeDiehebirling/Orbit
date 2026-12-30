@@ -281,7 +281,7 @@ namespace Orbit
                 applied=(object)null,route=new string[0],choices=new object[0],pinsSupported=false,
                 qualityScoped=false,runtimeMissing=true,testing=false,libraryClosed=false,busy=false,
                 operation="",profileId="",preferred="",selected="",port=0,pending=false,uncertain=false,
-                automatic=false,changedProfile=false,balanced=false,version="6.0.0",canImportOrbit4=false,
+                automatic=false,changedProfile=false,balanced=false,version="6.7.9",canImportOrbit4=false,
                 fault="另一版本的星轨正在运行。当前窗口仅供查看。要使用配置或连接，请先从托盘退出另一版本，再重新打开星轨 6。"
             }};
         }
@@ -329,7 +329,7 @@ namespace Orbit
                 return null;
             // Preserve every field for the updater's exact schema validation.
             string kind=Text(data,"type");
-            if (kind=="appUpdate"||kind=="independence"||kind=="lineCheck"||kind=="storage"||kind=="localDns"||
+            if (kind=="trayPrivacy"||kind=="appUpdate"||kind=="independence"||kind=="lineCheck"||kind=="storage"||kind=="localDns"||
                 kind=="appTraffic"||kind=="ruleLab"||kind=="profileCompare")return data;
             if (kind=="client" && (IsTrialAction(Text(data,"action"))||IsProxyCommand(Text(data,"action"))) &&
                 (data.ContainsKey("tray") || data.ContainsKey("pinTicket")))return null;
@@ -700,7 +700,7 @@ namespace Orbit
 
     internal sealed partial class OrbitWindow : Form
     {
-        internal const string Caption = "ORBIT 6 · 星轨 6.0.0";
+        internal const string Caption = "ORBIT 6 · 星轨 6.7.9";
         private const string Host = "orbit.local";
         // A fresh entry point per release, with the same origin for stored preferences.
         private static readonly string Page = "https://orbit.local/index.html?v=" +
@@ -712,7 +712,8 @@ namespace Orbit
         private readonly bool parallel;
         private long parallelSequence;
         private WebView2 view;
-        private string pagePath, pageArguments, resumePage, resumeAction;
+        private string pagePath, pageArguments;
+        private readonly TrayWake trayWake=new TrayWake();
         private DesktopPreferences desktop;
 #if ORBIT_NATIVE
         private AppUpdater updater;
@@ -732,9 +733,13 @@ namespace Orbit
         private readonly System.Windows.Forms.Timer parkTimer = new System.Windows.Forms.Timer();
         private readonly NotifyIcon tray;
         private readonly ContextMenuStrip menu;
-        private readonly ToolStripItem compactToggle;
+        private readonly ToolStripItem compactToggle,openHome,openQuick;
+        private readonly ToolStripMenuItem trayChecks;
         private readonly ToolStripItem trayStatus, openProfiles, openConnections, openReadiness, openInspection, openHub, openCenter, openRepair, copyAddress, takeoverProxy, restoreProxy, startCore, stopCore;
         private readonly ToolStripMenuItem trayModes, trayNodes, trayPinned, trayPolicy;
+        private readonly ToolStripMenuItem quickPin=new ToolStripMenuItem(),quickRecent=new ToolStripMenuItem();
+        private bool trayPrivate;
+        private TrayShortcut trayAtOpen;
         private int policyMenuSerial;
         private readonly Icon icon;
         private readonly TrayAlerts alerts = new TrayAlerts();
@@ -763,7 +768,7 @@ namespace Orbit
         private bool returningForTun;
         private Program.UpgradeChoice upgrade;
         internal void AcceptUpgrade(Program.UpgradeChoice choice){upgrade=choice;}
-        internal void ReturnToProfiles(){returningForTun=true;resumePage="profiles";}
+        internal void ReturnToProfiles(){returningForTun=true;trayWake.Select("profiles");}
 
         internal OrbitWindow(bool test, string capture, EventWaitHandle wake)
             : this(test,capture,wake,false,null) { }
@@ -789,8 +794,25 @@ namespace Orbit
             trayStatus = menu.Items.Add("正在启动星轨…");
             trayStatus.Enabled = false;
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("显示星轨", null, delegate { Restore(); });
+            menu.Items.Add("显示星轨", null, delegate { Restore(); }).ToolTipText="继续上次的操作";
+            openHome=menu.Items.Add("返回概览",null,delegate { NavigateTo("home"); });
+            openHome.ToolTipText="查看当前状态，在首页选择连接或断开";
+            openQuick=menu.Items.Add("快速切换线路…",null,delegate {
+                if(!trayPrivate && controller!=null && controller.LibraryAccessible && !controller.TrialPending)
+                    NavigateTo("quick");
+            });
+            openQuick.ToolTipText="打开线路列表，选定线路后再切换";
             compactToggle = menu.Items.Add("迷你窗口", null, delegate { ToggleCompact(); });
+            trayModes = new ToolStripMenuItem("代理模式");
+            menu.Items.Add(trayModes);
+            AddMode("规则分流", "rule");
+            AddMode("全局代理", "global");
+            AddMode("直连", "direct");
+            menu.Items.Add(quickPin);
+            menu.Items.Add(quickRecent);
+            quickPin.Click+=delegate {QuickPick(quickPin);};
+            quickRecent.Click+=delegate {QuickPick(quickRecent);};
+            menu.Items.Add(new ToolStripSeparator());
             openHub=menu.Items.Add("控制中心",null,delegate{
                 if(!parallel&&!test&&!closing&&!exitPending&&!fullscreen&&!choosing)NavigateTo("hub");
             });
@@ -801,26 +823,23 @@ namespace Orbit
                 if(!parallel&&!test&&controller!=null&&!closing&&!exitPending&&!fullscreen&&!choosing)NavigateTo("center");
             });
             openCenter.ToolTipText="查看当前代理、限时试运行与诊断结果";
-            openRepair=menu.Items.Add("网络恢复…",null,delegate {
+            trayChecks=new ToolStripMenuItem("检查与恢复");
+            menu.Items.Add(trayChecks);
+            openRepair=trayChecks.DropDownItems.Add("网络恢复…",null,delegate {
                 if(!parallel&&!test&&controller!=null&&!closing&&!exitPending&&!fullscreen&&!choosing)NavigateTo("repair");
             });
             openRepair.ToolTipText="检查星轨接管的系统代理、临时网卡和 DNS 缓存";
-            openReadiness = menu.Items.Add("接管检查…", null, delegate {
+            openReadiness = trayChecks.DropDownItems.Add("接管检查…", null, delegate {
                 if (!parallel && !test && controller!=null && controller.Running && !fullscreen &&
                     !closing && !exitPending && !choosing) NavigateTo("readiness");
             });
             openReadiness.ToolTipText="查看本机端口、系统代理和最近的线路检查结果";
-            openInspection=menu.Items.Add("独立运行检查…",null,delegate {
+            openInspection=trayChecks.DropDownItems.Add("独立运行检查…",null,delegate {
                 if(!parallel && !test && controller!=null && !closing && !exitPending &&
                     !fullscreen && !choosing)NavigateTo("independence");
             });
             openInspection.ToolTipText="只读核对 Windows 系统代理和登录启动项";
             menu.Items.Add(new ToolStripSeparator());
-            trayModes = new ToolStripMenuItem("代理模式");
-            menu.Items.Add(trayModes);
-            AddMode("全局代理", "global");
-            AddMode("规则分流", "rule");
-            AddMode("直连", "direct");
             trayPolicy=new ToolStripMenuItem("策略组");
             trayPolicy.DropDownOpening+=delegate {
                 var pending=trayPolicy.Tag as TrayGroupMenu;
@@ -853,15 +872,15 @@ namespace Orbit
                 // The viewer never offers engine, clipboard or proxy actions.
                 foreach (ToolStripItem item in menu.Items)
                     if (item!=trayStatus && item.Text!="显示星轨" && item.Text!="退出") item.Available=false;
-                trayStatus.Text="星轨 6.0.0 · 并行只读";
+                trayStatus.Text="星轨 6.7.9 · 并行只读";
             }
             menu.Opening += delegate { RefreshTray(); };
             // Native menus can outlive a parked WebView. Release expanded
             // policy branches after the pending item click has been delivered.
             menu.Closed += delegate {
-                OnUI(delegate {if(!menu.Visible)ClearTrayGroups();});
+                OnUI(delegate {if(!menu.Visible)ClearTrayLabels();});
             };
-            tray = new NotifyIcon { Text = Text, Icon = icon, ContextMenuStrip = menu };
+            tray = new NotifyIcon { Text = Text+"  ·  左键打开，右键快捷操作", Icon = icon, ContextMenuStrip = menu };
             tray.MouseClick += delegate(object sender, MouseEventArgs e) {
                 if (e.Button == MouseButtons.Left) Restore();
             };
@@ -909,23 +928,68 @@ namespace Orbit
         private void AddMode(string label, string mode)
         {
             var item = new ToolStripMenuItem(label) { Tag = mode };
-            item.Click += delegate { TrayCommand("mode", mode); };
+            item.Click += delegate {
+                var state=trayAtOpen;
+                if(state==null||state.Mode==mode||!TrayCurrent(state))return;
+                TrayCommand("mode",mode,state.Epoch,state.Previous,null,state.Mode);
+            };
             trayModes.DropDownItems.Add(item);
+        }
+
+        private void ClearTrayLabels()
+        {
+            trayAtOpen=null;
+            ClearTrayGroups();
+            PopulateTrayNodes(trayPinned,"固定节点",null,-1,null,null);
+            PopulateTrayNodes(trayNodes,"最近节点",null,-1,null,null);
+            foreach(var item in new[]{quickPin,quickRecent}){
+                item.Tag=null;item.Text="";item.ShortcutKeyDisplayString="";item.Available=false;
+            }
+        }
+
+        private bool TrayCurrent(TrayShortcut state)
+        {
+            if(!parallel&&!closing&&!exitPending&&!choosing&&controller!=null&&controller.Running&&
+                state!=null&&state.Matches(controller.TrayEpoch,controller.Selected,controller.CurrentMode,controller.TrialPending))return true;
+            Publish(new {type="warning",text="线路或模式已变化，请重新打开托盘。"});
+            return false;
+        }
+
+        private void QuickPick(ToolStripMenuItem item)
+        {
+            var open=trayAtOpen;
+            var target=item.Tag as Tuple<string,object>;
+            if(trayPrivate||target==null||!TrayCurrent(open))return;
+            TrayCommand("pick",target.Item1,open.Epoch,open.Previous,target.Item2,open.Mode);
+        }
+
+        private void QuickEntry(ToolStripMenuItem item,string title,string node,object ticket)
+        {
+            item.Available=node!=null;
+            item.Tag=null;item.Text="";item.ShortcutKeyDisplayString="";
+            if(node==null)return;
+            item.Tag=Tuple.Create(node,ticket);
+            item.Text=(trayAtOpen.Mode=="direct"?"预选":"切换")+title+"  ·  "+ShellBridge.PolicyLabel(node);
+            item.ShortcutKeyDisplayString=controller.TrayDelay(node);
+            item.ToolTipText=trayAtOpen.Mode=="direct"?"仅更改预选线路，继续直连":"切换当前线路，保留系统代理设置";
         }
 
         private void RefreshTray()
         {
             if (parallel) {
-                trayStatus.Text=parked ? "星轨 6.0.0 · 休眠中" : "星轨 6.0.0 · 并行只读";
+                trayStatus.Text=parked ? "星轨 6.7.9 · 休眠中" : "星轨 6.7.9 · 并行只读";
                 return;
             }
             bool ready = (isReady || parked) && !closing && controller != null;
             bool running = ready && controller.Running;
-            trayStatus.Text = parked && !running ? "星轨 6.0.0 · 休眠中" : ready ? controller.TrayLabel : "正在启动星轨…";
-            openProfiles.Enabled = openConnections.Enabled = ready || parked;
+            trayStatus.Text = ready ? controller.TrayLabel+(parked?"  ·  界面休眠中":"") : "正在启动星轨…";
+            openHome.Enabled=openProfiles.Enabled=openConnections.Enabled=
+                (ready||parked) && !fullscreen && !exitPending && !choosing && !closing;
+            openQuick.Available=!trayPrivate;
+            openQuick.Enabled=openHome.Enabled && ready && controller.LibraryAccessible && !controller.TrialPending;
             openReadiness.Enabled=running && !test && !fullscreen && !exitPending && !choosing;
             openHub.Enabled=(ready||parked)&&!test&&!parallel&&!fullscreen&&!exitPending&&!choosing;
-            openCenter.Enabled=openRepair.Enabled=openInspection.Enabled=ready && !test && !fullscreen && !exitPending && !choosing;
+            trayChecks.Enabled=openCenter.Enabled=openRepair.Enabled=openInspection.Enabled=ready && !test && !fullscreen && !exitPending && !choosing;
             startCore.Available=!running;
             startCore.Enabled=openInspection.Enabled && !running;
             stopCore.Available=running;
@@ -936,23 +1000,36 @@ namespace Orbit
             openCenter.Text=pendingTrial?"查看试运行…":"接管与诊断…";
             restoreProxy.Enabled = ready && !test && controller.CanRestore;
             restoreProxy.Text=pendingTrial?"结束试运行并恢复…":ready && controller.LocalRetired ? "关闭系统代理…" : "恢复系统代理…";
-            restoreProxy.Visible=ready && controller.CanRestore;
-            takeoverProxy.Visible=!restoreProxy.Visible;
+            // Visible is false for every item while its parent menu is opening.
+            restoreProxy.Available=ready && controller.CanRestore;
+            takeoverProxy.Available=!restoreProxy.Available;
             takeoverProxy.Enabled=running && !test && (controller.CurrentLease=="off" || controller.CurrentLease=="external") &&
                 controller.CurrentMode!="";
             copyAddress.Enabled = running && ShellBridge.LocalAddress(controller.Port) != null;
             string activeMode = ready ? controller.CurrentMode : null;
-            foreach (ToolStripMenuItem item in trayModes.DropDownItems)
+            trayModes.Text=running?"代理模式  ·  "+TrayShortcut.Title(activeMode):"代理模式";
+            trayModes.Enabled=trayModes.Enabled&&!String.IsNullOrEmpty(activeMode);
+            foreach (ToolStripMenuItem item in trayModes.DropDownItems){
                 item.Checked = (string)item.Tag == activeMode;
+                item.Enabled=!item.Checked;
+            }
 
             // These menus only read the running session and in-memory metadata.
             // Opening them never starts a check or wakes a sleeping WebView.
             int menuEpoch = running ? controller.TrayEpoch : -1;
             object ticket = null;
-            string[] pinned = running ? controller.TrayPinned(out ticket) : null;
-            PopulateTrayGroups(running,menuEpoch,activeMode);
+            trayAtOpen=running?new TrayShortcut(menuEpoch,controller.Selected,activeMode):null;
+            bool show=trayModes.Enabled&&!trayPrivate;
+            if(trayPrivate)trayStatus.Text+="  ·  隐私模式";
+            string[] pinned = show ? controller.TrayPinned(out ticket) : null;
+            string[] recent = show ? controller.TrayNodes : null;
+            string first=ticket==null?null:TrayShortcut.First(pinned,trayAtOpen.Previous,null);
+            string second=show?TrayShortcut.First(recent,trayAtOpen.Previous,first):null;
+            QuickEntry(quickPin,"固定线路",first,ticket);
+            QuickEntry(quickRecent,"候选线路",second,null);
+            PopulateTrayGroups(show,menuEpoch,activeMode);
             PopulateTrayNodes(trayPinned,"固定节点",pinned,menuEpoch,activeMode,ticket);
-            PopulateTrayNodes(trayNodes,"最近节点",running ? controller.TrayNodes : null,menuEpoch,activeMode,null);
+            PopulateTrayNodes(trayNodes,"最近节点",recent,menuEpoch,activeMode,null);
         }
 
         private void TrayTakeover()
@@ -972,7 +1049,7 @@ namespace Orbit
             try {consent=controller.ProxyConfirmation(data,true);}catch{ /* No approval. */ }
             if(consent==null){
                 Restore();
-                Publish(new{type="warning",text="暂时无法核实原代理或端口，请先打开独立运行检查。"});
+                Publish(new{type="warning",text=controller.HandoffIssue()});
                 return;
             }
 #endif
@@ -1051,7 +1128,7 @@ namespace Orbit
 
         private TrayGroupMenu CurrentTrayGroups(int serial)
         {
-            return closing || exitPending || choosing || parallel || serial!=policyMenuSerial ||
+            return closing || exitPending || choosing || parallel || trayPrivate || serial!=policyMenuSerial ||
                 controller==null ? null : controller.TrayPolicySnapshot();
         }
 
@@ -1089,22 +1166,19 @@ namespace Orbit
             if (nodes != null)
             {
                 string selected = controller.Selected;
+                var state=trayAtOpen;
                 foreach (string node in nodes)
                 {
                     if (items.Count >= (ticket==null ? 10 : 6)) break;
                     if (string.IsNullOrWhiteSpace(node)) continue;
-                    string label = ShellBridge.NodeLabel(node);
+                    string label = ShellBridge.PolicyLabel(node);
                     if (string.IsNullOrWhiteSpace(label)) continue;
                     var item = new ToolStripMenuItem(label) {
-                        Checked = node == selected, ShortcutKeyDisplayString = controller.TrayDelay(node),
+                        Checked = node == selected, Enabled=node!=selected, ShortcutKeyDisplayString = controller.TrayDelay(node),
                         ToolTipText = "本次会话在代理页的单节点测速，10 分钟后过期"
                     };
                     item.Click += delegate {
-                        if (controller==null || controller.TrayEpoch!=menuEpoch || controller.Selected!=selected ||
-                            controller.CurrentMode!=activeMode) {
-                            Publish(new {type="warning",text="线路已变化，请重新打开托盘。"});
-                            return;
-                        }
+                        if (trayPrivate||!Object.ReferenceEquals(state,trayAtOpen)||!TrayCurrent(state)||selected!=state.Previous)return;
                         TrayCommand("pick",node,menuEpoch,selected,ticket,activeMode);
                     };
                     items.Add(item);
@@ -1115,12 +1189,15 @@ namespace Orbit
 
         private void NavigateTo(string page)
         {
-            if (!closing && parked && !parallel) {
-                resumePage=page;
+            if(closing||exitPending||choosing||parallel||fullscreen||failed)return;
+            // A second shortcut can arrive while the parked WebView is rebuilding.
+            // Acknowledge only the most recent navigation after the first client state.
+            if(parked || !isReady) {
+                trayWake.Select(page);
                 Restore();
                 return;
             }
-            if (closing || !isReady) return;
+            trayWake.Clear();
             if (compact) ToggleCompact();
             Restore();
             Publish(new { type = "clientNavigate", page = page });
@@ -1150,10 +1227,12 @@ namespace Orbit
             }
             var message = ShellBridge.TrayMessage(action, value, previous ?? controller.Selected);
             if (message != null) {
-                if (action=="pick") message["epoch"]=menuEpoch;
+                if (action=="pick"||action=="mode") {
+                    message["epoch"]=menuEpoch;
+                    message["modeAtOpen"]=modeAtOpen;
+                }
                 if (pinTicket!=null) {
                     message["pinTicket"]=pinTicket;
-                    message["modeAtOpen"]=modeAtOpen;
                 }
                 controller.HandleMap(message);
             }
@@ -1735,6 +1814,15 @@ namespace Orbit
             var data = ShellBridge.Parse(json, raw);
             if (data == null) return;
             string kind = ShellBridge.Text(data, "type");
+            if(kind=="trayPrivacy"){
+                bool enabled;
+                if(!parallel&&isReady&&TrayShortcut.Privacy(data,out enabled)&&trayPrivate!=enabled){
+                    trayPrivate=enabled;
+                    if(menu.Visible)menu.Close();
+                    ClearTrayLabels();
+                }
+                return;
+            }
             if(kind=="ruleLab"||kind=="profileCompare"||kind=="appTraffic"){
 #if ORBIT_NATIVE && ORBIT_TUN_NATIVE
                 HandleWorkspaceRead(kind,data);
@@ -1850,10 +1938,11 @@ namespace Orbit
                 pageObserver = new VergeObserver(item => PublishForPage(item,pageObserver),test);
                 observer = pageObserver;
                 isReady = true;
+                if(trayPrivate)Publish(new{type="trayPrivacy",enabled=true});
                 if (!test && !parallel && mapRest.Pending) {
                     // Re-enter the editor before tray navigation or the first
                     // client update. Never route its private payload to a worker.
-                    resumePage=null;resumeAction=null;
+                    trayWake.Clear();
                     PublishForPage(mapRest.Message(),pageObserver);
                 }
                 PushState();
@@ -2140,16 +2229,11 @@ namespace Orbit
                             body.IndexOf("\"type\":\"snapshot\"",StringComparison.Ordinal)>=0))return;
                         if (retry) WakeIdle();
                         core.PostWebMessageAsJson(body);
-                        if(resumeAction!=null && !parallel && body.StartsWith("{\"type\":\"clientState\",",StringComparison.Ordinal)){
-                            string action=resumeAction;
-                            resumeAction=null;
-                            if(Visible && !closing)core.PostWebMessageAsJson(json.Serialize(new{type="desktopHotKey",action}));
-                        }
-                        if (resumePage!=null && !parallel && body.StartsWith("{\"type\":\"clientState\",",StringComparison.Ordinal)) {
-                            string page=resumePage;
-                            resumePage=null;
-                            if (Visible && !closing)
-                                core.PostWebMessageAsJson(json.Serialize(new {type="clientNavigate",page=page}));
+                        if(trayWake.Pending && !parallel && body.StartsWith("{\"type\":\"clientState\",",StringComparison.Ordinal)){
+                            var target=trayWake.Take(Visible && WindowState!=FormWindowState.Minimized &&
+                                !closing && !choosing && !exitPending && !mapRest.Pending,
+                                !trayPrivate && controller!=null && controller.LibraryAccessible && !controller.TrialPending);
+                            if(target!=null)core.PostWebMessageAsJson(json.Serialize(target));
                         }
                         if (retry && CanSleep()) PushState();
                     }
@@ -2276,7 +2360,7 @@ namespace Orbit
             }
             pagePath=old.CreationProperties.UserDataFolder;
             pageArguments=old.CreationProperties.AdditionalBrowserArguments;
-            if (parkProfiles && resumePage==null && resumeAction==null) resumePage="profiles";
+            if (parkProfiles && !trayWake.Pending) trayWake.Select("profiles");
             CancelPark();
             idle.Reset();
             isReady=false;
@@ -2877,7 +2961,8 @@ namespace Orbit
                                     else Restore();
                                 } else if(action=="profiles" || action=="connections")NavigateTo(action);
                                 else if(action=="search" || action=="refresh") {
-                                    if(!isReady || parked) {resumePage=null;resumeAction=action;Restore();return;}
+                                    if(!isReady || parked) {trayWake.Select(action);Restore();return;}
+                                    trayWake.Clear();
                                     if(compact)ToggleCompact();
                                     Restore();
                                     Publish(new {type="desktopHotKey",action});

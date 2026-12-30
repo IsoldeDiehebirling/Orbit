@@ -456,9 +456,23 @@ namespace Orbit
         // 原始字典仅用于进程内逐项构建白名单。它可能含凭据，不能直接发给界面、内核或日志。
         internal static Map ReadConfig(string text)
         {
+            bool unused;
+            return ReadConfig(text,out unused);
+        }
+
+        // The migration view only needs to know whether a source declared
+        // desktop network settings. Do not return a node-only map or parse twice.
+        internal static Map ReadConfig(string text,out bool networkSettings)
+        {
+            networkSettings=false;
             try {
                 object root = ReadSource(text,null);
                 var profile = root as Map;
+                if(profile!=null)networkSettings=profile.ContainsKey("dns")||profile.ContainsKey("tun")||
+                    profile.ContainsKey("ipv6")||profile.ContainsKey("allow-lan")||profile.ContainsKey("bind-address")||
+                    profile.ContainsKey("mixed-port")||profile.ContainsKey("port")||profile.ContainsKey("socks-port")||
+                    profile.ContainsKey("redir-port")||profile.ContainsKey("tproxy-port")||profile.ContainsKey("listeners")||
+                    profile.ContainsKey("interface-name")||profile.ContainsKey("external-controller")||profile.ContainsKey("mode");
                 var entries = (profile == null ? root : Embedded(profile)) as List<object>;
                 if (entries != null && entries.Count > MaxNodes) throw new Rejected(TooLarge);
                 return HasProfileSections(profile) ? profile : null;

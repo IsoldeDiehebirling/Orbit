@@ -334,7 +334,9 @@ namespace Orbit
         internal string TrayLabel
         {
             get {
-                if (!Running) return work=="start" ? "正在启动内核" : "内核已停止";
+                var session=active;
+                if(!Live(session))return TrayShortcut.Summary(CurrentLease,0,"","off",work);
+                string tunPhase="off";
 #if ORBIT_NATIVE && ORBIT_TUN_NATIVE
                 var trial=proxyTrial;
                 if(trial!=null&&trial.Epoch==TrayEpoch){
@@ -345,13 +347,10 @@ namespace Orbit
                         return "本机 "+Port+"  ·  "+(secs>0?"试运行剩余 "+(secs/60).ToString("00")+":"+(secs%60).ToString("00"):"正在核对恢复条件");
                     }
                 }
+                var link=CurrentTun(session,false);
+                if(link!=null)tunPhase=link.Phase;
 #endif
-                if (CurrentMode=="") return "本机 " + Port + "  ·  正在核对模式";
-                var current=CurrentLease;
-                string label=current=="owned"?"已接管系统代理":
-                    current=="external"?"其他代理生效":current=="off"?"系统代理已关":
-                    current=="recoverable"?"代理待恢复":current=="conflict"?"代理归属冲突":"代理需核对";
-                return "本机 " + Port + "  ·  " + label;
+                return TrayShortcut.Summary(CurrentLease,Live(session)?session.Port:0,CurrentMode,tunPhase,work);
             }
         }
         private bool Live(Session s) { return s!=null && !ended && active==s && s.Native!=null && s.Native.Running && Object.ReferenceEquals(s.Native,core.Current); }
@@ -438,8 +437,15 @@ namespace Orbit
                 bool pending=running && NetworkPending(s,p);
                 var rulePath=running?RuleFallback(s):new string[0];
                 bool retired=LocalRetired;
+                string reviewKey=running&&!s.Uncertain?TakeoverKey:"";
+#if ORBIT_NATIVE && ORBIT_TUN_NATIVE
+                var review=running&&!s.Uncertain?ReviewProxy(s,ref reviewKey,pending,sequence):null;
+#endif
                 var state=new {sequence,epoch=Volatile.Read(ref epoch),running,mode=p.Mode,lease=proxy,archiveTicket=!test&&proxy=="conflict"&&lease!=null?lease.ArchiveTicket():"",profiles,pinsSupported=true,qualityScoped=true,selectionIds=true,
-                    takeoverKey=running&&!s.Uncertain?TakeoverKey:"",
+                    takeoverKey=reviewKey,
+#if ORBIT_NATIVE && ORBIT_TUN_NATIVE
+                    proxyReview=review,
+#endif
                     localRetired=retired,localExitTicket=running&&!retired&&CanRestore&&lease!=null&&touchedProxy&&!s.Uncertain
 #if ORBIT_NATIVE && ORBIT_TUN_NATIVE
                         &&!TimedHandoff
@@ -474,7 +480,7 @@ namespace Orbit
                     defaultPath=running&&p.Mode=="rule"&&s.Applied.UseProvider(s.ProfileId)?
                         s.Nodes.Route(s.Nodes.Routes.Fallback,s.Choices,s.Automatic,s.Observed):new string[0],
                     defaultTarget=running&&p.Mode=="rule"&&s.Applied.UseProvider(s.ProfileId)?s.Nodes.Routes.Fallback:"",
-                    pending,uncertain=running && s.Uncertain,changedProfile=running && s.Updated,version="6.0.0",engine="native",tun=TunSnapshot(s),startedAt=running?s.Usage.Started:0L,
+                    pending,uncertain=running && s.Uncertain,changedProfile=running && s.Updated,version="6.7.9",engine="native",tun=TunSnapshot(s),startedAt=running?s.Usage.Started:0L,
                     network=new {port=p.Port,dns=p.Dns,dnsFilter=p.DnsFilter,ipv6=p.IPv6,closeOld=p.CloseOld,rules=p.Rules},
                     applied=running?new {dns=s.Applied.Dns,ipv6=s.Applied.IPv6,useProvider=s.Applied.UseProvider(s.ProfileId)}:null};
                 Post(new {type="clientState",state});
@@ -883,7 +889,8 @@ namespace Orbit
                     if (fault!="") throw new FormatException(fault);
                     if (!tray && (action=="pick" || action=="policy" || action=="mode" || action=="start" || action=="stop") &&
                         expected!=epoch) throw new FormatException("内核状态已变化，请重新选择。");
-                    if (tray && (!Live(s) || s.Selected!=S(msg,"previous") || (action=="pick" && expected!=s.Epoch))) throw new FormatException("线路已变化，请重新打开托盘。");
+                    if (tray && (!Live(s) || s.Selected!=S(msg,"previous") || ((action=="pick"||action=="mode") &&
+                        (expected!=s.Epoch||S(msg,"modeAtOpen")!=CurrentMode||TrialPending)))) throw new FormatException("线路已变化，请重新打开托盘。");
                     object ticket;
                     if (tray && msg.TryGetValue("pinTicket",out ticket) &&
                         (action!="pick" || s.Pinned==null || !s.Pinned.Allows(ticket,S(msg,"node"),S(msg,"modeAtOpen"),options.Mode)))

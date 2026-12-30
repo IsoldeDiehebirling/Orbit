@@ -41,3 +41,6 @@ body.compact #shell{display:none}
   .mini-title strong{font-size:21px}
   .mini-route{row-gap:2px}
 }
+
+#mini[data-masked] .mini-places :is(svg,#miniTo){display:none}
+#mini .title-buttons,#mini .title-buttons button{app-region:no-drag;-webkit-app-region:no-drag}

@@ -14,19 +14,19 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 
 #if UNINSTALL
-[assembly: AssemblyTitle("星轨 6.0.0 · 卸载")]
+[assembly: AssemblyTitle("星轨 6.7.9 · 卸载")]
 #else
-[assembly: AssemblyTitle("星轨 6.0.0 · 离线安装")]
+[assembly: AssemblyTitle("星轨 6.7.9 · 离线安装")]
 #endif
 [assembly: AssemblyProduct(OrbitSetup.Package.DisplayName)]
-[assembly: AssemblyVersion("6.0.0.0")]
-[assembly: AssemblyFileVersion("6.0.0.0")]
+[assembly: AssemblyVersion("6.7.9.0")]
+[assembly: AssemblyFileVersion("6.7.9.0")]
 
 namespace OrbitSetup
 {
     internal static class Package
     {
-        internal const string Version="6.0.0", DisplayName="星轨 "+Version+" · 澄境", Shortcut="星轨.lnk", VersionedShortcut=DisplayName+".lnk";
+        internal const string Version="6.7.9", DisplayName="星轨 "+Version+" · 澄境", Shortcut="星轨.lnk", VersionedShortcut=DisplayName+".lnk";
         internal const string App="Orbit5.exe", Helper="Uninstall.exe", FolderName="Orbit5-"+Version;
         internal const string List="SHA256SUMS.txt";
         private static readonly UTF8Encoding Utf8=new UTF8Encoding(false,true);
@@ -155,13 +155,12 @@ namespace OrbitSetup
             VerifyTree(directory,"",known,ref files);
             if(files!=known.Count)throw new IOException();
         }
-        // Only the official 5.3.0 portable payload and its optional installer
-        // helper qualify for restoring the old link. Anchor the manifest in
-        // this build and never trust an editable local list of files by itself.
-        internal static void VerifyPrevious530(string directory)
+        // Only the released 6.7.3 manifest, binary and optional helper qualify
+        // for desktop rollback. A local file list alone is never sufficient.
+        internal static void VerifyPrevious673(string directory)
         {
-            const string listHash="A254FF8932DE5B88B35BC770D8DAB26222CC13C7A45E560133D206F93E2BB53B";
-            const string helperHash="E6F4A5F1A572869FA3F511AA2B396221B8B7632784DCEB5DD0B33423F3EC44D3";
+            const string listHash="252989E425AF112559236E2D08D485791E7F6D2AB25621EEBA43EB055F56541F";
+            const string helperHash="973E06544C041FFDF657F5135626D38676E4EAEB08D77DE1374967CDF42767BC";
             Folder(directory,false);
             string list=Path.Combine(directory,List);
             Require(Exists(list,false));
@@ -171,7 +170,7 @@ namespace OrbitSetup
                 stream.Position=0;
                 known=ParseList(stream);
             }
-            Require(known[App]==LoginMigration.Release530);
+            Require(known[App]==LoginMigration.Release673);
             if(Exists(Path.Combine(directory,Helper),false))known.Add(Helper,helperHash);
             VerifyContents(directory,known);
         }

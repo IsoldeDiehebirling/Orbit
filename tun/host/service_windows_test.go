@@ -13,7 +13,7 @@ import (
 )
 
 func TestServiceTemplate(t *testing.T) {
-	if serviceName != "Orbit5Tun600" || serviceFolder != "Orbit5 Tun Service 6.0.0" || desktopFolder != "Orbit5-6.0.0" {
+	if serviceName != "Orbit5Tun679" || serviceFolder != "Orbit5 Tun Service 6.7.9" || desktopFolder != "Orbit5-6.7.9" {
 		t.Fatal("unexpected service version or install path")
 	}
 	sid := "S-1-5-21-9-8-7-1002"
@@ -49,7 +49,17 @@ func TestServiceTemplate(t *testing.T) {
 		{"Orbit5Tun520", "123", digest, "trial"},
 		{"Orbit5Tun521", "123", digest, "trial"},
 		{"Orbit5Tun522", "123", digest, "trial"},
+		{"Orbit5Tun601", "123", digest, "trial"},
+		{"Orbit5Tun600", "123", digest, "trial"},
 		{"Orbit5Tun530", "123", digest, "trial"},
+		{"Orbit5Tun610", "123", digest, "trial"},
+		{"Orbit5Tun620", "123", digest, "trial"},
+		{"Orbit5Tun630", "123", digest, "trial"},
+		{"Orbit5Tun640", "123", digest, "trial"},
+		{"Orbit5Tun650", "123", digest, "trial"},
+		{"Orbit5Tun660", "123", digest, "trial"},
+		{"Orbit5Tun671", "123", digest, "trial"},
+		{"Orbit5Tun670", "123", digest, "trial"},
 	} {
 		states := make(chan svc.Status, 2)
 		if _, code := v.Execute(args, nil, states); code != 87 || len(states) != 1 ||
@@ -85,7 +95,11 @@ func TestServiceDesktopImage(t *testing.T) {
 	if err := os.Mkdir(previous, 0700); err != nil {
 		t.Fatal(err)
 	}
-	for _, prior := range []string{"Orbit5-5.0.0", "Orbit5-5.0.1", "Orbit5-5.1.0", "Orbit5-5.2.0", "Orbit5-5.2.1", "Orbit5-5.2.2", "Orbit5-5.3.0"} {
+	for _, prior := range []string{
+		"Orbit5-5.0.0", "Orbit5-5.0.1", "Orbit5-5.1.0", "Orbit5-5.2.0", "Orbit5-5.2.1", "Orbit5-5.2.2", "Orbit5-5.3.0",
+		"Orbit5-6.0.0", "Orbit5-6.0.1", "Orbit5-6.1.0", "Orbit5-6.2.0", "Orbit5-6.3.0", "Orbit5-6.4.0", "Orbit5-6.5.0",
+		"Orbit5-6.6.0", "Orbit5-6.7.0", "Orbit5-6.7.1", "Orbit5-6.7.2", "Orbit5-6.7.3",
+	} {
 		previousPatch := filepath.Join(filepath.Dir(dir), prior)
 		if err := os.Mkdir(previousPatch, 0700); err != nil {
 			t.Fatal(err)
@@ -109,7 +123,7 @@ func TestServiceDesktopImage(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{
-		"Orbit5.exe", "\\\\server\\share\\Programs\\Orbit5-6.0.0\\Orbit5.exe", otherImage,
+		"Orbit5.exe", "\\\\server\\share\\Programs\\Orbit5-6.7.9\\Orbit5.exe", otherImage,
 		file + ":alt", filepath.Join(dir, "other.exe"), file + " ", filepath.Join(filepath.Dir(dir), "Orbit5.exe"),
 	} {
 		if desktopDigest(bad, good) {

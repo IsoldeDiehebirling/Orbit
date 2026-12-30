@@ -261,16 +261,51 @@
 & button.pm-center:enabled:active {transform:scale(.975)}
 & :is(button,canvas):focus-visible {outline:3px solid color-mix(in srgb,var(--pm-line) 80%,transparent);outline-offset:3px}
 &[data-globe-steady="1"] button {transition:none}
-&.pm-globe-flying[data-globe-steady="0"] .pm-streak {animation:pg5Streak 2.85s .58s var(--pg5-ease) 1 both}
-&.pm-globe-flying[data-globe-steady="0"] .pm-pin::before {animation:pg5Pulse 2.85s ease-out 2}
-&.pm-globe-flying[data-globe-steady="0"] .pm-pin.pm-end::before {animation-delay:.57s}
+/* 6.7 · one brief arrival cue on confirmed arcs. Never repeat while idle. */
+& .pm-pin.pm-end::after {
+ content:"";position:absolute;inset:-13px;border-radius:50%;opacity:0;pointer-events:none;
+ background:radial-gradient(circle,transparent 22%,color-mix(in srgb,var(--pm-dot) 55%,transparent) 43%, transparent 72%);
+}
+& .pm-trace-tip {pointer-events:none}
+& .pm-place:not([hidden]):hover .pm-place-badge {scale:1.04}
+&[data-globe-steady="0"] .pm-place-badge {transition:scale .24s var(--pg5-ease)}
+@media(prefers-reduced-motion:no-preference){
+ &.pm-globe-flying[data-globe-steady="0"] .pm-streak {animation:pg5Streak 1.22s .06s var(--pg5-ease) 1 both}
+ &.pm-globe-flying[data-globe-steady="0"] .pm-pin.pm-end::before {animation:pg5Pulse .89s ease-out 1}
+ &.pm-globe-flying[data-globe-steady="0"] .pm-pin.pm-end::after {animation:pg67Arrival .65s ease-out 1}
+}
 }
 @keyframes pg5Pulse {
- 0% {transform:scale(.82);opacity:.62}
- 68%,100% {transform:scale(2.1);opacity:0}
+ 0% {transform:scale(.86);opacity:.72}
+ 100% {transform:scale(2.7);opacity:0}
+}
+@keyframes pg67Arrival {
+ 0% {transform:scale(.74);opacity:0}
+ 26% {opacity:.91}
+ 100% {transform:scale(1.65);opacity:0}
 }
 @keyframes pg5Streak {
  0% {stroke-dashoffset:10}
- 80%,100% {stroke-dashoffset:-111}
+ 100% {stroke-dashoffset:-111}
 }
 
+/* 6.1 · detached historical cloud deck and refracted edge. */
+#o5prism.prism5 .pm-world {
+ & .pm-orb .pm-clouds {position:absolute;inset:0;pointer-events:none;mix-blend-mode:screen}
+ & .pm-orb {box-shadow:0 18px 42px -9px light-dark(#2269df25,#083be735),0 -4px 44px light-dark(#96ceff75,#4a88fc38),0 0 5px 1px light-dark(#b3eefff2,#8ac9ff87)}
+ & .pm-lens {box-shadow:inset 1.4px 1.4px 1.65px light-dark(#ffffffde,#ffffff97),inset -.65px -.65px 1.45px light-dark(#ffffffaf,#a7c7ff7e),inset 0 0 12px light-dark(#ffffff77,#87e3ff3a),inset 0 -2px 6px light-dark(#54acff3d,#0b9df250)}
+ & .pm-lens:before {content:'';position:absolute;inset:-1px;border-radius:inherit;
+  background:conic-gradient(from 196deg,transparent 5%,light-dark(#7ccafe,#497fff) 14%,transparent 21%,#acfeff 33%,#fff 41%,transparent 56%,light-dark(#8bdaff,#7686ff) 74%,transparent 84%,#b9ebff);
+  mask-image:radial-gradient(circle closest-side,transparent calc(100% - 4px),#000 calc(100% - 1.5px),transparent)}
+}
+
+#o5prism.prism5 .pm-world {
+ & .pm-plane {filter:drop-shadow(0 2px 1px light-dark(#07317765,#09152ca3)) drop-shadow(0 4px 4px light-dark(#197ad163,#349eff66))}
+ & .pm-pin {box-shadow:0 1px 6px #00276d65,0 0 0 5px color-mix(in srgb,var(--pm-dot) 23%,transparent),0 0 17px 2px color-mix(in srgb,var(--pm-dot) 39%,transparent)}
+ & .pm-place {background:linear-gradient(148deg,light-dark(#fffffffb,#38486dec),light-dark(#ffffffbc,#202c46ee));transition:transform .3s cubic-bezier(.18,.9,.26,1.27),box-shadow .25s}
+ & .pm-place:enabled:hover {box-shadow:var(--pg5-edge),0 7px 24px -7px color-mix(in srgb,var(--pm-dot) 40%,transparent)}
+ &[data-globe-steady="1"] .pm-place {transition:none}
+}
+@media (prefers-reduced-motion:reduce) {
+ #o5prism.prism5 .pm-world :is(.pm-place,.pm-center) {transition:none}
+}

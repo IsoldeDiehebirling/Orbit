@@ -88,6 +88,22 @@ namespace Orbit
                 capped.Select(r=>r.id).Distinct().Count()==capped.Length,"bounded overflow and stable IDs");
             using(var flow=LocalFlow("BROWSER.exe",false,true))flow.CountDatagram(500,501);
             check(ReadAppTraffic().Single(r=>r.id==app.id).directUp==591,"existing keys survive cap");
+            CountAppDial("BROWSER.exe",System.Diagnostics.Stopwatch.GetTimestamp(),new TimeoutException("never-send-password"));
+            CountAppDial("additional.exe",System.Diagnostics.Stopwatch.GetTimestamp(),new IOException("never-send.example"));
+            CountAppDial(@"C:\secret\bad.exe",System.Diagnostics.Stopwatch.GetTimestamp(),new System.Security.Authentication.AuthenticationException());
+            check(ReadAppTraffic().Single(r=>r.id==app.id).dials.timeout==1&&app.dials.timeout==0,"quality names merge and snapshots do not alias");
+            check(ReadAppTraffic().Single(r=>r.id==0).dials.tls==1&&ReadAppTraffic().Single(r=>r.id==1).dials.other==1,"quality obeys privacy and name budget");
+            CheckAppTotals(check);
+        }
+        internal void ExerciseFailures(Action<bool,string> check)
+        {
+            Parallel.For(0,500,i=>{
+                CountAppDial("OnlyAttempts.exe",System.Diagnostics.Stopwatch.GetTimestamp(),new SocketException((int)SocketError.HostNotFound));
+                CountAppDial("OnlyAttempts.exe",System.Diagnostics.Stopwatch.GetTimestamp(),new SocketException((int)SocketError.ConnectionRefused));
+            });
+            var row=ReadAppTraffic().Single();
+            check(row.dials.dns==500&&row.dials.unreachable==500&&row.dials.opened==0&&row.dials.successMs==0&&row.dials.last<=AppClock,
+                "failed-only rows are retained without racing and do not invent a successful time");
             CheckAppTotals(check);
         }
         internal void HoldTrafficGate(Action body){lock(gate)body();}
@@ -179,6 +195,7 @@ namespace Orbit
                         var row=engine.ReadAppTraffic().Single();
                         check(row.name==image&&row.directTcp==1&&row.directDown==1&&row.directUp==1,
                             "Windows image attribution from accepted TCP source");
+                        check(row.dials.opened==1&&row.dials.last<=engine.AppClock,"TCP dial recorded at successful registration");
                     }
                     using(var first=new UdpClient(new IPEndPoint(IPAddress.Loopback,0)))
                     using(var second=new UdpClient(new IPEndPoint(IPAddress.Loopback,0))){
@@ -195,6 +212,7 @@ namespace Orbit
                         respond.GetAwaiter().GetResult();
                     }
                     var combined=engine.ReadAppTraffic().Single();
+                    check(combined.dials.opened==1,"UDP is not a TCP dial");
                     check(combined.name==image&&combined.directUp==6&&combined.directDown==14&&
                         combined.directUdp==0&&combined.directTcp==0,"one-shot UDP and closed TCP use the same Windows image");
                 }
@@ -206,6 +224,7 @@ namespace Orbit
             Action<bool,string> check=(ok,name)=>{if(!ok)throw new Exception(name);assertions++;};
             using(var engine=new NativeEngine())engine.ExerciseApps(check);
             using(var next=new NativeEngine())check(next.ReadAppTraffic().Length==0,"no state between sessions");
+            using(var engine=new NativeEngine())engine.ExerciseFailures(check);
             OwnSockets(check);
             StandaloneController.VerifyAppBridge(check);
             Console.WriteLine("PASS application traffic "+assertions+" local checks, no external endpoints or live profiles");

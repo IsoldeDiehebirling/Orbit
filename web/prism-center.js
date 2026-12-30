@@ -1,7 +1,7 @@
 'use strict';
 // 澄境 · 接管与诊断。The native controller owns the lease and the trial deadline.
 // The document shows observations. It never infers authority from a countdown.
-window.PrismCenter=({root,client,post,make,btn,icon,label,model,action,notify,schedule})=>{
+window.PrismCenter=({root,client,post,make,btn,icon,label,model,action,notify,schedule,healthReading,canUse})=>{
   let capable=false,canDns=false,visible=false,foreground=false,section='transfer',origin=null;
   let interval=0,deadline=0,watchdog=0,dnsTimeout=0,retry=0,serial=530000000;
   let requested=0,unlockAt=0,refreshNeeded=false,stamp='',local=null,waiting=null,dnsJob=null,dnsOutcome=null;
@@ -24,13 +24,16 @@ window.PrismCenter=({root,client,post,make,btn,icon,label,model,action,notify,sc
   entry.setAttribute('aria-haspopup','dialog');entry.hidden=true;entry.title='接管与诊断';
   const entryTitle=make('span','','接管与诊断');
   entry.append(glyph('shield',15),entryTitle);
-  root.querySelector('.pm-detail').append(entry);
+  (root.querySelector('.pm-route-actions')||root.querySelector('.pm-detail')).append(entry);
   const sheet=make('dialog','pm-center');
   sheet.id='pmCenter';sheet.setAttribute('aria-labelledby','xcTitle');
   const header=make('header','xc-head'),title=make('h2','','接管与诊断');
   title.id='xcTitle';title.tabIndex=-1;
   const nav=make('div','xc-switch');nav.setAttribute('role','tablist');nav.setAttribute('aria-label','接管与诊断');
-  const tabs={transfer:'接管与迁移',diagnostics:'智能诊断',repair:'网络恢复'},buttons={};
+  const tabs={transfer:'接管与迁移',diagnostics:'智能诊断',health:'健康概览',repair:'网络恢复'},buttons={};
+  const healthEntry=btn('pm-navrow pm-health-entry','health','网络健康中心');
+  healthEntry.setAttribute('aria-haspopup','dialog');healthEntry.hidden=true;
+  healthEntry.innerHTML=icon('signal',21);healthEntry.append('网络健康');
   for(const [id,t] of Object.entries(tabs)){
     const tab=link('xc-tab',t,()=>switchTab(id));
     tab.id='xcTab-'+id;tab.dataset.section=id;
@@ -45,6 +48,18 @@ window.PrismCenter=({root,client,post,make,btn,icon,label,model,action,notify,sc
   const content=make('div','xc-scroll');content.id='xcBody';content.setAttribute('role','tabpanel');content.tabIndex=0;
   const alert=make('div','xc-note');alert.hidden=true;alert.setAttribute('role','status');alert.setAttribute('aria-live','polite');
   const footer=make('footer','xc-foot');sheet.append(header,alert,content,footer);root.append(sheet);
+  const health=window.PrismHealth({make,link,glyph,content,footerInfo,cta,inspect,go,canUse,
+    change:()=>{bodyKey='';draw()},probe:()=>requestDns('probe'),
+    cancel:()=>{cancelDns();tell('已取消 DNS 检测。');draw()}});
+  let lastHealthTick=0;
+  const migration=window.PrismMigration({make,link,glyph,content,cta,footerInfo,go,
+    sample:()=>{if(unlockAt>mono()||requested||!working()||hold())return false;inspect(true,true);return !!requested},redraw:()=>{bodyKey='';draw()}});
+  const assistant=link('xm-start','迁移助手',e=>{e.stopPropagation();action('migration')},'branches',16);
+  assistant.dataset.act='migration';assistant.setAttribute('aria-haspopup','dialog');
+  assistant.hidden=true;
+  root.querySelector('.pm-route-actions')?.append(assistant);
+  const returnLink=link('xm-return','网络健康',()=>switchTab('health',true),'pulse',16);
+  returnLink.hidden=true;header.insertBefore(returnLink,nav);
   const ownerNames={orbit:'星轨',verge:'Clash Verge',mihomo:'Mihomo',other:'其他代理',off:'未启用',auto:'自动配置',managed:'系统策略',missing:'端口未监听'};
   const modes={rule:'规则',global:'全局',direct:'直连'};
   const fresh=s=>local&&stamp===scope(s)&&alive(local.checkedAt)&&!local.stale&&!local.desktopOnly&&
@@ -75,7 +90,9 @@ window.PrismCenter=({root,client,post,make,btn,icon,label,model,action,notify,sc
     if(!sheet.open)return;
     const timer=content.querySelector('.xc-counter');
     if(timer){label(timer,display);timer.parentElement.style.setProperty('--xc-progress',Math.min(1,remaining/(Math.max(1,t.minutes||10)*60000))*360+'deg')}
-    refresh.disabled=!!requested||mono()<unlockAt||!!waiting||!!dnsJob;
+    refresh.disabled=!!requested||mono()<unlockAt||!!waiting||!!dnsJob||migration.running();
+    const repeat=footer.querySelector('[data-key="healthRefresh"]');
+    if(repeat)repeat.disabled=refresh.disabled||hold();
     const when=content.querySelector('.xc-update');
     if(when)label(when,requested?'正在检查…':fresh(s)?'本机检查 · '+formatTime(local.checkedAt):local?'状态已变化，需刷新':'等待本机检查');
   }
@@ -90,7 +107,8 @@ window.PrismCenter=({root,client,post,make,btn,icon,label,model,action,notify,sc
       const evidence=[!!fresh(s),alive(s.readiness?.checkedAt),alive(s.readiness?.webAt,600000),
         alive(s.readiness?.webFailedAt,600000),alive(s.trial?.checkedAt,600000),alive(s.networkRecovery?.updatedAt,600000),
         alive(s.udpCheck?.checkedAt,600000),alive(s.tun?.lastCheckedAt,600000),alive(dnsOutcome?.checkedAt)].join('.');
-      if(lastFrame!==evidence){lastFrame=evidence;draw()}
+      if(section==='migration')migration.tick(mono(),working()&&!hold()&&!requested);
+      if(lastFrame!==evidence||['health','migration'].includes(section)&&mono()-lastHealthTick>=2500){lastFrame=evidence;draw()}
     }
     clock(s);
   }
@@ -102,34 +120,44 @@ window.PrismCenter=({root,client,post,make,btn,icon,label,model,action,notify,sc
   function abandonRead(){
     requested=0;clearTimeout(deadline);clearTimeout(retry);sheet.removeAttribute('aria-busy');
   }
-  function inspect(second=false){
+  function inspect(second=false,sampling=false){
     if(!working()||requested||waiting||dnsJob)return;
     clearTimeout(retry);
     if(unlockAt>mono()){
+      if(sampling)return;
       retry=setTimeout(()=>inspect(second),Math.ceil(unlockAt-mono())+15);return;
     }
-    const s=status();stamp=scope(s);local=null;error='';refreshNeeded=false;
+    const s=status();
+    if(!sampling){migration.end();local=null}
+    stamp=scope(s);error='';refreshNeeded=false;
     if(!second)tell('');
     unlockAt=mono()+1350;requested=next();sheet.setAttribute('aria-busy','true');
     deadline=setTimeout(()=>{
-      if(requested&&sheet.open){abandonRead();error='本机检查未响应，请回到主窗口重试。';tell(feedback,feedbackTone);draw()}
+      if(requested&&sheet.open){abandonRead();migration.end();error='本机检查未响应，请回到主窗口重试。';tell(feedback,feedbackTone);draw()}
     },8000);
     post({type:'independence',action:'inspect',ticket:requested});
-    if(s.running&&!hold()&&!s.uncertain&&s.engine==='native'){
+    if(!sampling&&s.running&&!hold()&&!s.uncertain&&s.engine==='native'){
       client.send('inspectHandoff',{requestId:Math.max(next(),(s.readiness?.requestId||0)%2000000000+1)});
     }
     draw();
   }
   function switchTab(id,focus=false){
-    if(!Object.hasOwn(tabs,id))return;
+    const journey=id==='migration';
+    if(!journey&&!Object.hasOwn(tabs,id))return;
+    if(section!==id)migration.reset();
     if(section!==id)issuesOnly=false;
     brief=false;
+    if(section!==id)health.reset();
     section=id;bodyKey='';content.scrollTop=0;
+    nav.hidden=journey;returnLink.hidden=!journey;
+    const heading=journey?'迁移助手':id==='health'?'网络健康中心':'接管与诊断';
+    label(title,heading);close.setAttribute('aria-label','关闭'+heading);nav.setAttribute('aria-label',heading);
     for(const [k,b] of Object.entries(buttons)){
       b.tabIndex=k===id?0:-1;b.setAttribute('aria-selected',String(k===id));
     }
-    content.setAttribute('aria-labelledby',buttons[id].id);
-    if(focus)buttons[id].focus({preventScroll:true});
+    content.setAttribute('role',journey?'region':'tabpanel');
+    content.setAttribute('aria-labelledby',journey?title.id:buttons[id].id);
+    if(focus)(journey?returnLink:buttons[id]).focus({preventScroll:true});
     draw();
   }
   function cancelDns(){
@@ -147,23 +175,28 @@ window.PrismCenter=({root,client,post,make,btn,icon,label,model,action,notify,sc
     if(!sheet.open)return;
     if(waiting?.action==='trialStart')cancelStart();
     abandonRead();cancelDns();sheet.close();local=null;dnsOutcome=null;lastSession='';bodyKey='';
-    content.replaceChildren();footer.replaceChildren();tell('');
+    health.reset();migration.reset();content.replaceChildren();footer.replaceChildren();tell('');
     if(restore&&origin?.isConnected)origin.focus({preventScroll:true});
     origin=null;animation();schedule('center');
   }
-  function open(id='transfer'){
+  function open(id='transfer',evidence=''){
     if(!visible||!foreground||!capable||document.hidden||document.querySelector('dialog[open]'))return;
     const s=status();if(s.testing||s.parallel)return;
     origin=document.activeElement;selection=10;issuesOnly=false;error='';refreshNeeded=false;tell('');
     trackedTrial=active(s.trial)?s.trial.ticket||'':'';
     const showReport=id==='report';if(showReport)id='diagnostics';
-    lastSession=route(s);sheet.showModal();switchTab(id);buttons[id].focus({preventScroll:true});
+    lastSession=route(s);sheet.showModal();switchTab(id,true);
+    if(id==='health'&&['dns','network'].includes(evidence)){
+      health.select(evidence);bodyKey='';draw();
+      content.querySelector('.xh-evidence')?.scrollIntoView({block:'nearest'});
+    }
     if(showReport)setBrief(true);
     animation();inspect();schedule('center');
   }
   function go(target){
     if(!working())return;
-    if(target==='recovery'||target==='diagnostics'||target==='transfer'){switchTab(target==='recovery'?'repair':target,true);return}
+    if(target==='refresh'){inspect();return}
+    if(target==='health'||target==='migration'||target==='recovery'||target==='diagnostics'||target==='transfer'){switchTab(target==='recovery'?'repair':target,true);return}
     if(waiting||dnsJob)return;
     const s=status();
     if(target==='proxy'){
@@ -171,12 +204,32 @@ window.PrismCenter=({root,client,post,make,btn,icon,label,model,action,notify,sc
       if(hold())return;
       dismiss();client.proxyAction();return;
     }
+    const fromMigration=section==='migration'&&target==='verge';
     dismiss();
+    if(fromMigration){
+      if(hold()||client.private||s.private||!client.transfer?.allowed()||!client.transfer.open()){
+        notify('请在主窗口核对配置库和隐私状态后再导入。','warn');return;
+      }
+      const dialog=client.transfer.dialog;
+      const resume=()=>{
+        if(client.returnToMigration!==resume||client.transfer.dialog||!foreground||!visible||document.hidden)return false;
+        client.returnToMigration=null;
+        queueMicrotask(()=>{
+          if(!visible||document.hidden||document.querySelector('dialog[open]'))return;
+          open('migration');
+          if(sheet.open)tell('配置已保存。请核对选线和分流，系统代理保持原状。','good');
+        });
+        return true;
+      };
+      client.returnToMigration=resume;
+      dialog.addEventListener('close',()=>{if(client.returnToMigration===resume)client.returnToMigration=null},{once:true});
+      return;
+    }
     if(target==='start'){client.offerStart();return}
     if(target==='settings'){action('preferences');return}
     if(target==='network'){action('editNetwork');return}
     if(target==='verge'&&s.libraryClosed){action('library');return}
-    if(['profiles','routes','independence','readiness','lineCheck','connections','storage','standby','verge','subs','library','quick'].includes(target))action(target);
+    if(['smart','ruleLab','appQuality','profiles','routes','independence','readiness','lineCheck','connections','storage','standby','verge','subs','library','quick'].includes(target))action(target);
   }
   function sendTrial(kind){
     if(!working()||hold())return;
@@ -276,6 +329,10 @@ window.PrismCenter=({root,client,post,make,btn,icon,label,model,action,notify,sc
     panel.dataset.tone=tone;
     const meta=make('div','xc-meta');
     meta.append(make('span','xc-live'),make('span','',sub||'系统代理'),make('span','xc-update'));
+    if(section==='transfer'){
+      const b=link('xm-shortcut','迁移助手',()=>go('migration'),'branches',14);
+      b.dataset.key='migrationGuide';b.disabled=!!waiting||!!dnsJob;meta.append(b);
+    }
     headline.append(meta,make('h3','',title),make('p','',copy));
     if(timed){
       panel.classList.add('xc-timed');dial.append(make('strong','xc-counter','00:00'));
@@ -484,21 +541,75 @@ window.PrismCenter=({root,client,post,make,btn,icon,label,model,action,notify,sc
       else cta('配置与迁移',()=>go('transfer'),true);
     }
   }
+  // The preview describes a single existing action. It grants no permission
+  // and never starts a probe, clears caches or changes a lease on its own.
+  function repairPreview(s,f,p){
+    const plan=make('section','xc-card xc-plan');
+    plan.setAttribute('aria-label','恢复操作预览');
+    const explain=(kind,impact,after)=>{
+      plan.dataset.plan=kind;
+      for(const [name,value] of [['影响范围',impact],['后续操作',after]]){
+        const cell=make('div','xc-plan-item');
+        cell.append(make('strong','',name),make('p','',value));plan.append(cell);
+      }
+      content.append(plan);
+    };
+    if(p.trial)return explain('trial','结束本次试运行，核对原代理与备份。恢复时连接可能中断。',
+      '进程变化时先打开原代理，再重试恢复。再次试运行需重新确认。');
+    if(p.tun)return explain('tun','撤销星轨的临时路由和网卡 DNS。隧道连接可能断开，内核继续运行。',
+      '回到代理页检查网卡状态。需要隧道时可重新开启 TUN。');
+    if(s.lease==='conflict')return s.archiveTicket?
+      explain('archive','下一步可归档旧备份，保留当前 Windows 代理。','归档后不会自动还原旧代理。仍需旧配置时先取消，核对当前代理。'):
+      explain('conflict','仅核对当前代理和监听端口，不覆盖其他程序的设置。','先确认由哪个客户端管理代理，再回来重新检查。');
+    if(s.lease==='owned'&&s.localRetired)return explain('retire','关闭 Windows 手动代理，保留地址和例外列表。部分应用会改为直连。',
+      '需要恢复代理时，重新打开原客户端的系统代理开关，或再次确认由星轨接管。');
+    if(p.originalGone)return explain('missing','上次的本机代理端口未监听。恢复到该地址可能使应用无法联网。',
+      '先启动原代理并重新检查。若已停用旧代理，请在确认窗口核对退出选项。');
+    if(s.lease==='owned'||s.lease==='recoverable')return explain('proxy','核对当前设置后尝试恢复备份中的系统代理。使用代理的应用可能需要重连。',
+      '恢复后核对原代理是否可用。需要切回时，再由星轨发起接管。');
+    if(p.attention)return explain('adapter','本次只读取本机状态，不会删除网卡或重置路由。','先到代理页检查 TUN 回收状态，再重新检查网络。');
+    if(p.missing)return explain('external','其他代理的本机端口未监听，星轨不会覆盖它的设置。','先打开对应客户端或核对其系统代理开关，再重新检查。');
+    if(p.noListener)return explain('listener','只检查本机状态，不会重启内核，也不会修改系统代理。','请到代理页检查运行状态和端口占用，处理后再核对。');
+    if(p.waiting)return explain('waiting','网络出口正在变化，本次只读取本机状态。','等网络稳定后重新检查，无需重置 Windows 网络。');
+    if(p.clear)return explain('dns','仅清除星轨内核的 DNS 缓存。已有连接会保留，下一次解析可能稍慢。',
+      '缓存会随访问重新建立。可在诊断页再次验证解析结果。');
+    if(p.uplink)return explain('uplink','检查本机状态。若需联网复核，接管检查会另行确认。',
+      '先核对默认出口。若没有可用网络，请重新连接 Wi-Fi 或网线。');
+    const owner=f?.proxyOn&&s.lease==='external'&&!f.pac&&!f.managed&&!f.autoDetect&&['verge','mihomo','other'].includes(f.owner)?ownerNames[f.owner]:'';
+    explain('inspect',owner?'系统代理由 '+owner+' 管理。仅核对本机状态，保留当前设置。':
+      '仅核对本机端口、代理和网卡状态，不发起外部连通性检测。',
+      '无需撤销。若仍无法访问，请在诊断页查看 DNS 和线路结果。');
+  }
   function repair(s,f,t){
     const trial=active(t),tun=!!s.tun?.active,lease=s.lease;
-    const owned=lease==='owned',record=lease==='recoverable',conflict=lease==='conflict',blocked=s.tun?.trialBusy||['opening','closing','starting'].includes(s.tun?.phase);
+    const owned=lease==='owned',record=lease==='recoverable',conflict=lease==='conflict',blocked=s.tun?.trialBusy||['opening','closing','starting','stopping'].includes(s.tun?.phase);
     const change=owned||record||tun||trial||conflict;
-    const attention=s.tun?.phase==='attention',unverified=!f||f.lease!==s.lease||!['off','external'].includes(s.lease);
+    const attention=s.tun?.phase==='attention',unverified=!f||f.lease!==s.lease||f.pac||f.managed||f.autoDetect||
+      (lease==='off'?f.owner!=='off'||f.proxyOn:lease!=='external'||!f.proxyOn||!['verge','mihomo','other','missing'].includes(f.owner));
     const reviewOnly=!change&&(attention||blocked||unverified);
-    const fix=trial?'结束试运行并恢复':tun?'关闭星轨 TUN':owned||record?(s.localRetired?'结束接管':'恢复原代理'):conflict?'核对冲突':'重新检查';
-    const originalGone=owned&&!s.localRetired&&f?.previousSource==='lease'&&f.previousPort>0&&f.previousOwner==='missing';
-    banner(change||attention?'warn':reviewOnly?'info':'good',change?'只恢复星轨管理的设置':
-      attention?'需要核对网卡状态':reviewOnly?(requested?'正在核对网络设置':'请先核对网络状态'):'没有需要撤销的接管',
+    const originalGone=owned&&!s.localRetired&&f?.lease===lease&&f.previousSource==='lease'&&f.previousPort>0&&f.previousOwner==='missing';
+    const missing=!reviewOnly&&!change&&lease==='external'&&f?.proxyOn&&f.owner==='missing';
+    const noListener=!reviewOnly&&!change&&s.running&&f?.listenerKnown===true&&f.listener===false;
+    const network=s.networkRecovery,waitingLink=!change&&s.running&&['waiting','checking'].includes(network?.phase);
+    const uplink=!change&&!reviewOnly&&s.running&&network?.phase==='attention'&&alive(network.updatedAt,600000);
+    const clear=!change&&!reviewOnly&&!missing&&!noListener&&!waitingLink&&!uplink&&canDns&&dnsReady(s)&&
+      dnsOutcome?.ok===false&&route(s)===dnsOutcome.scope&&alive(dnsOutcome.checkedAt);
+    const fix=trial?'结束试运行并恢复':tun?'关闭星轨 TUN':owned||record?(s.localRetired?'结束接管':'恢复原代理'):conflict?'核对冲突':clear?'清除星轨 DNS 缓存':'重新检查';
+    banner(change||attention||missing||noListener||uplink||clear?'warn':reviewOnly||waitingLink?'info':'good',change?'只恢复星轨管理的设置':
+      attention?'需要核对网卡状态':missing?'当前代理端口未监听':noListener?'需核对星轨端口':waitingLink?'等待网络出口稳定':
+      uplink?'网络出口需要复核':clear?'DNS 检测未通过':reviewOnly?(requested?'正在核对网络设置':'请先核对网络状态'):'没有需要撤销的接管',
       change?'恢复可能中断现有连接。提交前会再次核对设置，保留其他程序的改动。':
       attention?'星轨尚未确认上次虚拟网卡已清理。请在代理页核对本次状态。':
+      missing?'依赖此端口的应用可能无法联网，请先核对当前代理。':
+      noListener?'内核显示正在运行，但该端口未由当前星轨进程监听。':
+      waitingLink?window.PrismHealthModel.recoveryStep(network)||'请等待本机网络检查完成，再决定是否需要恢复。':
+      uplink?'上次复核未通过，建议先排查本机连接和当前出口。':
+      clear?'可尝试清理星轨的解析缓存。清理不会修改 Windows DNS 设置，也不能保证解决线路问题。':
       reviewOnly?'当前状态尚未核实。请检查本机设置，星轨会保留其他应用的改动。':
       '系统代理和虚拟网卡均未由星轨接管。其他应用的设置会保留。','repair',false,'网络恢复');
+    repairPreview(s,f?.lease===lease?f:null,{trial,tun,originalGone,attention,missing,noListener,waiting:waitingLink,clear,uplink});
     const frame=make('div','xc-card xc-results');
+    if(uplink)row(frame,'pulse','默认网络出口','可打开接管检查，查看出口与线路状态。','warn','接管检查',()=>go('readiness'),hold(),'reviewNetwork');
     row(frame,'shield','Windows 系统代理',trial?'结束试运行后，核对原代理进程与接管记录，再尝试恢复。':
       conflict?'系统设置或备份已发生变化。请核对当前设置，星轨不会强制覆盖。':
       record?'检测到上次遗留的备份，将先核对当前 Windows 设置。':
@@ -509,13 +620,18 @@ window.PrismCenter=({root,client,post,make,btn,icon,label,model,action,notify,sc
       s.tun?.phase==='attention'?'上次网卡清理尚未确认，请到代理页核对，不会删除其他网卡。':
       '本次未启用星轨 TUN，不会清除系统路由。',tun||s.tun?.phase==='attention'?'warn':'info',
       s.running?'查看代理':'',()=>go('profiles'),hold(),'tun');
-    row(frame,'stack','星轨 DNS 缓存',dnsReady(s)?'清除内核已缓存的解析结果，保留 Windows 和网卡的 DNS 设置。':
+    row(frame,'stack','星轨 DNS 缓存',dnsReady(s)?'只清除内核缓存，保留已有连接和系统设置。下次访问时会重新解析。':
       '内核运行且 TUN 已关闭时可单独清理。','info',canDns?'清除缓存':'',()=>requestDns('clear'),hold()||!dnsReady(s),'clearDns');
     content.append(frame);
-    footerInfo(change?'需要你在下一步确认。':'无需重置 Windows 网络。');
+    footerInfo((change&&(!conflict||s.archiveTicket))||clear?'需要你在下一步确认。':'无需重置 Windows 网络。');
     cta('查看诊断',()=>go('diagnostics'));
     const handle=()=>{
-      if(hold()||status()!==s&&!samePlan(s,status()))return;
+      if(!working()||section!=='repair'||hold()||status()!==s&&!samePlan(s,status()))return;
+      if(clear){
+        if(dnsOutcome?.ok===false&&dnsOutcome.scope===route(status())&&alive(dnsOutcome.checkedAt))requestDns('clear');
+        else draw();
+        return;
+      }
       if(trial)sendTrial('trialEnd');else if(tun)endTun();
       else if(conflict&&!s.archiveTicket)go('independence');
       else if(change)go('proxy');else inspect();
@@ -528,36 +644,51 @@ window.PrismCenter=({root,client,post,make,btn,icon,label,model,action,notify,sc
   }
   function draw(){
     if(!sheet.open)return;
-    const s=status(),t=s.trial||{},f=fresh(s),rows=section==='diagnostics'?report(s):null;
+    const s=status(),t=s.trial||{},f=fresh(s),rows=['diagnostics','health','migration'].includes(section)?report(s):null;
+    const journey=section==='migration'?window.PrismMigrationModel({state:s,local:f,rows,now:mom(),trialReady:canTry(s)}):null;
+    const healthData=section==='health'?window.PrismHealthModel({state:s,rows,now:mom(),local:f,
+      latency:healthReading?.(model()),canDns:canDns&&dnsReady(s),
+      dnsOutcome:dnsOutcome?.scope===route(s)?dnsOutcome:null}):null;
+    if(healthData||journey)lastHealthTick=mono();
     const fingerprint=JSON.stringify([section,issuesOnly,brief,scope(s),route(s),s.operation,hold(),s.profileId,s.preferred,s.localRetired,
       s.libraryClosed,s.pending,s.changedProfile,s.fault,s.runtimeMissing,s.uncertain,s.archiveTicket,!!s.takeoverKey,
       s.tun?.trialBusy,t.ticket,t.phase,t.active,t.reason,t.message,t.canStart,t.canKeep,t.canEnd,t.checkedAt,t.failures,
       s.profiles?.length,model()?.profile?.available,model()?.profile?.count,!!requested,!!feedback,f,waiting?.stopping,
-      !!dnsJob,canDns,rows]);
+      journey,journey&&[migration.signature(),client.private,s.private,error],!!dnsJob,canDns,rows,healthData,healthData&&[canUse?.('appTraffic'),canUse?.('ruleLab'),client.private,!!error],
+      section==='repair'?[s.networkRecovery?.phase,s.networkRecovery?.stage,s.networkRecovery?.attempt,s.networkRecovery?.updatedAt,alive(s.networkRecovery?.updatedAt,600000),dnsOutcome]:null]);
     if(fingerprint!==bodyKey){
       bodyKey=fingerprint;
       const focused=document.activeElement,restore=focused?.dataset?.key,top=content.scrollTop;
       content.replaceChildren();footer.replaceChildren();sheet.dataset.section=section;
       if(section==='transfer')transfer(s,f,t);
       else if(section==='diagnostics')diagnostic(s,rows);
+      else if(journey)migration.render(journey,{s,f,hold:hold(),loading:!!requested,error,privateMode:client.private||s.private});
+      else if(section==='health')health.render(healthData,{s,loading:!!requested,error,hold:hold(),dnsJob,privateMode:client.private||s.private});
       else repair(s,f,t);
       content.scrollTop=top;
+      if(section==='migration'){
+        const rail=content.querySelector('.xm-steps'),choice=rail?.querySelector('[aria-pressed=true]');
+        if(choice&&rail.scrollWidth>rail.clientWidth)
+          rail.scrollLeft+=choice.getBoundingClientRect().left-rail.getBoundingClientRect().left+(choice.offsetWidth-rail.clientWidth)/2;
+      }
       if(restore&&!focused.isConnected){
         const replacement=Array.from(sheet.querySelectorAll('[data-key]')).find(b=>b.dataset.key===restore&&!b.disabled);
-        (replacement||buttons[section]).focus({preventScroll:true});
+        (replacement||buttons[section]||returnLink).focus({preventScroll:true});
       }
     }
     clock(s);
   }
   function sync(allowed){
     visible=!!allowed&&capable;
-    entry.hidden=!visible;
+    entry.toggleAttribute('hidden',!visible);healthEntry.toggleAttribute('hidden',!visible);
+    assistant.toggleAttribute('hidden',!visible||status().lease!=='external'||client.private||status().private||!!status().trial?.active);
     if(!visible||!foreground||document.hidden){
       if(sheet.open)dismiss(false);animation();return;
     }
     const s=status();
     if(sheet.open){
       if(lastSession!==route(s)){
+        migration.reset();
         if(dnsJob||dnsOutcome)tell('线路或网络已变化，请重新检测。');
         lastSession=route(s);dnsOutcome=null;cancelDns();
         if(stamp!==scope(s)){
@@ -590,6 +721,7 @@ window.PrismCenter=({root,client,post,make,btn,icon,label,model,action,notify,sc
       if(m.error||!m.state||m.state.stale){
         local=null;error='未能确认本机状态。请回到主窗口，稍后重新检查。';
       }else{local=m.state;error=''}
+      if(section==='migration')migration.observe(fresh(status()),mono());
       tell(feedback,feedbackTone);draw();return true;
     }
     if(m.type==='localDnsResult'){
@@ -633,5 +765,5 @@ window.PrismCenter=({root,client,post,make,btn,icon,label,model,action,notify,sc
     k=e.key==='Home'?0:e.key==='End'?ids.length-1:(k+(e.key==='ArrowRight'?1:-1)+ids.length)%ids.length;
     switchTab(ids[k],true);
   });
-  return {open,sync,receive,available:()=>capable};
+  return {open,sync,receive,healthEntry,available:()=>capable};
 };

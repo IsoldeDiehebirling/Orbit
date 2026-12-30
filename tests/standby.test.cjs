@@ -208,6 +208,26 @@ async function run(browser,theme,width,height,full=false){
     await patch({...cold(),epoch:4});
     assert.equal(await id('sbOnce').getAttribute('aria-pressed'),'true');
     assert.ok(await id('sbArm').isDisabled());
+    // The existing panel must not treat smart standby in rule mode as an
+    // invalid classic plan, or provide another way to authorise a probe.
+    const smart={...armed,choices:armed.choices.slice(0,1),smart:true,reason:'mode',smartReason:'ready'};
+    const beforeSmart=(await queue()).length;
+    await patch({mode:'rule',standby:smart});
+    assert.match(await id('standbyDialog').innerText(),/智能守护/);
+    assert.doesNotMatch(await id('standbyDialog').innerText(),/请切到全局|持续守护|主线或配置/);
+    assert.equal(await page.locator('#sbArm,#sbSlot0,#sbTry,#sbContinuous').count(),0);
+    assert.ok(await id('sbStop').isEnabled());
+    await fits();
+    await patch({mode:'rule',busy:true,selected:rows[2].name,standby:{...smart,phase:'verifying',smartReason:'busy',detail:'复核中'}});
+    assert.equal(await id('sbStop').innerText(),'停止复核');
+    assert.match(await id('standbyDialog').innerText(),/保留新线路/);
+    assert.equal(await page.locator('#standbyDialog .sb-node').count(),1);
+    assert.equal((await queue()).length,beforeSmart);
+    await fits();
+    await click('sbStop');
+    assert.deepEqual((await queue()).at(-1),{type:'standby',action:'stop',epoch:4});
+    await patch({...cold(),epoch:4});
+    assert.ok(await id('sbArm').isDisabled());
     if(full){
       await click('sbContinuous');
       await click('sbSlot0');await list(rows);await choices.nth(2).click();

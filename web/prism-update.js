@@ -43,7 +43,7 @@ window.PrismUpdates=({root,post,icon,make,art,dark,notify,schedule})=>{
     downloading:'正在下载',verifying:'正在验证安装包',installing:'正在安装',installed:'新版已就绪',
     restarting:'正在重新打开',error:'更新未完成'};
   const stateBusy=phase=>['checking','downloading','verifying','installing','restarting'].includes(phase);
-  let state={current:'6.0.0',phase:'idle'},capable=false,eligible=false,home=false,visited=false,requested=false;
+  let state={current:'6.7.9',phase:'idle'},capable=false,eligible=false,home=false,visited=false,requested=false;
   let row=null,sub=null,manual=false,editing=false,saving=false,waiting=false,seen='',notice='',operation='';
   let lastNotes='',frame=0,day='',ackFrame=0;
   const localDate=()=>new Date().toDateString();
@@ -62,7 +62,7 @@ window.PrismUpdates=({root,post,icon,make,art,dark,notify,schedule})=>{
     if(has)prefs.setAttribute('aria-label','设置，星轨 '+version+(phase==='installed'?' 已就绪':' 可更新'));
     else prefs.removeAttribute('aria-label');
     if(!row?.isConnected)return;
-    row.hidden=!capable;
+    row.hidden=!capable||row.hasAttribute('data-filtered');
     if(!capable)return;
     const summary=stateBusy(phase)?titles[phase]:phase==='error'?'重新检查':has?
       (phase==='installed'?'已安装 '+version:version+' 可更新'):phase==='current'?'已是最新版本':'星轨 '+state.current;

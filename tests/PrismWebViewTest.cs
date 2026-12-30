@@ -165,7 +165,7 @@ internal static partial class PrismWebViewTest
         Invoke("UpdateMemory",false);
         Invoke("Publish",new{type="windowState",hidden=false,lowMemory=false,compact=false,fullscreen=false});
         await Expect("document.body.dataset.prismHome==='1'&&document.querySelector('.pm-world').dataset.ready==='1'","globe ready",8500);
-        await Expect("__prismChecks.last.profiles.length===0&&!__prismChecks.last.running&&!__prismChecks.last.canImportOrbit4&&document.querySelector('.pm-switch').disabled","blank sandbox");
+        await Expect("__prismChecks.last.profiles.length===0&&!__prismChecks.last.running&&!__prismChecks.last.canImportOrbit4&&document.querySelector('.pm-system .pm-switch').disabled","blank sandbox");
         Assert(!Running&&Count("import")==0,"untouched startup");
         Console.WriteLine("  css viewport "+await Script("[innerWidth,innerHeight,devicePixelRatio]"));
         await Shot("01-empty");
@@ -307,11 +307,11 @@ internal static partial class PrismWebViewTest
         Stage("professional workspace, appearance and return");
         int picks=Count("pick"),starts=Count("start"),stops=Count("stop");
         string scheme=await Script("document.body.dataset.prismTheme");
-        await Expect("document.querySelector('#o5prism .pm-brand span').textContent==='6.0.0'","home build number");
+        await Expect("document.querySelector('#o5prism .pm-brand span').textContent==='6.7.9'","home build number");
         await Click("#o5prism [data-act=extras]");
         await Click("#o5prism .pm-menu [data-act=advanced]");
         await Expect("document.body.dataset.proUi==='1'&&document.body.dataset.prismHome==='0'&&document.body.dataset.proPage==='overview'","professional view mounted");
-        await Expect("document.getElementById('ppOverview').getAttribute('aria-current')==='page'&&document.querySelector('#ppRail .pp-edition').textContent==='6.0.0'","professional navigation and build number");
+        await Expect("document.getElementById('ppOverview').getAttribute('aria-current')==='page'&&document.querySelector('#ppRail .pp-edition').textContent==='6.7.9'","professional navigation and build number");
         await Expect("document.querySelectorAll('#top [data-win]').length===4 && [...document.querySelectorAll('#top [data-win],#overview,#ppTheme,#ppSidebar,#pickNode,#expandMap')].every(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))})","professional workspace hit targets");
         await Expect("document.querySelector('#sky #earth')&&document.querySelectorAll('#earth').length===1&&document.querySelector('#chart').width>1","same renderer and live chart");
         await Expect("document.querySelectorAll('#regionRows .code img').length===5&&[...document.querySelectorAll('#regionRows .code img')].every(i=>i.complete&&i.naturalWidth>0)","city art loaded locally");
@@ -339,8 +339,13 @@ internal static partial class PrismWebViewTest
             string storePath=Path.Combine(Data,"profiles.v1.dpapi");
             Stage("local paste, separate preview, cancellation");
             for(int i=0;i<2;i++){
-                await Click(".pm-node");
-                await Click("#importTabs [data-source=text]");
+                if(i==0){
+                    await Click(".pm-node");
+                    await Click("#importTabs [data-source=text]");
+                }else{
+                    await Click(".pm-first-ways [data-act=pasteConfig]");
+                    await Expect("!document.querySelector('#textLabel').hidden","direct local import entry");
+                }
                 await Script("document.querySelector('#importName').value='本机回环验证';document.querySelector('#importContent').value="+Json.Serialize(source));
                 await Click("#clAccept");
                 await Expect("!document.querySelector('#clInspect').hidden&&document.querySelector('#clientDialog').open&&!document.querySelector('#clAccept').disabled","local configuration preview",16000);
@@ -353,7 +358,7 @@ internal static partial class PrismWebViewTest
             await Expect("__prismChecks.last.profiles.length===1&&__prismChecks.last.profiles[0].count===2&&!__prismChecks.last.running&&!__prismChecks.last.busy&&!document.querySelector('#clientDialog').open","commit and read profile");
             Assert(Count("commitImport")==1&&!Running&&File.Exists(storePath),"single commit to isolated store; idle");
             Assert(!Encoding.UTF8.GetString(File.ReadAllBytes(storePath)).Contains("洛杉矶"),"no plaintext node label in stored configuration");
-            if(await Script("document.body.dataset.prismHome")=="\"0\"")await Click("#overview");
+            await Expect("document.body.dataset.prismHome==='1'&&document.querySelector('.pm-first-ways').hidden","first import returns to overview without starting");
             await Expect("document.body.dataset.prismHome==='1'&&document.querySelectorAll('.pm-favorite').length===2","two real node labels");
             await Shot("03-idle");
             await Click(".pm-find");
@@ -369,7 +374,9 @@ internal static partial class PrismWebViewTest
             await Shot("05-pinned");
             await Click(".pm-tabs [data-act=home]");
             Stage("start isolated engine and observe real monitor samples");
-            await Click(".pm-engine");
+            await Click(".pm-connect-options");
+            await Click("dialog.pm-connect-sheet[open] .pm-engine");
+            await Expect("!document.querySelector('.pm-connect-sheet').open","connection sheet closed after engine command");
             await Expect("__prismChecks.last.running&&!__prismChecks.last.busy&&__prismChecks.last.selected.includes('洛杉矶')&&__prismChecks.snapshot?.Node?.includes('洛杉矶')","local engine running",16000);
             await Expect("document.querySelector('.pm-engine').textContent.includes('停止')&&document.querySelector('.pm-system .pm-switch').disabled&&document.querySelector('.pm-system .pm-switch').getAttribute('aria-checked')==='false'","visual separation of engine and lease");
             Assert(Running&&Count("start")==1,"exactly one isolated start");
@@ -409,7 +416,9 @@ internal static partial class PrismWebViewTest
             await Expect("__prismChecks.last.mode==='direct'&&!__prismChecks.last.busy&&document.querySelector('.pm-node').textContent.includes('直连')","direct");
             await Click(".pm-segments [data-mode='1']");
             await Expect("__prismChecks.last.mode==='global'&&!__prismChecks.last.busy","global");
-            await Click(".pm-engine");
+            await Click(".pm-connect-options");
+            await Click("dialog.pm-connect-sheet[open] .pm-engine");
+            await Expect("!document.querySelector('.pm-connect-sheet').open","connection sheet closed after engine command");
             await Expect("document.querySelector('#clientDialog').open&&document.querySelector('#clDialogTitle').textContent.includes('停止')","stop confirmation");
             Assert(Count("stop")==0&&Running,"not stopped before consent");
             await Click("#clAccept");

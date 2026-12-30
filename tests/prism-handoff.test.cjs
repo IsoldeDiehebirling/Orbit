@@ -1,0 +1,63 @@
+'use strict';
+const {launch,open,click,connectionOption,assert,path,qa}=require('./prism-host.cjs');
+(async()=>{
+ const b=await launch();
+ try{
+  const p=await open(b,{width:1160,height:708,lease:'external',mode:'rule',write:false,dark:true,timeout:5100});
+  const state=x=>p.evaluate(o=>{Object.assign(qa.s,o);qa.update()},x);
+  const check={name:'Clash Verge',port:7897,local:true,ready:true,reason:''};
+  const shot=async n=>{await p.waitForTimeout(270);await p.mouse.move(0,0);await p.locator('#clientDialog').screenshot({path:path.join(qa,'handoff-'+n+'.png')});
+    const overflow=await p.evaluate(()=>['#clQuestion','#clientDialog','.cl-handoff-route','.cl-handoff-controls','.cl-dialog-foot','.cl-dialog-scroll'].filter(c=>{let e=document.querySelector(c);return e.clientWidth+1<e.scrollWidth}));
+    assert.deepEqual(overflow,[])};
+  const go=async()=>{await connectionOption(p,'.pm-system .pm-switch');await p.locator('#clientDialog[open][data-handoff]').waitFor()};
+  const no=()=>p.locator('#clCancel').click(),yes=p.locator('#clAccept'),retry=p.locator('.cl-handoff-recheck');
+  const requests=()=>p.evaluate(()=>qa.calls.filter(m=>m.action==='takeover'));
+  await state({proxyReview:check,takeoverKey:'a'.repeat(32)});
+  await go();await shot('good');
+  const text=await p.locator('#clQuestion').textContent();
+  for(const t of ['Clash Verge','7897','127.0.0.1:17897','本机检查通过','Cloudflare HTTPS','保留原代理'])assert(text.includes(t),t);
+  assert(await yes.isEnabled());
+  await state({proxyReview:{...check,ready:false,reason:'Windows 拒绝读取原代理进程。请确认原代理服务仍在运行，再重新检查。'}});
+  await shot('blocked');
+  assert(await yes.isDisabled());
+  await retry.click();assert(await yes.isDisabled());assert.equal((await requests()).length,0);
+  await p.evaluate(r=>qa.s.proxyReview=r,check);await retry.click();
+  assert(await yes.isEnabled());assert.equal((await requests()).length,0);
+  await yes.click();assert(await yes.isDisabled());
+  let req=(await requests())[0];assert.equal(Object.keys(req).length,9);assert.equal(req.takeoverKey,'a'.repeat(32));
+  await p.evaluate(msg=>qa.send({type:'clientResult',requestId:msg.requestId,action:'takeover',ok:false,message:'监听进程已变化，请重新检查。'}),req);
+  await shot('failed');assert(await yes.isDisabled());
+  await retry.click();assert(await yes.isEnabled());assert.equal((await requests()).length,1);
+  await state({takeoverKey:'b'.repeat(32)});assert(await yes.isDisabled());await retry.click();assert(await yes.isEnabled());assert.equal((await requests()).length,1);
+  await state({mode:'direct'});assert(await yes.isDisabled());await no();
+  await click(p,'theme');await go();await shot('light');await no();
+  await state({mode:'rule',lease:'off',proxyReview:{ready:true,port:0,name:'',reason:'',local:false}});
+  await go();await shot('off');await no();
+  await state({lease:'external',proxyReview:check,takeoverKey:'b'.repeat(32)});
+  for(const [width,height] of [[390,705],[830,510],[320,560]]){
+   await p.setViewportSize({width,height});await p.waitForTimeout(250);await go();await shot('small'+width);await no();
+  }
+  await p.setViewportSize({width:1160,height:707});
+  await state({proxyReview:{...check,name:'<img src=missing>'},takeoverKey:''});
+  await go();
+  assert(await yes.isDisabled());
+  assert.equal(await p.locator('#clQuestion img').count(),0);
+  await no();assert.equal((await requests()).length,1);
+  await state({proxyReview:check,takeoverKey:'c'.repeat(32)});
+  await p.evaluate(()=>{const h=window.chrome.webview,old=h.postMessage;window.callOriginal=old;h.postMessage=m=>{if(m.action!=='state')old(m)}});
+  await go();assert(await yes.isDisabled());assert(await retry.isDisabled());
+  await p.waitForTimeout(6250);
+  assert(await yes.isDisabled());assert(await retry.isEnabled());
+  assert.match(await p.locator('#clDialogError').textContent(),/超时/);
+  await p.evaluate(()=>window.chrome.webview.postMessage=window.callOriginal);
+  await retry.click();assert(await yes.isEnabled());assert.equal((await requests()).length,1);
+  await no();await connectionOption(p,'.pm-system .pm-switch');await yes.click();
+  await p.keyboard.press('Escape');
+  assert.equal(await p.evaluate(()=>qa.calls.filter(m=>m.action==='cancelTakeover').length),1);
+  await p.keyboard.press('Escape');assert.equal(await p.locator('#clientDialog').isVisible(),false);
+  await state({proxyReview:null,lease:'external'});
+  await connectionOption(p,'.pm-system .pm-switch');assert.equal(await p.locator('.cl-handoff-route').count(),0);
+  assert.match(await p.locator('#clQuestion').textContent(),/保持原代理运行/);await no();
+  assert.deepEqual(p.errors,[]);console.log('PASS handoff confirmation, wrong key, rejection, retry, field count, themes, 3 sizes');
+ }finally{await b.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

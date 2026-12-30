@@ -17,7 +17,7 @@ namespace Orbit
 {
     internal static class AppUpdaterTest
     {
-        const string Legacy="5.3.0", Current="6.0.0", Future="6.0.1";
+        const string Legacy="5.3.0", Prior="6.7.3", Current="6.7.9", Future="6.7.10";
         static readonly JavaScriptSerializer Json=new JavaScriptSerializer();
         static readonly byte[] Package=new byte[1024*1024+31];
         static readonly string AppHash=Digest(UpdateFiles.Utf8.GetBytes("Synthetic Orbit "+Future));
@@ -289,12 +289,12 @@ namespace Orbit
             }
             internal void CrossGeneration()
             {
-                Stage("6.x reader with a simulated 5.3.0 baseline, then the installed 6.0.0 baseline");
+                Stage("6.x reader with a simulated 6.7.3 baseline, then the installed 6.7.9 baseline");
                 File.WriteAllBytes(Index,Manifest(key,Current,Package,AppHash));
-                Open(Legacy,true);Command("appear");Phase("available",true);
-                Check(Last.current==Legacy&&Last.version==Current,"6.0.0 compares newer than the prior release");
+                Open(Prior,true);Command("appear");Phase("available",true);
+                Check(Last.current==Prior&&Last.version==Current,"6.7.9 compares newer than the prior release");
                 Ignore(Request("install",Current,true));Ignore(Request("restart",Current,true));
-                Open(Legacy,true);Command("appear");Phase("available",true);
+                Open(Prior,true);Command("appear");Phase("available",true);
                 Command("seen",Current);Open();Command("appear");Phase("current");
                 Check(Last.current==Current&&Last.version==""&&!File.Exists(LegacyFile),"no offer after migration");
             }

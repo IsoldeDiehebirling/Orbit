@@ -1,5 +1,5 @@
 'use strict';
-window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,view,go,action,popup,overlay,notify}){
+window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,view,go,action,popup,overlay,notify,getRanker,canCompare,compareLines}){
   const $=s=>root.querySelector(s);
   const command=$('.pm-command'),pool=$('.pm-results'),palette=$('.pm-switcher'),preview=$('.pm-keypreview');
   const known={US:'美国 usa america',JP:'日本 日区 japan',HK:'香港 hongkong',TW:'台湾 taiwan',SG:'新加坡 singapore 狮城',KR:'韩国 korea',DE:'德国 germany',FR:'法国 france',CA:'加拿大 canada',GB:'英国 uk britain',AU:'澳大利亚 澳洲 australia',NL:'荷兰 netherlands'};
@@ -7,20 +7,50 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
   const verge=window.PrismVergeFilter;
   function searchHint(field,quick=false){
     if(!verge)return;
-    field.placeholder=quick?'搜索线路或城市 · 如 type=vless':'搜索线路、地区或订阅 · 如 香港 type=vless delay<150';
-    field.title='用空格组合地区、协议与延迟，如 香港 type=vless delay<150。\n'+
+    field.placeholder=quick?'搜索线路或城市':'搜索线路或地区';
+    field.title='可以搜索线路、地区或订阅，用空格组合条件，如 香港 type=vless delay<150。\n'+
       'delay<150 表示不超过 150 毫秒，delay>300 表示至少 300 毫秒。\n'+
       'delay=timeout 仅显示近 10 分钟测速超时或未测通的线路，未测速的线路不参与延迟筛选。';
     field.setAttribute('aria-description',field.title);
   }
   searchHint(command,true);
+  const quickKeys=$('.pm-keyfoot div'),quickAction=make('span','pm-qaction');
+  quickKeys.replaceChildren(make('span','','↑ ↓'),'选择',make('span','','↵'),quickAction);
+  command.setAttribute('aria-keyshortcuts','ArrowUp ArrowDown PageUp PageDown Control+Home Control+End Enter');
+  function quickState(r){
+    const {s}=model();
+    if(!r.available)return '';
+    if(r.active)return '当前';
+    return r.selected&&(!s?.running||s.mode==='direct'||r.id!==s.profileId)?'预选':'';
+  }
   const trim=v=>String(v||'').normalize('NFKC').toLocaleLowerCase().replace(/[\s\-_:·｜|.／/()[\]【】]+/gu,'');
   const shown=r=>nice(r.name)||r.name;
   const pile=(...items)=>items.filter(Boolean).join(' · ');
   const tick=()=>{const e=make('span','pm-check');e.innerHTML=icon('tick',12);return e};
   let results=[],index=0,mode='all',query='',sort='default',focusKey='',lineRows=[],previous='',previousQuick='',previousCard='',prevList='',overId='',cached=new Map();
   const tokens=new Map(),quickBox=make('div','pm-keyrange');
-  let quickStart=0,lineStart=0;
+  let quickStart=0,lineStart=0,returnFilter=null;
+  // Keep batch medians separate from the live baseline used in other views.
+  let evidence=new Map(),source='',expires=0;
+  const rankFast=()=>getRanker().rank('fast');
+  const proof=item=>JSON.stringify([item.row.revision,item.at,item.score,item.delay,item.reason]);
+  function clearEvidence(){
+    evidence.clear();source='';clearTimeout(expires);expires=0;
+  }
+  function recommendations(){
+    clearEvidence();
+    const data=rankFast();
+    source=data.source;
+    const now=Date.now();let deadline=Infinity;
+    for(const item of data.rows)if(item.eligible){
+      evidence.set(item.row.key,item);
+      // Re-evaluate at both possible expiration boundaries. The scorer
+      // decides which samples still qualify, independent of translated labels.
+      deadline=Math.min(deadline,item.at+(now-item.at<300000?300000:900001));
+    }
+    if(evidence.size)expires=setTimeout(()=>updateList(),Math.max(100,deadline-Date.now()+1));
+    return data;
+  }
   const quickAt=i=>quickBox.querySelector('[data-index="'+i+'"]');
   const quickStep=62,lineStep=71;
   const current=r=>!!(r.active||!model().s?.running&&r.id===model().profile?.id&&r.selected);
@@ -70,15 +100,34 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
       }
     }
   }
+  function routeTitle(name,title){
+    // Retain the distinguishing number when a provider uses a long shared prefix.
+    if(title.textContent.length<=12)return;
+    const suffix=title.textContent.match(/[-\s·#_]*\d{1,6}$/u)?.[0];
+    if(!suffix||suffix.length>9||suffix.length>=title.textContent.length)return;
+    title.textContent=title.textContent.slice(0,-suffix.length);
+    name.append(make('span','pm-route-id',suffix));
+  }
   function copy(r,variant){
     const pt=r.active&&model().dest?model().dest:geo(r),large=variant==='line',quick=variant==='quick',copy=make('span',large?'pm-colum':'pm-favcopy');
     const name=make('b'),title=make('span','pm-ell',shown(r));name.append(title);
-    if(quick&&current(r))name.append(tick());
+    if(large||quick)routeTitle(name,title);
+    if(quick){
+      const state=quickState(r);
+      if(state)name.append(make('span','pm-qstate',state));
+    }
     const duplicate=variant==='fav'&&model().duplicates.has(shown(r));
     const lane=r.transport==='WebSocket'&&variant==='fav'?'WS':r.transport;
-    const text=!r.available?r.reason||'暂不支持':duplicate?pile(lane,r.source):
+    const place=pt?.name&&!shown(r).startsWith(pt.name)?pt.name:'';
+    const text=!r.available?r.reason||'暂不支持':large?pile(place,r.source,r.protocol,lane):quick?pile(r.source,r.protocol,lane,place):duplicate?pile(lane,r.source):
       pile(pt?.name&&pt.name!==shown(r)?pt.name:'',lane,variant==='fav'?'':r.source,r.protocol);
-    copy.append(name,make('small','pm-ell',text||r.source||'本地配置'));return copy;
+    copy.append(name,make('small','pm-ell',text||r.source||'本地配置'));
+    if(large){
+      const place=pt?.name!==shown(r)?pt?.name:'';
+      const detail=r.available?pile(place,lane):r.reason||'暂不支持';
+      if(detail)copy.append(make('small','pm-ell pm-line-detail',detail));
+    }
+    return copy;
   }
   function image(r,size=36,marked=false){
     const slot=make('span','pm-favimage'),pic=make('span','pm-portrait');pic.style.width=pic.style.height=size+'px';
@@ -93,7 +142,34 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
     b.dataset.key=r.key;
     b.title=pile(r.name,r.source,r.protocol,r.transport,r.available?geo(r)?.hint:r.reason);
     b.setAttribute('aria-disabled',String(!r.available));
-    b.append(image(r,variant==='line'?40:36,variant==='fav'&&current(r)),copy(r,variant),latency(r,variant==='line'?'pm-ping':'pm-lat'));
+    b.append(image(r,variant==='line'?40:36,variant==='fav'&&current(r)),copy(r,variant));
+    if(variant==='line'){
+      const item=evidence.get(r.key),delay=latency(r,'pm-ping');
+      if(item){
+        const detail=pile(source,item.reason,item.score+' 分');
+        b.dataset.proof=proof(item);
+        b.title=pile(b.title,detail);
+        delay.title=detail;
+        const note=b.querySelector('.pm-colum small');
+        note.textContent=pile(item.ok+'/'+item.samples+' 通过',r.source);
+        const large=b.querySelector('.pm-line-detail')||make('small','pm-ell pm-line-detail');
+        large.textContent=pile(item.score+' 分','波动 '+item.jitter+' ms',r.protocol);
+        if(!large.parentNode)b.querySelector('.pm-colum').append(large);
+      }
+      delay.dataset.reading=r.ms>0?'sample':r.ms===0?'timeout':'none';
+      if(r.ms>0)delay.dataset.band=r.ms>=400?'slow':r.ms>150?'mid':'fast';
+      else if(r.ms==null&&r.available)delay.textContent='未测';
+      b.append(make('span','pm-line-source pm-ell',r.source||'本地配置'),
+        make('span','pm-line-protocol pm-ell',item?item.ok+' / '+item.samples:r.protocol||'—'),delay);
+    }else if(variant==='quick'){
+      const delay=latency(r);
+      delay.dataset.band=!r.available?'blocked':r.ms>0?r.ms>=400?'slow':r.ms>150?'mid':'fast':r.ms===0?'timeout':'none';
+      if(!r.available){delay.textContent='不可用';delay.title=r.reason||'暂不支持'}
+      else if(r.ms==null)delay.textContent='未测';
+      if(r.active)b.setAttribute('aria-current','true');
+      b.setAttribute('aria-label',pile(r.name,r.source,r.protocol,r.transport,quickState(r),delay.textContent,!r.available&&r.reason));
+      b.append(delay);
+    }else b.append(latency(r));
     return b;
   }
   function star(r,cls='pm-line-star'){
@@ -175,6 +251,17 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
     act.textContent=act.getAttribute('aria-label');
     if(!side){act.dataset.key=r.key;act.disabled=!r.available||model().busy;if(current(r))act.insertAdjacentHTML('afterbegin',icon('tick',16))}
     else act.insertAdjacentHTML('beforeend',icon('chevron',14));
+    if(!side){
+      const state=quickState(r),route=make('span','pm-qroute'),name=make('span','pm-ell',shown(r));
+      route.append(name);routeTitle(route,name);route.title=r.name;area.append(route);
+      // Only the blue highlight follows the cursor. The badge denotes the actual choice.
+      if(state==='预选'){
+        act.textContent='已预选';act.setAttribute('aria-label','已预选');
+        act.insertAdjacentHTML('afterbegin',icon('tick',16));
+      }
+      act.dataset.chosen=String(!!state);
+      quickAction.textContent=!r.available?'不可用':state?'确认':another||!s?.running||s.mode==='direct'?'预选':'切换';
+    }
     body.append(title,facts,from,act);box.replaceChildren(area,body);
   }
   function city(){
@@ -191,20 +278,27 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
     index=Math.max(0,curr);if(fromInput)quickStart=0;
     $('.pm-keyclear').hidden=!q;palette.dataset.empty=String(!results.length);
     label($('.pm-keycount'),filter.active?results.length+' 条匹配线路'+filter.suffix:results.some(r=>r.available)?'常用线路':'全部线路');
-    const sig=JSON.stringify([q,m.dark,m.dest,m.origin,m.loading,m.busy,!!client.pinJob,m.s?.libraryClosed,m.s?.parallel,results.length,results.slice(quickStart,quickStart+36).map(r=>[r.key,r.pinned,r.ms,r.source,current(r)])]);
+    const describe=r=>r&&[r.key,r.pinned,r.ms,r.source,r.available,r.reason,r.transport,r.protocol,quickState(r)];
+    const sig=JSON.stringify([q,m.dark,m.dest,m.origin,m.loading,m.busy,!!client.pinJob,m.s?.libraryClosed,m.s?.parallel,
+      m.s?.profileId,m.s?.mode,m.s?.running,m.s?.pinsSupported,results.length,describe(results[index]),results.slice(quickStart,quickStart+36).map(describe)]);
     if(sig===previousQuick&&!fromInput)return;previousQuick=sig;
+    const inPool=pool.contains(document.activeElement),inPreview=preview.contains(document.activeElement);
     const top=pool.scrollTop;pool.replaceChildren();quickBox.replaceChildren();overId='';
     if(!results.length){
       const box=make('div','pm-keyempty');
+      const lens=make('span','pm-qlens');lens.innerHTML=icon(filter.active?'search':'globe',28);box.append(lens);
       box.append(make('strong','',m.loading?'正在读取线路':filter.hint||(filter.active?'没有找到匹配的线路':m.s?.libraryClosed?'代理库尚未打开':m.s?.parallel?'并行窗口不读取配置':'还没有可选线路')));
       if(!m.loading){
+        if(filter.active&&!filter.hint)box.append(make('small','','试试地区、订阅名称或协议，如 type=vless'));
         const link=btn('pm-link',filter.active?'clearQuick':m.s?.libraryClosed?'library':m.s?.parallel?'advanced':'subs',filter.active?'清空搜索':m.s?.libraryClosed?'打开代理库':m.s?.parallel?'进入只读监控':'前往订阅');
         link.textContent=link.getAttribute('aria-label');box.append(link);
       }
-      pool.append(box);preview.replaceChildren();command.removeAttribute('aria-activedescendant');return;
+      pool.append(box);preview.replaceChildren();command.removeAttribute('aria-activedescendant');
+      focusKey='';if(inPool||inPreview)command.focus({preventScroll:true});return;
     }
     pool.append(quickBox);quickBox.style.height=(quickStep*results.length-2)+'px';pool.scrollTop=fromInput?0:top;paintQuick();
     mark(index,fromInput,true);
+    if(inPool||inPreview&&!preview.contains(document.activeElement))command.focus({preventScroll:true});
   }
   // A fixed-height virtual list allows direct first/last jumps without
   // creating every row between them. Keep the selected ARIA option alive.
@@ -233,7 +327,9 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
   function mark(i,reveal=true,force=false){
     if(!results.length)return;
     const n=(i+results.length)%results.length;
-    if(!force&&index===n&&overId===results[n].key)return;
+    if(!force&&index===n&&overId===results[n].key){
+      if(reveal)quickAt(n)?.scrollIntoView({block:'nearest'});return;
+    }
     quickAt(index)?.setAttribute('aria-selected','false');index=n;
     if(!quickAt(index)){pool.scrollTop=Math.max(0,index*quickStep-pool.clientHeight/2);paintQuick()}
     const row=results[n],el=quickAt(index);if(!el)return;
@@ -250,22 +346,30 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
   command.oninput=()=>quickList(true);
   command.onkeydown=e=>{
     if(e.isComposing||e.keyCode===229)return;
+    if(e.ctrlKey&&!e.altKey&&!e.shiftKey&&['Home','End'].includes(e.key)){
+      e.preventDefault();e.stopPropagation();mark(e.key==='Home'?0:results.length-1);return;
+    }
     if(!['ArrowUp','ArrowDown','Enter','PageDown','PageUp'].includes(e.key))return;
     e.stopPropagation();e.preventDefault();
     if(e.key==='Enter'){if(!e.repeat&&results[index])action('pick',quickAt(index));return}
-    const delta={ArrowUp:-1,ArrowDown:1,PageUp:-5,PageDown:5}[e.key];if(results.length)mark(index+delta);
+    if(e.key.startsWith('Page')){
+      const page=Math.max(1,Math.floor(pool.clientHeight/quickStep));
+      mark(Math.min(results.length-1,Math.max(0,index+(e.key==='PageUp'?-page:page))));
+    }else mark(index+(e.key==='ArrowUp'?-1:1));
   };
   pool.onscroll=()=>{if(overlay()==='quick')paintQuick()};
   function listStart(target,seed){
-    lineStart=0;query=seed||'';mode='all';sort='default';prevList='';
-    target.innerHTML='<div class="pm-find-tools"><label class="pm-searchbox">'+icon('search',20)+'<input type="search" autocomplete="off" spellcheck="false" placeholder="搜索线路、地区、订阅或协议" aria-label="筛选线路" maxlength="96"><button class="pm-xinput" aria-label="清空搜索" hidden>'+icon('close',12)+'</button></label>'+
-      '<button class="pm-line-entry" data-act="lineCheck" aria-haspopup="dialog" hidden>'+icon('pulse',18)+'线路优选</button></div>'+
-      '<div class="pm-filterbar"><div class="pm-scopes"></div><button class="pm-link" data-act="profiles">管理与测速 '+icon('popout',14)+'</button></div>'+
-      '<div class="pm-listtop"><span aria-live="polite"></span><button class="pm-sort"></button></div><div class="pm-scroll pm-lines" tabindex="-1"><div class="pm-group pm-linesbox"></div></div>';
+    clearEvidence();lineStart=0;returnFilter=null;query=seed||'';mode='all';sort='default';prevList='';
+    target.innerHTML='<div class="pm-find-tools"><label class="pm-searchbox">'+icon('search',20)+'<input type="search" autocomplete="off" spellcheck="false" placeholder="搜索线路" aria-label="筛选线路" aria-keyshortcuts="Control+f" maxlength="96"><kbd aria-hidden="true">Ctrl F</kbd><button class="pm-xinput" aria-label="清空搜索" hidden>'+icon('close',12)+'</button></label>'+
+      '<button class="pm-line-entry" data-act="lineCheck" aria-haspopup="dialog" hidden>'+icon('pulse',18)+'<span>线路测速</span></button></div>'+
+      '<div class="pm-filterbar"><div class="pm-scopes"></div><button class="pm-sort"></button><button class="pm-link" data-act="profiles">高级管理 '+icon('popout',14)+'</button></div>'+
+      '<div class="pm-listtop"><div class="pm-listcount"><span aria-live="polite"></span><button type="button" class="pm-locate" hidden></button></div><em>配置来源</em><em class="pm-meta-kind">协议</em><em class="pm-meta-delay">延迟</em><em>固定</em></div>'+
+      '<div class="pm-scroll pm-lines" tabindex="-1"><div class="pm-group pm-linesbox"></div></div>';
     const field=$('.pm-searchbox input'),clear=$('.pm-xinput'),scopes=$('.pm-scopes'),list=$('.pm-lines');
     searchHint(field);
     list.setAttribute('role','region');list.setAttribute('aria-label','线路列表，用上下方向键切换，Home 和 End 跳到首尾');
-    field.value=query;field.oninput=()=>{query=field.value;updateList(true)};
+    const changed=()=>{returnFilter=null;updateList(true)};
+    field.value=query;field.oninput=()=>{query=field.value;changed()};
     field.onkeydown=e=>{
       if(e.isComposing||e.keyCode===229)return;
       if(e.key==='Escape'&&field.value){e.stopPropagation();e.preventDefault();field.value='';field.oninput()}
@@ -274,10 +378,31 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
       }
     };
     clear.onclick=()=>{field.value='';field.oninput();field.focus()};
-    for(const [id,title] of [['all','全部'],['saved','已固定'],['profile','当前配置'],['available','可用']]){
-      const b=make('button','pm-scope',title);b.dataset.scope=id;b.onclick=()=>{mode=id;updateList(true)};scopes.append(b);
+    $('.pm-locate').onclick=()=>{
+      if(returnFilter){
+        const saved=returnFilter;returnFilter=null;
+        mode=saved.mode;field.value=query=saved.query;
+        updateList(true);list.scrollTop=saved.top;appendLines();
+        field.focus({preventScroll:true});return;
+      }
+      // This is navigation only. Locating a row must never select a proxy.
+      const row=model().rows.find(current);if(!row)return;
+      if(!lineRows.some(r=>r.key===row.key)){
+        returnFilter={query,mode,top:list.scrollTop};
+        mode='all';field.value=query='';updateList(true);
+      }
+      const index=lineRows.findIndex(r=>r.key===row.key);if(index<0)return;
+      list.scrollTop=Math.max(0,index*lineStep-(list.clientHeight-lineStep)/2);
+      appendLines();
+      const hit=list.querySelector('[data-index="'+index+'"] .pm-lineitem');
+      hit?.focus({preventScroll:true});
+    };
+    for(const [id,title] of [['all','全部'],['best','推荐'],['saved','已固定'],['profile','当前配置'],['available','可用']]){
+      const b=make('button','pm-scope',title);b.dataset.scope=id;
+      if(id==='best')b.title='根据实测成功率、延迟和波动推荐，优先低延迟';
+      b.onclick=()=>{if(mode!==id){if(id==='best')sort='default';mode=id;changed()}};scopes.append(b);
     }
-    $('.pm-sort').onclick=()=>{sort=sort==='default'?'ms':sort==='ms'?'name':'default';updateList(true)};
+    $('.pm-sort').onclick=()=>{sort=sort==='default'?'ms':sort==='ms'?'name':'default';changed()};
     list.onscroll=()=>appendLines();
     list.onkeydown=e=>{
       if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||!['ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(e.key))return;
@@ -309,7 +434,9 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
     for(const k of remaining){
       const r=lineRows[k],wrap=make('div','pm-listed'),b=button(r,'pm-listrow pm-lineitem','line');
       b.setAttribute('aria-pressed',String(current(r)));
-      b.setAttribute('aria-description','第 '+(k+1)+' 条，共 '+length+' 条线路');
+      const measure=b.querySelector('.pm-ping');
+      b.setAttribute('aria-description',pile('第 '+(k+1)+' 条，共 '+length+' 条线路',
+        !r.available?r.reason:b.dataset.proof?measure.title:r.ms>0?'延迟 '+measure.textContent:measure.title));
       wrap.dataset.index=k;wrap.style.top=(k*lineStep)+'px';
       if(current(r))b.append(tick());
       if(!r.available)wrap.dataset.blocked='1';
@@ -321,37 +448,84 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
   window.addEventListener('resize',()=>{if(view()==='routes')appendLines();if(overlay()==='quick')paintQuick()});
   function updateList(reset=false){
     if(view()!=='routes'||!$('.pm-lines'))return;
-    const m=model(),filter=search(query);
-    lineRows=m.rows.filter(r=>(mode==='all'||mode==='saved'&&r.pinned||mode==='profile'&&r.id===m.profile?.id||mode==='available'&&r.available)&&filter.accepts(r));
+    const m=model(),filter=search(query),best=mode==='best';
+    const data=best?recommendations():null;
+    if(!best)clearEvidence();
+    const compare=best&&canCompare()&&!client.private&&!m.s?.private;
+    const check=$('.pm-line-entry');
+    label(check.querySelector('span'),compare?'三轮测速':'线路测速');
+    const testHint=compare?'先选线路，再开始三轮对比。检测期间保持当前连接。':'先选线路，再开始测速。可快速检测或对比三轮。';
+    if(check.title!==testHint)check.title=testHint;
+    check.dataset.act=compare?'compareRecommended':'lineCheck';
+    label($('.pm-meta-kind'),best?'检测通过':'协议');
+    label($('.pm-meta-delay'),best?'中位延迟':'延迟');
+    lineRows=best?Array.from(evidence.values(),item=>({...item.row,ms:item.delay})).filter(filter.accepts):m.rows.filter(r=>(mode==='all'||mode==='saved'&&r.pinned||mode==='profile'&&r.id===m.profile?.id||mode==='available'&&r.available)&&filter.accepts(r));
     const compareName=(a,b)=>collator.compare(shown(a),shown(b));
     if(verge)lineRows=verge.sortProxies(lineRows,sort==='ms'?1:sort==='name'?2:0,65536,undefined,compareName);
     else if(sort==='ms')lineRows.sort((a,b)=>(a.ms??Infinity)-(b.ms??Infinity));
     else if(sort==='name')lineRows.sort(compareName);
-    for(const b of root.querySelectorAll('[data-scope]'))b.setAttribute('aria-pressed',String(mode===b.dataset.scope));
-    $('.pm-xinput').hidden=!query;
-    const sorting=$('.pm-sort');sorting.innerHTML=({default:'原始顺序',ms:'延迟从低到高',name:'名称顺序'})[sort]+icon('down',14);
-    label($('.pm-listtop span'),lineRows.length+' 条线路'+filter.suffix+(m.loading?' · 读取中':''));
+    for(const b of root.querySelectorAll('.pm-scopes [data-scope]')){
+      const on=String(mode===b.dataset.scope);if(b.getAttribute('aria-pressed')!==on)b.setAttribute('aria-pressed',on);
+    }
+    const clear=$('.pm-xinput');if(clear.hidden!==!query)clear.hidden=!query;
+    const sorting=$('.pm-sort'),order=({default:best?'推荐顺序':'原始顺序',ms:'延迟从低到高',name:'名称顺序'})[sort];
+    if(sorting.dataset.order!==sort||sorting.textContent!==order){
+      sorting.dataset.order=sort;sorting.innerHTML=order+icon('down',14);
+      sorting.title='当前按'+order+'排列，点击循环切换排序';
+    }
+    const locate=$('.pm-locate'),marked=m.rows.find(current);
+    const caption=returnFilter?'返回筛选':marked?.active?'定位当前':'定位预选';
+    if(locate.hidden!==!(marked||returnFilter))locate.hidden=!(marked||returnFilter);
+    if(!locate.hidden){
+      if(locate.textContent!==caption)locate.innerHTML=icon(returnFilter?'back':'aim',15)+caption;
+      const tip=returnFilter?'回到刚才的筛选结果和滚动位置':caption+'线路 · '+shown(marked)+(lineRows.some(r=>r.key===marked.key)?'':'（暂时显示全部线路）');
+      if(locate.title!==tip)locate.title=tip;
+    }
+    const filtered=mode!=='all'||filter.active;
+    label($('.pm-listcount span'),lineRows.length+(filtered&&!best?' / '+m.rows.length:'')+(best?' 条推荐':' 条线路')+filter.suffix+(m.loading?' · 读取中':''));
     if(reset)lineStart=0;
-    const hash=JSON.stringify([m.dark,m.dest,m.s?.libraryClosed,m.s?.parallel,m.loading,m.busy,!!client.pinJob,query,sort,mode,lineRows.length,lineRows.slice(lineStart,lineStart+80).map(r=>[r.key,current(r),r.source,r.pinned,r.ms])]);
+    const hash=JSON.stringify([m.dark,m.dest,m.s?.libraryClosed,m.s?.parallel,m.loading,m.busy,!!client.pinJob,query,sort,mode,source,data?.note,compare,lineRows.length,lineRows.slice(lineStart,lineStart+80).map(r=>[r.key,current(r),r.source,r.pinned,r.ms,best&&proof(evidence.get(r.key))])]);
     if(hash===prevList&&!reset)return;prevList=hash;
-    const list=$('.pm-lines'),box=$('.pm-linesbox'),focus=box.contains(document.activeElement)?document.activeElement.dataset:null,top=list.scrollTop;
+    const list=$('.pm-lines'),box=$('.pm-linesbox'),focused=document.activeElement.closest('.pm-listed');
+    const focus=focused&&box.contains(focused)?{...document.activeElement.dataset,index:+focused.dataset.index}:null;
+    let top=reset?0:list.scrollTop;
+    if(focus&&!reset){
+      const next=lineRows.findIndex(r=>r.key===focus.key);
+      if(next>=0&&focus.index*lineStep>=top-lineStep&&focus.index*lineStep<top+list.clientHeight)
+        top+=(next-focus.index)*lineStep;
+    }
     box.replaceChildren();box.classList.toggle('pm-ranged',!!lineRows.length);
     box.style.height=lineRows.length?(lineRows.length*lineStep)+'px':'';
     if(!lineRows.length){
-      const block=make('div','pm-empty');block.append(make('h3','',m.loading?'正在读取线路':filter.hint||(query?'没有匹配的线路':mode==='saved'?'还没有固定线路':m.s?.libraryClosed?'代理库尚未打开':m.rows.length?'没有符合条件的线路':'还没有线路')));
+      const block=make('div','pm-empty'),symbol=make('div','pm-empty-symbol');
+      const pinsOnly=mode==='saved'&&!query,needData=best&&!evidence.size&&m.rows.length>0;
+      symbol.innerHTML=icon(m.loading?'clock':pinsOnly?'star':filter.active?'search':'globe',24);
+      block.append(symbol,make('h3','',m.loading?'正在读取线路':m.s?.libraryClosed?'代理库尚未打开':!m.rows.length?'还没有线路':needData?'暂无可靠推荐':query?'没有匹配的线路':pinsOnly?'还没有固定线路':'没有符合条件的线路'));
       if(!m.loading){
-        const link=btn('pm-link',m.rows.length?'allRoutes':'subs',m.rows.length?'显示全部线路':'前往订阅');link.textContent=link.getAttribute('aria-label');block.append(link);
+        const hint=needData?(compare&&!data.rows.length&&!m.busy&&!m.s?.changedProfile&&!m.s?.uncertain&&!['waiting','checking'].includes(m.s?.networkRecovery?.phase)?'选择常用线路测三轮，按延迟、成功率和波动排序。':data.note||'需要近期实测结果。'):filter.hint||(pinsOnly?'点按线路右侧的星标，即可在这里快速找到它。':query?'试试地区、协议或订阅名，多个条件用空格分隔。':'');
+        if(hint&&m.rows.length)block.append(make('p','',hint));
+        if(needData&&compare){
+          const test=btn('pm-link','compareRecommended','选择线路并对比三轮');
+          test.textContent='选择线路并对比三轮';test.setAttribute('aria-haspopup','dialog');block.append(test);
+        }
+        const clearOnly=!!(query&&m.rows.length&&(mode==='all'||best&&!needData));
+        const link=btn('pm-link',clearOnly?'clearRouteSearch':m.rows.length?'allRoutes':'subs',clearOnly?'清空搜索':m.rows.length?'显示全部线路':'前往订阅');link.textContent=link.getAttribute('aria-label');block.append(link);
       }
       box.append(block);
     }
-    list.scrollTop=reset?0:top;appendLines();if(focus)Array.from(box.querySelectorAll('button')).find(b=>b.dataset.key===focus.key&&b.dataset.act===focus.act)?.focus({preventScroll:true});
+    list.scrollTop=top;appendLines();
+    if(focus){
+      const same=Array.from(box.querySelectorAll('button')).find(b=>b.dataset.key===focus.key&&b.dataset.act===focus.act);
+      const fallback=box.querySelector('[data-index="'+Math.min(focus.index,lineRows.length-1)+'"] .pm-lineitem');
+      (same&&!same.disabled?same:fallback||$('.pm-find-tools input')).focus({preventScroll:true});
+    }
   }
   function refresh(){
     includeFailedProbes();
     // The virtual list is unmounted when leaving Routes. Drop the old row
     // objects too, including the search index built for large subscriptions.
     if(view()!=='routes'&&prevList){
-      lineRows=[];prevList=query='';lineStart=0;
+      clearEvidence();lineRows=[];prevList=query='';lineStart=0;returnFilter=null;
       if(overlay()!=='quick'){cached.clear();tokens.clear()}
     }
     if(cached.size>Math.max(100,model().rows.length*1.8)){cached.clear();tokens.clear()}
@@ -364,10 +538,18 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
       case 'showAllQuick':{const q=command.value;popup('');go('routes',q);break}
       case 'cancelQuick':case 'closeCity':popup('');break;
       case 'city':previousCard='';popup('city');city();$('.pm-city-done')?.focus({preventScroll:true});break;
+      case 'compareRecommended':if(view()==='routes'&&mode==='best'&&canCompare())compareLines();break;
       case 'allRoutes':go('routes','');break;
+      case 'clearRouteSearch':$('.pm-find-tools .pm-xinput')?.click();break;
       case 'pick':{
         const key=b?.dataset.key;if(!key)return true;
         const row=model().rows.find(r=>r.key===key);
+        if(b.dataset.proof){
+          const latest=rankFast(),item=latest.rows.find(v=>v.eligible&&v.row.key===key);
+          if(mode!=='best'||!item||proof(item)!==b.dataset.proof||source!==latest.source){
+            updateList();notify('实测结果已变化，请重新选择线路。','warn');break;
+          }
+        }
         if(row&&!row.available){notify(row.reason||'这条线路暂不可用','warn');break}
         const close=overlay()==='quick';if(close)popup('');
         const res=cat.choose(key);
@@ -380,7 +562,7 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
     return true;
   }
   function release(){
-    cached.clear();tokens.clear();quickBox.replaceChildren();results=[];lineRows=[];previous=previousQuick=previousCard=prevList='';command.value='';pool.replaceChildren();preview.replaceChildren();$('.pm-map-card').replaceChildren();
+    clearEvidence();cached.clear();tokens.clear();quickBox.replaceChildren();results=[];lineRows=[];returnFilter=null;previous=previousQuick=previousCard=prevList='';command.value='';pool.replaceChildren();preview.replaceChildren();$('.pm-map-card').replaceChildren();
   }
   function clearQuick(){
     command.value='';focusKey=previousQuick=overId='';index=quickStart=0;results=[];

@@ -3,7 +3,7 @@
 const {launch,open,shot,click,assert}=require('./prism-host.cjs');
 let checks=0;
 const ok=(a,msg)=>{assert.ok(a,msg);checks++},eq=(a,b,msg)=>{assert.deepEqual(a,b,msg);checks++};
-const base={current:'6.0.0',phase:'available',version:'6.0.1',title:'本次更新',bytes:47860213,
+const base={current:'6.7.9',phase:'available',version:'6.7.10',title:'本次更新',bytes:47860213,
   notes:['优化地球旋转时的流畅度','切换线路时保留当前搜索结果','修复深色外观下部分文字对比度偏低的问题'],
   received:0,published:'2026-12-30T09:05:00Z',lastChecked:'2026-12-30 17:06',url:'',offer:false,message:''};
 const send=(p,m)=>p.evaluate(m=>window.qa.send(m),m);
@@ -107,7 +107,13 @@ const fit=async p=>{
    const t=await open(b,{freeze:true,write:true});
    await win(t,{appUpdates:false});await tick(t);await click(t,'settings');await tick(t);
    ok(!await t.locator('[data-act=softwareUpdate]').isVisible(),'hidden on read-only shell');
+   await t.locator('.pa-in').fill('软件更新');
+   ok(!await t.locator('[data-act=softwareUpdate]').isVisible(),'search respects update capability');
+   await t.locator('.pa-in').fill('悬浮窗');
    await win(t,{});await tick(t);eq((await actions(t,'appear')).length,0,'not on the home screen');
+   ok(!await t.locator('[data-act=softwareUpdate]').isVisible(),'host refresh respects filter');
+   await t.locator('.pa-in').fill('');
+   ok(await t.locator('[data-act=softwareUpdate]').isVisible(),'clear search on supported shell');
    await update(t,{offer:true});await none(t);await click(t,'home');await show(t);
    await t.mouse.click(48,70);await none(t);
    eq((await actions(t,'install')).length,0);eq((await actions(t,'restart')).length,0);

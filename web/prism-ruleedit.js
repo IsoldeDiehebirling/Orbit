@@ -306,13 +306,63 @@
     }
     const hostChanges=new MutationObserver(()=>{if(session)discard()});
     hostChanges.observe(c.dialog,{attributes:true,attributeFilter:['open','data-panel']});
-    function open(){
+    // Snapshot only the settings that affect this particular preview. Nothing
+    // is staged until the same draft and live session have been checked again.
+    function appPlan(name,action,checkOnly=false){
+      const s=c.state,text=s?.network?.rules;
+      if(!s?.running||s.engine!=='native'||s.testing!==false||s.private||c.private||s.readOnly||
+        s.parallel||s.runtimeMissing||s.libraryClosed||!idle()||document.hidden||
+        !s.profileId||!s.startedAt||typeof text!=='string'||text.length>32768||
+        typeof name!=='string'||name.trim()!==name||!/^.+\.exe$/i.test(name))return null;
+      const target=inspect('PROCESS-NAME',name,'PROXY');
+      if(target.error)return null;
+      if(checkOnly)return true;
+      const lines=text.replace(/\r\n?/g,'\n').split('\n');
+      if(lines.length>513)return null;
+      const entries=lines.map(parseLine).filter(Boolean);
+      let exact=-1,before=-1,count=0,opaque=false;
+      entries.forEach((r,i)=>{
+        if(!r.kind)opaque=true;
+        if(!covers(r,target))return;
+        if(before<0)before=i;
+        if(r.kind===target.kind){count++;if(exact<0)exact=i}
+      });
+      const old=entries[exact],first=entries[before];
+      action=action||old?.action||'PROXY';
+      if(!actions.has(action))return null;
+      const warnings=[];
+      if(count>1)warnings.push('有 '+count+' 条同名规则，请检查顺序。');
+      if(first&&before!==exact)warnings.push('第 '+(before+1)+' 条通配规则会先匹配（'+actions.get(first.action)+'）。请在编辑器中调整顺序。');
+      if(opaque)warnings.push('含未解析的文本规则，请复核优先级。');
+      if(s.mode!=='rule')warnings.push('当前为'+(s.mode==='global'?'全局':s.mode==='direct'?'直连':'非规则')+'模式，切换到规则模式后才生效。');
+      if(s.pending)warnings.push('按已保存的设置预览，内核运行的版本可能不同。');
+      return {
+        seed:Object.freeze({name,action,exact,text,epoch:s.epoch,started:s.startedAt,profile:s.profileId,mode:s.mode,pending:!!s.pending}),
+        summary:old?'第 '+(exact+1)+' 条同名规则 · '+actions.get(old.action):'没有同名精确规则',
+        impact:old?(old.action===action?'查看原规则':'修改第 '+(exact+1)+' 条'):'追加到末尾',
+        warnings:warnings.join(''),target:actions.get(action)
+      };
+    }
+    function validAppSeed(seed){
+      const current=seed&&appPlan(seed.name,seed.action)?.seed;
+      return !!current&&Object.keys(current).every(key=>current[key]===seed[key]);
+    }
+    function open(seed){
       sync();
+      if(seed&&(!validAppSeed(seed)||rules.value!==seed.text.replace(/\r\n?/g,'\n')||session))return false;
       if(launch.hidden||launch.disabled)return false;
       if(session&&modal.open)return true;
       hostChanges.takeRecords();
       session={stamp:stamp(),original:rules.value};doc=analyse(rules.value.split('\n'));
-      index=-1;render();modal.showModal();list.scrollTop=0;value.focus();
+      index=seed?seed.exact:-1;render();modal.showModal();list.scrollTop=0;
+      if(seed){
+        if(index<0){kind.value='PROCESS-NAME';value.value=seed.name}
+        for(const radio of radios.querySelectorAll('input'))radio.checked=radio.value===seed.action;
+        refresh();
+        if(index>=0)rowAt(index)?.scrollIntoView({block:'nearest'});
+        if(matchMedia('(max-width:685px)').matches)modal.querySelector('.pre-editor').scrollIntoView({block:'nearest'});
+      }
+      value.focus({preventScroll:true});
       return true;
     }
     function close(){
@@ -548,7 +598,7 @@
     }).observe(list);
     rules.addEventListener('input',sync);rules.addEventListener('change',sync);
     document.addEventListener('visibilitychange',sync);
-    sync();return {open,sync,dismiss};
+    sync();return {open,sync,dismiss,appPlan,validAppSeed};
   }
   window.PrismRuleEdit={attach};
 })();

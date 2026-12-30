@@ -10,7 +10,7 @@ using Map=System.Collections.Generic.Dictionary<string,object>;
 
 namespace Orbit
 {
-    // A standby is authority for one exact leaf, not a group, subscription
+    // Each entry authorizes one exact leaf, never a group, subscription
     // template, probe URL, arbitrary profile change or future revision.
     internal static class StandbyPolicy
     {
@@ -39,7 +39,7 @@ namespace Orbit
         }
         internal static Choice[] Parse(Map m,Choice current)
         {
-            object type,action,continuous;
+            object type,action,continuous,smart;
             if(m==null||current==null||!current.Valid||
                !m.TryGetValue("type",out type)||!Object.Equals(type,"standby")||
                !m.TryGetValue("action",out action)||!Object.Equals(action,"arm")||
@@ -47,7 +47,9 @@ namespace Orbit
             // Keep the original nine-field contract. A tenth field is
             // permitted only for an explicit, native-confirmed opt-in.
             bool repeat=m.TryGetValue("continuous",out continuous);
-            if(m.Count!=(repeat?10:9)||(repeat&&!Object.Equals(continuous,true)))return null;
+            bool guarded=m.TryGetValue("smart",out smart);
+            if(m.Count!=(repeat||guarded?10:9)||(repeat&&!Object.Equals(continuous,true))||
+                (guarded&&(repeat||!Object.Equals(smart,true))))return null;
             var choices=new List<Choice>();
             foreach(string prefix in new[]{"first","second"}){
                 object id,node;
@@ -56,6 +58,9 @@ namespace Orbit
                 var next=new Choice((string)id,(string)node,Number(m,prefix+"Revision"));
                 if(prefix=="second"&&next.Id==""&&next.Node==""&&next.Revision==0)continue;
                 if(!next.Valid||next.Same(current)||choices.Any(x=>x.Same(next)))return null;
+                // The smart path only changes the active root selector. Every
+                // candidate must belong to this exact, running subscription.
+                if(guarded&&(next.Id!=current.Id||next.Revision!=current.Revision))return null;
                 choices.Add(next);
             }
             return choices.ToArray();
@@ -86,12 +91,12 @@ namespace Orbit
 
     internal sealed partial class NativeEngine
     {
-        internal long StandbyStamp(string selected)
+        internal long StandbyStamp(string selected,string expectedMode="global")
         {
             lock(gate){
                 Choice root;
-                if(!Running||automatic||mode!="global"||pin!=null||NativeTunRoute.Active||
-                    String.IsNullOrEmpty(selected)||!groups.TryGetValue("GLOBAL",out root)||root.Type!="select"||
+                if(!Running||automatic||mode!=expectedMode||(mode!="global"&&mode!="rule")||pin!=null||NativeTunRoute.Active||
+                    String.IsNullOrEmpty(selected)||!groups.TryGetValue(mode=="rule"?"ORBIT":"GLOBAL",out root)||root.Type!="select"||
                     root.Current!=selected||groups.ContainsKey(selected)||PolicyGraph.IsBuiltin(selected)||
                     disabled.Contains(selected)||!CanEgress(selected))return -1;
 #if ORBIT_LAN
@@ -103,6 +108,38 @@ namespace Orbit
                 return revision;
             }
         }
+        // Commit only the named root selector under its original route revision.
+        // Named rule targets and policy groups are independent. In-flight TCP
+        // streams may drain; affected UDP bindings still need a new route.
+        internal long SmartSwap(string expectedMode,string before,string after,long stamp,object version,CancellationToken ct)
+        {
+            Flow[] old;
+            long updated;
+            lock(gate){
+                ct.ThrowIfCancellationRequested();
+                if(stamp<0||StandbyStamp(before,expectedMode)!=stamp||version!=UdpVersion||
+                   before==after||groups.ContainsKey(after)||PolicyGraph.IsBuiltin(after)||!CanEgress(after))
+                    throw new OperationCanceledException();
+                var selector=groups[expectedMode=="rule"?"ORBIT":"GLOBAL"];
+                if(!selector.Members.Contains(after))throw new OperationCanceledException();
+                selector.Current=after;
+                old=Changed(new HashSet<string>(StringComparer.Ordinal){selector.Name},true);
+                updated=revision;
+            }
+            FinishSwitch(old);
+            return updated;
+        }
+
+        internal async Task<int> CheckSmartPair(string leaf,CancellationToken ct)
+        {
+            // Check exactly the granted leaf. A rule route to DIRECT must never
+            // pass this test. No background baseline/history samples are added.
+            var pair=await Task.WhenAll(CheckLine(leaf,false,ct),CheckLine(leaf,true,ct)).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            if(pair.Any(p=>p.phase=="worker"))throw new OperationCanceledException();
+            return pair.Count(p=>p.delay>0&&p.status==204);
+        }
+
         // Both destinations are hardcoded in this assembly. The first uses
         // an IP and a verified TLS name. The second exercises name routing.
         // Measure is called only on a concrete proxy leaf, never DIRECT.
@@ -154,7 +191,8 @@ namespace Orbit
             internal object Version;
             internal long Stamp,Network,Since,Next,Cooldown;
             internal int Attempts,Transfers,PreviousEpoch=-1;
-            internal bool Continuous;
+            internal bool Continuous,Smart;
+            internal string Mode;
         }
         private sealed class StandbyRun
         {
@@ -178,7 +216,8 @@ namespace Orbit
         private readonly object standbySync=new object();
         private StandbyPlan standby;
         private StandbyRun standbyRun;
-        private long standbyAt;
+        private long standbyAt,smartAfter;
+        private long SmartRemaining(){return Math.Max(0L,Interlocked.Read(ref smartAfter)-StandbyClock());}
         private int standbyReads,standbySequence,standbyEpoch=-1;
         private string standbyPhase="off",standbyDetail="";
         private static long StandbyClock(){return (long)(Stopwatch.GetTimestamp()*1000.0/Stopwatch.Frequency);}
@@ -227,7 +266,7 @@ namespace Orbit
             }
             return null;
         }
-        private string StandbyReason(Session s)
+        private string StandbyReason(Session s,bool smart=false)
         {
 #if ORBIT_NATIVE
             if(TimedHandoff)return "proxy";
@@ -239,7 +278,7 @@ namespace Orbit
             if(test)return "idle";
 #endif
             if(s.Uncertain||NetworkPending(s,options))return "changed";
-            if(options.Mode!="global"||s.Automatic||!StandbyPolicy.CanChoose(s.Nodes,s.Selected))return "mode";
+            if((options.Mode!="global"&&(!smart||options.Mode!="rule"))||s.Automatic||!StandbyPolicy.CanChoose(s.Nodes,s.Selected))return "mode";
             if(s.Applied.Dns!="alidns"&&s.Applied.Dns!="cloudflare")return "dns";
             if(!((proxy=="owned"&&touchedProxy)||(proxy=="off"&&!touchedProxy)))return "proxy";
             var link=CurrentTun(s,false);
@@ -249,17 +288,21 @@ namespace Orbit
 #endif
             var panel=Volatile.Read(ref localPanel);
             if(panel!=null&&panel.Open&&panel.Writable)return "busy";
-            return s.Native.StandbyStamp(s.Selected)<0?"busy":"ready";
+            return s.Native.StandbyStamp(s.Selected,options.Mode)<0?"busy":"ready";
         }
 
         private object StandbySnapshot(Session s)
         {
             string reason=StandbyReason(s);
+            string smartReason=reason=="mode"?StandbyReason(s,true):reason;
             lock(standbySync){
                 bool enabled=standby!=null&&s==standby.Owner;
                 bool current=s!=null&&s.Epoch==standbyEpoch;
                 var entries=enabled?standby.Choices.Select(c=>(object)new {profileId=c.Id,node=c.Node}).ToArray():new object[0];
-                return new{enabled,reason,phase=current?standbyPhase:"off",detail=current?standbyDetail:"",
+                long remaining=SmartRemaining();
+                bool smart=enabled&&standby.Smart;
+                if(remaining>0&&!smart&&smartReason=="ready")smartReason="cooldown";
+                return new{enabled,reason,smartReason,smart,smartRemainingMs=remaining,phase=current?standbyPhase:"off",detail=current?standbyDetail:"",
                     continuous=enabled&&standby.Continuous,transfers=enabled?standby.Transfers:0,
                     cooling=enabled&&standby.Cooldown>0,
                     remainingMs=enabled&&standby.Cooldown>0?Math.Max(0L,standby.Cooldown-StandbyClock()):0L,
@@ -275,7 +318,9 @@ namespace Orbit
             lock(standbySync){
                 if(standby==null||(owner!=null&&standby.Owner!=owner))return;
                 if(standbyRun!=null)standbyRun.Revoke();
-                StandbyNote(standby.Owner.Epoch,"off","备用线路已关闭。");
+                if(standby.Smart&&standbyRun!=null&&standbyRun.Committed)
+                    StandbyNote(standby.Owner.Epoch,"switched","已停止切换后的复核，请核对当前线路。",Now());
+                else StandbyNote(standby.Owner.Epoch,"off","备用线路已关闭。");
                 standby=null;
                 standbySequence++;
             }
@@ -324,13 +369,14 @@ namespace Orbit
         private bool StandbyCurrent(StandbyPlan plan,bool verifyLease=true)
         {
             var s=plan.Owner;
-            return StandbyReason(s)=="ready"&&s.Epoch==Volatile.Read(ref epoch)&&
-                s.Native.StandbyStamp(s.Selected)==plan.Stamp&&s.Native.UdpVersion==plan.Version&&
+            return StandbyReason(s,plan.Smart)=="ready"&&options.Mode==plan.Mode&&s.Epoch==Volatile.Read(ref epoch)&&
+                s.Native.StandbyStamp(s.Selected,plan.Mode)==plan.Stamp&&s.Native.UdpVersion==plan.Version&&
                 StandbyProfilesCurrent(plan)&&(!verifyLease||plan.Lease());
         }
         private StandbyPlan PrepareStandbyGrant(Session s,Map msg)
         {
-            if(StandbyReason(s)!="ready"||Volatile.Read(ref busy)!=0||!StandbyUnbound()||
+            bool smart=msg.ContainsKey("smart");
+            if(StandbyReason(s,smart)!="ready"||(smart&&SmartRemaining()>0)||Volatile.Read(ref busy)!=0||!StandbyUnbound()||
                !s.Monitor.CanFreeze)return null; // Includes any older monitor failover.
             var primary=Need(s.ProfileId);
             var identity=new StandbyPolicy.Choice(primary.Id,s.Selected,primary.Revision);
@@ -339,8 +385,8 @@ namespace Orbit
             if(choices==null||proof==null||!StandbyPolicy.Text(primary.Name,80)||
                 ContentDigest(primary.Content)!=s.StartupDigest)return null;
             var plan=new StandbyPlan{Owner=s,Primary=identity,Choices=choices,Lease=proof,
-                Continuous=msg.ContainsKey("continuous"),
-                Stamp=s.Native.StandbyStamp(s.Selected),Version=s.Native.UdpVersion,Network=StandbyNetwork(s)};
+                Continuous=msg.ContainsKey("continuous"),Smart=smart,Mode=options.Mode,
+                Stamp=s.Native.StandbyStamp(s.Selected,options.Mode),Version=s.Native.UdpVersion,Network=StandbyNetwork(s)};
             if(plan.Stamp<0||plan.Network<=0)return null;
             string names="主线路  "+primary.Name+"  /  "+s.Selected+"  ["+primary.Id.Substring(0,8)+"]";
             int n=0;
@@ -359,6 +405,18 @@ namespace Orbit
                     "\n\n验证通过即切换，原连接会断开。原主线排到末尾，不主动切回。冷却 2 分钟后可继续切换。连续三次自动检查均无可用备用时停止。":
                     "\n\n首次验证通过即切换，原连接会断开，授权随即结束。")+
                 "\n不改订阅和下次启动线路。停用备用、手动换线或退出即撤销。";
+            // With two smart backups show the shared profile once, keeping
+            // all three labels visible even at the maximum supported length.
+            if(smart&&choices.Length==2)
+                names="同一订阅  "+primary.Name+"  ["+primary.Id.Substring(0,8)+"]\n主线路  "+identity.Node+
+                    "\n备用 1  "+choices[0].Node+"\n备用 2  "+choices[1].Node;
+            if(smart)plan.Prompt="仅本次会话为默认出口启用一次智能守护？\n\n"+names+
+                "\n\n"+(plan.Mode=="rule"?"规则模式下只调整默认出口，其他分流规则保持不变。":"全局模式下只调整默认出口。")+
+                "\n连续连接失败或手动复核时，通过主线路检查 Google 和 Cloudflare 的 HTTPS 服务。连续两轮均不可达，才验证备用。目标会看到相应代理出口。"+
+                (choices.Length==2?"\n按顺序验证。仅当备用 1 未通过双站检查时才检查备用 2。切换一次后不再尝试其他备用。":"")+
+                "\n可能解析当前配置中其他 Hysteria 2 服务器的域名，不对它们测速。"+
+                "\n备用两站都通过时切换新连接，并再次检测。若两站均失效，仅在原线路两站都恢复后回退。保留原 TCP 连接，相关 UDP 需重建。"+
+                "\n\n不写入下次启动选择。切换后冷却 2 分钟。停止、手动换线或退出即撤销；已切换后停止复核不会切回。";
             if(plan.Prompt.Length>1000)return null;
             return plan;
         }
@@ -427,6 +485,7 @@ namespace Orbit
                     standby=plan;
                     StandbyNote(generation,"armed",plan.Continuous?
                         "本次会话持续守护中。仅在接连失败或手动检查时验证线路。":
+                        plan.Smart&&plan.Choices.Length==2?"两条备用已按顺序就绪。本次会话仅切换一次。":
                         "仅本次会话有效。接连失败时复核，成功切换一次后结束。");
                 }
             }catch{
@@ -438,6 +497,9 @@ namespace Orbit
         private void CheckStandby(Session s)
         {
             if(s==null||exiting||ended)return;
+            long until=Interlocked.Read(ref smartAfter);
+            if(until>0&&until<=StandbyClock()&&Interlocked.CompareExchange(ref smartAfter,0,until)==until)
+                State(); // Restore the button even if no other state changes while idle.
             StandbyPlan plan;
             lock(standbySync){
                 plan=standby;
@@ -490,7 +552,7 @@ namespace Orbit
                     if(manual)StandbyNote(s.Epoch,"paused","网络变化或正在处理其他任务，请稍后再试。");
                     return;
                 }
-                if(!manual&&(StandbyClock()<plan.Next||!s.Native.Trace.StandbyFailures(plan.Since,Now())))return;
+                if(!manual&&(StandbyClock()<plan.Next||!s.Native.Trace.StandbyFailures(plan.Since,Now(),plan.Smart?plan.Stamp:-1)))return;
                 var source=CancellationTokenSource.CreateLinkedTokenSource(life,s.Token);
                 source.CancelAfter(60000);
                 run=new StandbyRun{Plan=plan,Manual=manual,Started=Now(),Network=network,
@@ -506,9 +568,9 @@ namespace Orbit
         {
             run.Token.ThrowIfCancellationRequested();
             var s=run.Plan.Owner;
-            if(run.Cancelled||run.Committed||StandbyNetwork(s)!=run.Network||
+            if(run.Cancelled||(run.Committed&&!run.Plan.Smart)||StandbyNetwork(s)!=run.Network||
                (switching?Volatile.Read(ref busy)==0||work!="standby":Volatile.Read(ref busy)!=0)||
-               s.Native.Trace.StandbyRecovered(run.Started))throw new OperationCanceledException();
+               (!run.Committed&&s.Native.Trace.StandbyRecovered(run.Started,run.Plan.Smart?run.Plan.Stamp:-1)))throw new OperationCanceledException();
             if(!StandbyCurrent(run.Plan)){
 #if ORBIT_COMPAT
                 if(run.Plan.Continuous&&s.Native.WorkerRecoveryPending)throw new OperationCanceledException();
@@ -526,6 +588,74 @@ namespace Orbit
             if(IsStandbyFixture)return StandbyFixture(engine,selected,ct);
 #endif
             return engine.CheckStandbyPair(selected,stamp,ct);
+        }
+        private void RequireUplink(StandbyRun run)
+        {
+            if(String.IsNullOrEmpty(run.Uplink)||!StandbyUnbound()||StandbyUplink()!=run.Uplink)
+                throw new OperationCanceledException();
+        }
+        private async Task<int> SmartPair(StandbyRun run,string leaf,bool switching)
+        {
+            RequireStandbyRun(run,switching);
+            RequireUplink(run);
+            RequireStandbyRun(run,switching);
+            var engine=run.Plan.Owner.Native;
+            int hits;
+#if STANDBY_QA
+            if(IsStandbyFixture)hits=await StandbyFixture(engine,leaf,run.Token).ConfigureAwait(false);
+            else
+#endif
+            hits=await engine.CheckSmartPair(leaf,run.Token).ConfigureAwait(false);
+            RequireUplink(run);
+            RequireStandbyRun(run,switching);
+            if(hits<0||hits>2)throw new OperationCanceledException();
+            return hits;
+        }
+        // The monitor, manual route commands and the engine each have their
+        // own serialization domain. No network wait occurs inside any of them.
+        private async Task SwapSmart(StandbyRun run,StandbyPolicy.Choice target)
+        {
+            var plan=run.Plan;var s=plan.Owner;
+            await s.Route.WaitAsync(run.Token).ConfigureAwait(false);
+            try{
+                RequireUplink(run);
+                lock(standbySync){
+                    RequireStandbyRun(run,true);
+                    if(run.Committed&&s.Native.Trace.StandbyRecovered(run.Started,plan.Stamp))
+                        throw new OperationCanceledException();
+                    plan.Stamp=s.Native.SmartSwap(plan.Mode,plan.Primary.Node,target.Node,
+                        plan.Stamp,plan.Version,run.Token);
+                    s.Selected=target.Node;
+                    run.Committed=true;
+                    plan.Primary=target;
+                    Interlocked.Exchange(ref smartAfter,StandbyClock()+StandbyPolicy.CooldownMs);
+                    StandbyNote(s.Epoch,"verifying","已切换默认出口，正在复核备用线路。",Now());
+                }
+            }finally{s.Route.Release();}
+            s.Monitor.RouteChanged();
+        }
+
+        private async Task<string> VerifySmart(StandbyRun run)
+        {
+            var plan=run.Plan;var original=plan.Primary;
+            await SwapSmart(run,run.Candidate).ConfigureAwait(false);
+            State();
+            int pause=StandbyPolicy.DelayMs;
+#if STANDBY_QA
+            if(IsStandbyFixture)pause=1;
+#endif
+            await Task.Delay(pause,run.Token).ConfigureAwait(false);
+            int result=await SmartPair(run,run.Candidate.Node,true).ConfigureAwait(false);
+            if(result==2)return "已切换至备用线路，两项 HTTPS 复核均通过。本次守护已结束。";
+            if(result==1)return "已切换至备用线路，仅一项 HTTPS 复核通过，请检查网络。";
+            // A successful new user flow is stronger evidence than the two
+            // probe targets. Never rewind it just because the targets failed.
+            if(plan.Owner.Native.Trace.StandbyRecovered(run.Started,plan.Stamp))
+                return "备用线路仍有成功连接，检测站点不可达，请核对网络。";
+            if(await SmartPair(run,original.Node,true).ConfigureAwait(false)!=2)
+                return "备用线路复核未通过，原线路也未完全恢复，已保留备用线路，请手动检查。";
+            await SwapSmart(run,original).ConfigureAwait(false);
+            return "备用线路复核未通过，原线路两项检测已恢复，已回退至原线路。";
         }
         private async Task PrepareStandbyCommit(StandbyRun run,Session candidate)
         {
@@ -549,7 +679,7 @@ namespace Orbit
             var plan=run.Plan;
             if(!plan.Continuous)return null;
             return new StandbyPlan{
-                Continuous=true,Owner=candidate,Primary=run.Candidate,Lease=plan.Lease,
+                Continuous=true,Mode=plan.Mode,Owner=candidate,Primary=run.Candidate,Lease=plan.Lease,
                 Choices=plan.Choices.Where(c=>!c.Same(run.Candidate)).Concat(new[]{plan.Primary}).ToArray(),
                 Stamp=run.CandidateStamp,Version=run.CandidateVersion,PreviousEpoch=plan.Owner.Epoch,
                 Transfers=plan.Transfers+1
@@ -588,9 +718,17 @@ namespace Orbit
                 State();
                 RequireStandbyRun(run,false);
                 run.Uplink=StandbyUplink();
-                if(String.IsNullOrEmpty(run.Uplink)||!StandbyUnbound())throw new OperationCanceledException();
+                if(String.IsNullOrEmpty(run.Uplink)||!StandbyUnbound()){
+                    detail="未找到稳定的本机网络出口，已暂停检测，未切换线路。";
+                    return;
+                }
                 Func<Task<int>> check=async delegate{
-                    last=await ProbeStandby(s.Native,plan.Primary.Node,plan.Stamp,run.Token).ConfigureAwait(false);
+                    if(plan.Smart)last=await SmartPair(run,plan.Primary.Node,false).ConfigureAwait(false);
+                    else{
+                        RequireUplink(run);
+                        last=await ProbeStandby(s.Native,plan.Primary.Node,plan.Stamp,run.Token).ConfigureAwait(false);
+                        RequireUplink(run);
+                    }
                     return last;
                 };
                 int pause=StandbyPolicy.DelayMs;
@@ -613,6 +751,20 @@ namespace Orbit
                     RequireStandbyRun(run,true);
                     if(!StandbyUnbound()||StandbyUplink()!=run.Uplink)throw new OperationCanceledException();
                     run.Candidate=target;run.CandidateStamp=-1;
+                    if(plan.Smart){
+                        bool dual=plan.Choices.Length==2;
+                        bool second=dual&&target==plan.Choices[1];
+                        if(second){
+                            lock(standbySync)if(standby==plan)
+                                StandbyNote(s.Epoch,"switching","备用 1 未通过双站检查，正在验证备用 2。");
+                            State();
+                        }
+                        if(await SmartPair(run,target.Node,true).ConfigureAwait(false)!=2)continue;
+                        detail=await VerifySmart(run).ConfigureAwait(false);
+                        if(dual)detail=(second?"备用 2 · ":"备用 1 · ")+detail;
+                        phase="switched";
+                        return;
+                    }
                     var copy=Need(target.Id);
                     if(copy.Revision!=target.Revision)throw new OperationCanceledException();
                     copy.Selected=target.Node;
@@ -628,18 +780,28 @@ namespace Orbit
                     }
                 }
                 consumed=true;
-                phase="error";detail="备用线路未通过验证，已保留原线路。";
+                phase="error";detail=plan.Smart&&plan.Choices.Length==2?
+                    "两条备用均未通过双站检查，已保留原线路。":"备用线路未通过验证，已保留原线路。";
             }catch(OperationCanceledException){
                 if(run.Token.IsCancellationRequested&&!run.Cancelled&&!run.Committed)
                     detail="本次检查超时，已保留原线路。";
             }catch{
                 phase="error";detail="无法完整核对线路，未切换。";
             }finally{
+                bool notify=false;
                 lock(standbySync){
                     if(standbyRun==run){
                         standbyRun=null;
                         if(standby==plan){
                             plan.Since=Now();
+                            if(plan.Smart&&run.Committed){
+                                standby=null;standbySequence++;
+                                if(phase!="switched"){
+                                    phase="switched";
+                                    detail="已调整默认出口，网络或线路变化中，复核未完成，请核对当前线路。";
+                                }
+                                notify=true;
+                            }
                             if(phase=="armed"&&last==2)plan.Attempts=0;
                             if(!run.Manual&&consumed&&++plan.Attempts>=StandbyPolicy.Limit){
                                 standby=null;standbySequence++;
@@ -651,7 +813,10 @@ namespace Orbit
                 }
                 run.Source.Dispose();
                 if(claimed){work="";Interlocked.Exchange(ref busy,0);}
-                if(!ended&&!exiting)State();
+                if(!ended&&!exiting){
+                    State();
+                    if(notify)Message(detail);
+                }
             }
         }
     }

@@ -206,13 +206,13 @@ namespace Orbit
         // Finish the routing change under gate. Select precisely the old flows
         // whose path traversed a changed selector. A mode change invalidates
         // the routing policy itself. Always refresh affected UDP bindings.
-        private Flow[] Changed(HashSet<string> selectors)
+        private Flow[] Changed(HashSet<string> selectors,bool keepTcp=false)
         {
 #if ORBIT_LAN
             RevokeLan();
 #endif
             long change=++revision;
-            bool tcp=CloseOld;
+            bool tcp=CloseOld&&!keepTcp;
             if(selectors==null){
                 if(tcp)modeTcpChange=change;
                 UdpVersion=new object();
@@ -452,7 +452,15 @@ namespace Orbit
                 // must send exactly the original authenticated destination IP.
                 result.Host=host;
 #endif
-                if(probe!=null)probe.Protocol=result.Node==null?"direct":(string)result.Node["type"];
+                if(probe!=null){
+                    probe.Protocol=result.Node==null?"direct":(string)result.Node["type"];
+                    // Eligibility for a default-exit health trigger. Store no
+                    // rule payload, server, host or node name in the journal.
+                    if(result.Node!=null&&result.Chain.Length==2&&
+                       ((selectedMode=="rule"&&result.Chain[1]=="ORBIT")||
+                        (selectedMode=="global"&&result.Chain[1]=="GLOBAL")))
+                        probe.DefaultRevision=result.Revision;
+                }
                 if(network=="udp"&&result.Node!=null&&!udpReady.Contains(result.Name))throw new IOException("所选协议没有可用的 UDP 出口。");
                 result.Rule=kind;
                 result.Payload=decision==null?"":decision.Payload;
@@ -469,6 +477,7 @@ namespace Orbit
             return to.Node==null?dial.ConnectAsync(to.Resolved==null?to.Host:to.Resolved.ToString(),destination,ct):
                 NativeCapabilities.OpenAsync(TransportFor(to),to.Host,destination,ct,dial);
         }
+        partial void CountAppDial(string app,long began,Exception error);
         internal async Task<Stream> Open(string host,int destination,string kind,IPEndPoint local,CancellationToken ct)
         {
             var probe=new NativeTrace.Attempt();
@@ -485,7 +494,15 @@ namespace Orbit
             lock(gate)entered=pin;
 #endif
             var to=await Decide(host,destination,"tcp",local,ct,probe).ConfigureAwait(false);
-            var stream=await Connect(to,destination,ct).ConfigureAwait(false);
+            // Count only completed outbound TCP dials, not policy rejections,
+            // shutdown or user-cancelled work. Keep no destination metadata.
+            var began=Stopwatch.GetTimestamp();
+            Stream stream;
+            try {stream=await Connect(to,destination,ct).ConfigureAwait(false);}
+            catch(Exception e){
+                if(Running&&!ct.IsCancellationRequested)CountAppDial(to.Process,began,e);
+                throw;
+            }
             try {
                 ct.ThrowIfCancellationRequested();
                 var relay=new Flow(this,to,stream,"tcp");
@@ -497,6 +514,7 @@ namespace Orbit
 #endif
                     live.Add(relay.Key,relay);
                 }
+                CountAppDial(to.Process,began,null);
                 return relay;
             } catch {stream.Dispose();throw;}
         }

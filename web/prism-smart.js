@@ -1,0 +1,258 @@
+'use strict';
+// The view has no authority to probe or switch. Every write uses the native review flow.
+window.PrismSmart=({root,client,model,btn,make,icon,nice,action,notify,post,schedule,ranker,lineCheck,read})=>{
+  const entry=btn('pm-navrow sm-entry','smart','智能连接');
+  entry.innerHTML=icon('branches',21);entry.append('智能连接');entry.hidden=true;
+  entry.setAttribute('aria-haspopup','dialog');
+  const el=(tag,cls,text)=>make(tag,'sm-'+cls,text);
+  const glyph=(name,size=19)=>{const s=el('span','glyph');s.innerHTML=icon(name,size);return s};
+  const button=(type,text,run)=>{
+    const b=el('button',type,text);b.type='button';
+    b.onclick=e=>{e.stopPropagation();if(b.isConnected&&box.open&&available())run()};return b;
+  };
+  const box=make('dialog','pm-smart'),head=el('header','head'),tabs=el('div','tabs'),body=el('div','body'),foot=el('footer','foot');
+  const title=el('h2','title','智能连接'),close=button('close','',()=>dismiss());
+  title.id='pmSmartTitle';box.setAttribute('aria-labelledby',title.id);close.setAttribute('aria-label','关闭智能连接');
+  close.append(glyph('close',16));head.append(glyph('branches',22),title,close);
+  const modes={daily:'日常',stable:'稳定',fast:'低延迟'};
+  const hints={daily:'兼顾成功率、延迟和波动',stable:'优先成功率和低波动',fast:'优先较低的典型延迟'};
+  const reasons={idle:'启动星轨内核后才能选择备用线路。',mode:'请选择规则或全局模式，并手动指定一条固定主线。',changed:'请先确认当前出口并应用待生效的配置。',dns:'请在网络设置中使用阿里公共 DNS 或 Cloudflare 加密 DNS。',proxy:'当前系统代理不归星轨管理，请先核对代理归属。',tun:'请先结束 TUN 或自检。',lan:'请先关闭局域网共享。',busy:'请等待正在进行的操作完成。',cooldown:'正在冷却，结束后可再次开启。'};
+  const phases={armed:'正在守护',checking:'正在检测',switching:'切换中',verifying:'切换后复核',paused:'已暂停',switched:'已切换',error:'需要检查',cooldown:'冷却中'};
+  let shown=false,mode='daily',tab='rank',restore=null,sig='',stamp='',draft=[],proposal='',query='',timer=0,pending=null,limit=5,more=false;
+  const available=()=>{const s=client.state;return !!(shown&&s&&!s.parallel&&!s.runtimeMissing&&!s.libraryClosed&&!s.readOnly&&!s.testing&&!s.fault&&!client.private&&!s.private&&s.profiles?.length)};
+  const identity=s=>JSON.stringify([s.epoch,s.running,s.mode,s.lease,s.applied?.dns,s.tun?.active,s.profileId,s.selected,s.defaultTarget,s.route,s.defaultPath,s.changedProfile,s.networkRecovery?.generation,s.profiles.map(p=>[p.id,p.revision,p.updated])]);
+  const trend=window.PrismTrend({body,foot,el,button,glyph,model,read,nice,lineCheck,compare,
+    activity:()=>{dismiss(false);action('activity',{dataset:{kind:'1'}})},
+    showHealth:()=>{dismiss(false);action('health')}});
+  for(const [key,label] of [['rank','线路推荐'],['trend','线路趋势'],['guard','智能调度']]){
+    const b=button('tab',label,()=>{if(tab!==key){tab=key;draw(true);body.scrollTop=0}});
+    b.dataset.tab=key;tabs.append(b);
+  }
+  box.append(head,tabs,body,foot);root.append(box);
+  function dismiss(back=true){
+    clearInterval(timer);timer=0;trend.reset();
+    if(box.open)box.close();
+    body.replaceChildren();foot.replaceChildren();draft=[];proposal=query=stamp=sig='';more=false;limit=5;
+    if(back&&restore?.isConnected)restore.focus({preventScroll:true});
+    restore=null;schedule('smart');
+  }
+  function open(initial='rank'){
+    if(!available()){notify('请在主窗口打开配置，并退出隐私模式。','warn');return}
+    if(document.querySelector('dialog[open]'))return;
+    restore=document.activeElement;tab=initial==='trend'?'trend':'rank';stamp=identity(client.state);
+    draw(true);box.showModal();tabs.querySelector('[aria-pressed=true]').focus({preventScroll:true});
+    timer=setInterval(()=>draw(),3000);schedule('smart');
+  }
+  const titleFor=r=>nice(r.name)||r.name;
+  const metric=(val,suffix='')=>Number.isFinite(val)?Number(val.toFixed(1))+suffix:'—';
+  function hero(heading,primary,detail,value,symbol){
+    const card=el('section','hero'),ring=el('div','ring'),copy=el('div','copy');
+    if(Number.isFinite(value)){
+      ring.style.setProperty('--pct',Math.round(value)+'%');
+      ring.append(el('strong','grade',String(Math.round(value))),el('small','pts','综合分'));
+    }else{ring.classList.add('sm-blank');ring.append(glyph(symbol,32))}
+    const h=el('h3','name',primary);h.title=primary;
+    copy.append(el('span','kicker',heading),h,el('p','detail',detail));card.append(ring,copy);body.append(card);
+    return copy;
+  }
+  function choose(item){
+    const now=ranker.rank(mode),r=now.rows.find(v=>v.row.key===item.row.key);
+    if(stamp!==identity(client.state)||!r?.eligible||r.at!==item.at||r.score!==item.score||model().busy||!r.row.available){
+      notify('检测结果或线路已变化，请重新核对。','warn');draw(true);return;
+    }
+    dismiss(false);action('pick',{dataset:{key:r.row.key}});
+  }
+  function compare(){
+    dismiss();lineCheck.open(true);
+  }
+  function reasonFor(best,rows){
+    const active=rows.find(v=>v.row.active&&v.eligible);
+    if(active&&best!==active){
+      const delta=active.delay-best.delay,jitter=active.jitter-best.jitter;
+      const gain=Number((best.success-active.success).toFixed(1));
+      const gains=[gain>0?'成功率高 '+gain+' 个百分点':'',delta>0?'中位延迟低 '+delta+' ms':'',jitter>0?'波动小 '+jitter+' ms':''].filter(Boolean);
+      if(gains.length)return '与当前线路相比，'+gains.slice(0,2).join('，')+'。';
+    }
+    return best.ok+' 次检测通过 · '+hints[mode];
+  }
+  function renderRank(data){
+    const {best,rows,source,ready}=data;
+    const choices=el('div','choices');choices.setAttribute('role','group');choices.setAttribute('aria-label','评分偏好');
+    for(const [k,n] of Object.entries(modes)){
+      const b=button('mode',n,()=>{mode=k;draw(true);body.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true})});
+      b.setAttribute('aria-pressed',String(k===mode));b.title=hints[k];choices.append(b);
+    }
+    body.append(choices);
+    const measured=rows.filter(x=>x.samples>0);
+    if(best){
+      const c=hero(best.row.active?'当前线路 · 推荐保留':'推荐线路 · '+best.row.source,titleFor(best.row),reasonFor(best,rows),best.score,'pulse');
+      const stats=el('div','metrics');
+      for(const [v,k] of [[metric(best.success,'%'),'成功率'],[metric(best.delay,' ms'),'中位延迟'],[metric(best.jitter,' ms'),'波动']]){
+        const t=el('div','metric');t.append(el('b','val',v),el('small','lbl',k));stats.append(t);
+      }
+      c.append(stats);
+    }else{
+      hero(hints[mode],measured.length?'暂无可靠推荐':'先做一次三轮对比',measured.length?(data.note||'本次样本不足，或线路未达到推荐条件。'):'选几条常用线路，点「开始检测」。测完会列出推荐顺序，当前连接保持不变。',null,'pulse');
+    }
+    const meta=el('div','legend');meta.append(el('strong','source',source||'本机实测'),el('span','count',ready+' 条符合推荐条件'));body.append(meta);
+    for(const item of measured.slice(0,limit)){
+      const r=item.row,line=el('div','line'),copy=el('div','copy'),name=el('strong','label',titleFor(r)+(r.active?' · 当前':''));
+      name.title=r.name+' · '+r.source;copy.append(name,el('span','sub',r.source+' · '+item.ok+'/'+item.samples+' 成功 · '+metric(item.delay,' ms')));
+      if(!item.eligible)copy.append(el('small','reason',item.reason));
+      const points=el('b','points',metric(item.score));line.title=item.reason||'';line.append(points,copy);
+      if(item.eligible&&!r.active){const b=button('use',r.id===client.state.profileId&&model().running&&client.state.mode!=='direct'?'切换':'预选',()=>choose(item));b.disabled=model().busy;b.setAttribute('aria-label',b.textContent+' '+r.name+' · '+r.source);line.append(b)}
+      body.append(line);
+    }
+    if(measured.length>limit)body.append(button('more','再看 '+Math.min(measured.length-limit,10)+' 条',()=>{limit+=10;draw(true)}));
+    const disclosure=el('details','about'),summary=el('summary','method','评分依据 · '+hints[mode]);
+    disclosure.open=more;disclosure.ontoggle=()=>{if(disclosure.isConnected)more=disclosure.open};
+    disclosure.append(summary,el('p','detail','只比较本机测量。优先使用 5 分钟内同批优选结果，历史取当前配置最近 24 小时，最近一次需在 15 分钟内。分数参考成功率、典型延迟、波动和高延迟，不代表带宽、丢包率或游戏体验。'));
+    body.append(disclosure);
+    const go=button('primary',measured.length?'重新对比':'选择线路测速',compare);go.disabled=!lineCheck.available()||model().busy;
+    foot.append(el('span','note',best?'按当前模式使用，切换前会请你确认':'测速前可调整线路和站点'),go);
+  }
+  function candidates(s){
+    const m=model(),revision=s.profiles?.find(x=>x.id===s.profileId)?.revision;
+    if(!s.running||s.changedProfile||s.uncertain||!revision||m.loading||!['global','rule'].includes(s.mode))return [];
+    return m.rows.filter(r=>r.id===s.profileId&&r.revision===revision&&!r.active&&r.name!==s.selected&&
+      r.name!==m.current?.name&&r.available&&r.name&&r.name.length<=160);
+  }
+  const planKey=items=>JSON.stringify(items.map(x=>[x.row.key,x.row.revision,x.score,x.at]));
+  function send(which){
+    const s=client.state,x=s.standby;
+    if(pending||stamp!==identity(s)||!x||document.hidden||s!==model().s)return;
+    const msg={type:'standby',action:which,epoch:s.epoch};
+    if(which==='arm'){
+      const rows=candidates(s),ordered=draft.map(k=>rows.find(r=>r.key===k));
+      if(x.smartReason!=='ready'||x.enabled||model().busy||!ordered.length||ordered.length>2||
+        ordered.some(r=>!r)||new Set(draft).size!==draft.length||['waiting','checking'].includes(s.networkRecovery?.phase))return;
+      if(proposal&&proposal!==planKey(window.PrismScore.plan(ranker.rank(mode),rows))){
+        draft=[];proposal='';draw(true);notify('评分已变化，请重新核对调度顺序。','warn');return;
+      }
+      const [r,b]=ordered;
+      Object.assign(msg,{smart:true,firstProfile:r.id,firstNode:r.name,firstRevision:r.revision,
+        secondProfile:b?.id||'',secondNode:b?.name||'',secondRevision:b?.revision||0});
+    }else if(!x.enabled||!x.smart||which!=='stop')return;
+    pending={s,until:Date.now()+35000};draw(true);post(msg);
+  }
+  function renderGuard(s,x,data,plan){
+    const on=x?.enabled,light=on&&x.smart,waiting=['waiting','checking'].includes(s.networkRecovery?.phase),
+      ready=!on&&x?.smartReason==='ready'&&!waiting,rows=candidates(s);
+    const canPlan=!on&&rows.length>0;
+    const note=waiting?'换网检查中，等待网络稳定。':reasons[x?.smartReason]||'当前运行环境暂不支持智能守护。';
+    const names=['当前主线','第一备线','第二备线'];
+    const block=el('section','flow'),headline=el('div','headline'),path=el('div','path');
+    const status=light?phases[x.phase]||'正在守护':on?'备用线路已开启':ready?'待确认':'仅预览';
+    headline.append(glyph('branches',19),el('strong','headname','智能守护'),el('span','phase',status));
+    block.dataset.state=light?'on':ready?'ready':'hold';
+    block.append(headline,path,el('p','explain',on&&!light?'请到「备用线路」中查看已授权的任务。':
+      '主线连续两轮双站检测都失败时，依次检查备线。切换到首条双站都通过的线路，再复核一次。'));
+    body.append(block);
+    if(!ready&&!on)body.append(el('p','status',note));
+    if(x?.detail)body.append(el('p','status',x.detail));
+    const score=new Map(data.rows.filter(i=>i.eligible).map(i=>[i.row.key,i]));
+    function renderPath(){
+      path.replaceChildren();
+      const active=model().current;
+      const selected=on?(x.choices||[]).map(c=>({name:c.node})):draft.map(k=>rows.find(r=>r.key===k));
+      [active||{name:s.selected},selected[0],selected[1]].forEach((r,i)=>{
+        const tile=el('div','tile'),id=el('span','position',names[i]);
+        const name=r?.name,main=el('strong','node',name?(nice(name)||name):i===2?'可选':i?'未选择':'未指定');
+        if(name)main.title=name;
+        const value=score.get(r?.key);
+        const detail=value?value.score+' 分 · '+value.delay+' ms':i===0?(s.mode==='rule'?'规则模式':s.mode==='direct'?'直连模式':'全局模式'):name?(on?'已授权':'手动选择'):i===2?'第一条未通过时':'优先验证';
+        tile.dataset.kind=i===0?'main':name?'reserve':'empty';
+        tile.append(id,main,el('small','stat',detail));path.append(tile);
+      });
+    }
+    renderPath();
+    if(canPlan){
+      const input=el('input','search'),list=el('div','list'),bar=el('div','tools'),hint=el('p','hint');
+      const pick=button('primary','核对并开启',()=>send('arm'));
+      const compareLines=button('measure','三轮对比',compare);
+      compareLines.disabled=!lineCheck.available()||model().busy;
+      const suggest=button('suggest','按实测排序',()=>{
+        if(!plan.length||stamp!==identity(client.state))return;
+        const latest=window.PrismScore.plan(ranker.rank(mode),candidates(client.state));
+        if(planKey(plan)!==planKey(latest)){draw(true);return}
+        proposal=planKey(plan);draft=plan.map(x=>x.row.key);query=input.value='';paint();
+      });
+      const flip=button('swap','交换顺序',()=>{draft.reverse();proposal='';paint()});
+      suggest.disabled=!plan.length||model().busy||!!pending;bar.append(suggest,flip,compareLines);
+      hint.setAttribute('role','status');
+      input.type='search';input.placeholder='搜索同一订阅的备线';input.setAttribute('aria-label','搜索备用线路');input.value=query;input.maxLength=100;
+      const expired=!!proposal&&proposal!==planKey(plan);
+      if(expired||draft.some(k=>!rows.some(r=>r.key===k))){draft=[];proposal=''}
+      const paint=()=>{
+        const y=list.scrollTop;list.replaceChildren();renderPath();
+        const matches=rows.filter(r=>r.name.toLowerCase().includes(query.toLowerCase())).sort((a,b)=>
+          Number(b.name.toLowerCase()===query.toLowerCase())-Number(a.name.toLowerCase()===query.toLowerCase())||
+          (draft.includes(a.key)?draft.indexOf(a.key):2)-(draft.includes(b.key)?draft.indexOf(b.key):2)||(score.get(b.key)?.score??-1)-(score.get(a.key)?.score??-1));
+        for(const r of matches.slice(0,40)){
+          const pos=draft.indexOf(r.key),b=button('option','',()=>{
+            if(pos<0&&draft.length>=2)return;
+            proposal='';if(pos>=0)draft.splice(pos,1);else draft.push(r.key);
+            paint();const choice=list.querySelector('[data-line="'+r.key+'"]');if(choice){choice.focus({preventScroll:true});if(pos<0)list.scrollTop=0}
+          });
+          b.dataset.line=r.key;b.setAttribute('aria-pressed',String(pos>=0));b.title=r.name;
+          b.disabled=!!pending||pos<0&&draft.length>=2;
+          b.append(el('span','num',pos<0?'+':String(pos+1)),el('span','label',r.name));
+          if(score.has(r.key))b.append(el('small','score',score.get(r.key).score+' 分'));
+          list.append(b);
+        }
+        if(!matches.length)list.append(el('p','detail','未找到可用的备用线路。'));
+        if(matches.length>40)list.append(el('p','detail','显示前 40 条，输入名称可缩小范围。'));
+        list.scrollTop=y;
+        hint.textContent=proposal?modes[mode]+'偏好 · '+data.source+'。第二备线分差在 4 分内时，优先选择与第一备线不同地区的线路。':
+          draft.length===2?'已选两条。点击已选线路可移除，也可以交换顺序。':
+          draft.length?'可以再选一条，也可以只保留一条。':expired?'实测数据已更新，请重新选择。':
+          plan.length?'按实测生成建议，或依次点选一至两条备线。':'暂无足够的同订阅实测数据，可手动选择一至两条备线。';
+        flip.disabled=draft.length!==2||!!pending;
+        pick.disabled=!ready||!!pending||model().busy||!draft.length;
+      };
+      input.oninput=()=>{query=input.value;list.scrollTop=0;paint()};paint();body.append(bar,hint,input,list);
+      if(ready)foot.append(el('span','note','仅本次会话 · 双站检测需另行确认'),pick);
+    }
+    if(light){
+      const b=button('secondary','停止守护',()=>send('stop'));b.disabled=!!pending;
+      foot.append(el('span','note',x.phase==='verifying'?'停止复核将保留新线路':'停止后不再自动切换'),b);
+    }else if(!ready||!canPlan){
+      const key=on?'standby':x?.smartReason==='proxy'?'center':x?.smartReason==='dns'?'editNetwork':waiting?'health':'settings';
+      const label={standby:'查看备用线路',center:'接管与诊断',editNetwork:'网络设置',health:'网络健康',settings:'打开设置'};
+      foot.append(el('span','note',canPlan?'预览不会启用守护，关闭后清空':'不会自动修改系统代理或 DNS'),button('secondary',label[key],()=>{dismiss(false);action(key)}));
+    }
+    if(pending)foot.querySelector('.sm-note').textContent='等待本机确认…';
+  }
+  function draw(force=false){
+    if(!available()){if(box.open)dismiss(false);return}
+    const s=client.state,x=s.standby,now=identity(s);
+    if(now!==stamp||x?.enabled){draft=[];proposal=query='';stamp=now}
+    if(pending&&(pending.s!==s||Date.now()>pending.until))pending=null;
+    box.dataset.page=tab;
+    if(tab==='trend'){
+      for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.tab===tab));
+      sig='';trend.draw(s,now,force);return;
+    }
+    trend.reset();
+    const data=ranker.rank(mode),plan=tab==='guard'?window.PrismScore.plan(data,candidates(s)):[];
+    const next=JSON.stringify([stamp,tab,mode,model().busy,model().loading,!!pending,
+      tab==='rank'?[data.source,data.ready,data.note,data.best?.row.key,data.rows.filter(v=>v.samples>0).map(v=>[v.row.key,v.at,v.score,v.eligible,v.reason,v.row.active])]:
+      [x?.smartReason,x?.enabled,x?.phase,x?.smart,x?.detail,x?.choices,s.networkRecovery?.phase,model().rows.length,planKey(plan),data.source,data.rows.filter(v=>v.eligible).map(v=>[v.row.key,v.score,v.delay])]]);
+    if(!force&&sig===next)return;
+    const top=body.scrollTop,listTop=body.querySelector('.sm-list')?.scrollTop||0,active=document.activeElement,wasSearch=active?.classList.contains('sm-search');
+    sig=next;body.replaceChildren();foot.replaceChildren();
+    for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.tab===tab));
+    if(tab==='rank')renderRank(data);else renderGuard(s,x,data,plan);
+    body.scrollTop=top;if(listTop&&body.querySelector('.sm-list'))body.querySelector('.sm-list').scrollTop=listTop;
+    if(wasSearch)body.querySelector('.sm-search')?.focus({preventScroll:true});
+  }
+  function sync(enabled){
+    shown=enabled;entry.toggleAttribute('hidden',!available());
+    const armed=client.state?.standby?.smart&&client.state.standby.enabled?'1':'0';
+    if(entry.dataset.armed!==armed)entry.dataset.armed=armed;
+    if(box.open)draw();
+  }
+  box.addEventListener('cancel',e=>{e.preventDefault();dismiss()});
+  box.addEventListener('close',()=>{if(timer&&!box.open)dismiss(false)});
+  return {open,entry,sync};
+};

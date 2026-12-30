@@ -47,12 +47,16 @@ window.PrismProfessional=function({art,icon,chart,map,read,openOverview,toggleTh
   const search=id('openCommands');glyph(search,'search','快捷搜索',19,'搜索工具与操作　Ctrl+K');
   const shortcut=make('kbd','pp-hotkey');shortcut.textContent='Ctrl K';shortcut.setAttribute('aria-hidden','true');search.append(shortcut);
   bottom.append(settings,minimize);
-  rail.append(brand,heading,nav,bottom);
+  rail.append(brand,nav,bottom);
   const handoff=key('ppCenter','pp-round','接管与诊断');handoff.hidden=true;
-  handoff.innerHTML=icon('shield',19);handoff.onclick=()=>openCenter('transfer');
+  glyph(handoff,'shield','接管与诊断',19);handoff.onclick=()=>openCenter('transfer');
   const hub=key('ppHub','pp-round','控制中心');hub.hidden=true;
-  hub.innerHTML=icon('hub',19);hub.onclick=()=>openHub();
-  bar.replaceChildren(search,hub,handoff,night);header.replaceChildren(shade,rail,controls,toggle,back,bar);
+  glyph(hub,'hub','控制中心',19);hub.onclick=()=>openHub();
+  bar.replaceChildren(search,hub,handoff,night);header.replaceChildren(shade,rail,controls,toggle,back,heading,bar);
+  for(const [panel,g] of [['traffic','pulse'],['regions','globe']]){
+    const label=id('dataPanels').querySelector('.'+panel+' .panel-title h2');
+    if(label)label.insertAdjacentHTML('afterbegin',icon(g,20));
+  }
   const icons=new Map();
   for(const node of id('regionRows').querySelectorAll('.code')){
     const code=node.textContent.trim();icons.set(node,art.destination({code,name:''}));

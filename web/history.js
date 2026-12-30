@@ -774,6 +774,11 @@
       // assessment. Keep only the most recent sixteen readings, including
       // unsuccessful probes. Buckets can be inserted out of time order.
       const remember=(q,at,delay)=>{
+        // Only the selected line can request a timeline. Its points pass
+        // through the same retention, spelling and identity checks as scoring.
+        if(withTrend==='timeline'&&names.length===1){
+          (q.timeline||(q.timeline=[])).push([at,delay]);return;
+        }
         const list=q.recent||(q.recent=[]);
         if(list.length===16&&at<list[0][0])return;
         let i=list.length;
@@ -782,7 +787,8 @@
         if(list.length>16)list.shift();
       };
       const trend=(result,q)=>{
-        if(withTrend)result.trend=(q.recent||[]).map(p=>p[1]);
+        if(withTrend==='timeline'&&names.length===1)result.timeline=q.timeline||[];
+        else if(withTrend)result.trend=(q.recent||[]).map(p=>p[1]);
         return result;
       };
       const result = new Map(), targets = new Map();

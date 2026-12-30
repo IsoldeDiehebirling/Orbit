@@ -18,7 +18,7 @@ namespace Orbit
     internal static class UpdateRestartTest
     {
         private static int passed;
-        private static readonly Version Running=new Version(6,0,1,0);
+        private static readonly Version Running=new Version(6,7,9,0);
         private static readonly string Local=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
             "restart-test-"+Guid.NewGuid().ToString("N"));
 
@@ -93,11 +93,11 @@ namespace Orbit
             using(var baseline=new UpdateRestart(Local,new Version(5,3,0,0),delegate {throw new IOException();}))
                 Check(baseline.Prepare("6.0.0",Hash(first)),"pin the initial 6.0.0 image above a 5.3.0 baseline");
             Check(CanReplace(first,false),"disposing a simulated transition unpins the image without launching it");
-            string path=Fixture("6.0.2","Orbit5","6.0.2.0");
+            string path=Fixture("6.7.10","Orbit5","6.7.10.0");
             string folder=Path.GetDirectoryName(path),hash=Hash(path);
-            string wrong=Fixture("6.0.3","Orbit5","6.0.2.0");
-            string renamed=Fixture("6.0.4","Unrelated","6.0.4.0");
-            string file=Destination("6.0.5");
+            string wrong=Fixture("6.7.11","Orbit5","6.7.10.0");
+            string renamed=Fixture("6.7.12","Unrelated","6.7.12.0");
+            string file=Destination("6.7.13");
             Directory.CreateDirectory(Path.GetDirectoryName(file));
             File.WriteAllText(file,"not an executable");
             int launches=0;
@@ -110,46 +110,46 @@ namespace Orbit
             };
             // A valid file and its exact digest cannot authorize a same-version
             // restart, a downgrade or an alias for the installed location.
-            foreach(var running in new[]{new Version(6,0,2),new Version(6,0,2,0),new Version(6,0,3,0)})
+            foreach(var running in new[]{new Version(6,7,10),new Version(6,7,10,0),new Version(6,7,11,0)})
                 using(var old=new UpdateRestart(Local,running,launch))
-                    Check(!old.Prepare("6.0.2",hash),"must advance installed version");
+                    Check(!old.Prepare("6.7.10",hash),"must advance installed version");
             using(var alias=new UpdateRestart(Path.Combine(Local,"..",Path.GetFileName(Local)),Running,launch))
-                Check(!alias.Prepare("6.0.2",hash),"reject noncanonical root");
+                Check(!alias.Prepare("6.7.10",hash),"reject noncanonical root");
             using(var update=new UpdateRestart(Local,Running,launch)) {
                 Check(!update.Pending && !update.Committed && !update.StartAfterRelease(()=>true),"nothing armed");
-                foreach(var version in new[]{null,"","6.0.1","4.3.2","5.3.0","6.0.0","7.0.0","6.0","6.0.2.0","6.0.02","6.00.2","06.0.2",
-                    "6.0.2 ","6.0.2\n","6.0.2\\other","..\\6.0.2","6.0.2:stream","6.0.2/../","6.0.2 -v",
-                    "6.0.2-rc","6.0.2+update","6.0.65535","6.0.６","6.0.999999","6.0.9"})
+                foreach(var version in new[]{null,"","6.7.9","6.7.3","4.3.2","5.3.0","6.0.0","7.0.0","6.0","6.7.10.0","6.7.010","6.07.10","06.7.10",
+                    "6.7.10 ","6.7.10\n","6.7.10\\other","..\\6.7.10","6.7.10:stream","6.7.10/../","6.7.10 -v",
+                    "6.7.10-rc","6.7.10+update","6.0.65535","6.0.６","6.0.999999","6.0.9"})
                     Check(!update.Prepare(version,hash) && !update.Pending,"invalid version/location");
                 foreach(var digest in new[]{null,"",hash.Substring(1),hash+"0",hash.ToLowerInvariant(),
                                             new string('A',64),new string('X',64),hash.Substring(1)+"\n"})
-                    Check(!update.Prepare("6.0.2",digest),"invalid digest");
-                Check(!update.Prepare("6.0.3",Hash(wrong)),"mismatched file version");
-                Check(!update.Prepare("6.0.4",Hash(renamed)),"renamed executable");
-                Check(!update.Prepare("6.0.5",Hash(file)),"bad PE");
+                    Check(!update.Prepare("6.7.10",digest),"invalid digest");
+                Check(!update.Prepare("6.7.11",Hash(wrong)),"mismatched file version");
+                Check(!update.Prepare("6.7.12",Hash(renamed)),"renamed executable");
+                Check(!update.Prepare("6.7.13",Hash(file)),"bad PE");
                 Check(CanReplace(path,false) && CanReplace(folder,true),"fixture replaceable");
                 var hardLink=Path.Combine(Local,"extra-link.bin");
                 Check(CreateHardLinkW(hardLink,path,IntPtr.Zero),"create synthetic hardlink");
-                try { Check(!update.Prepare("6.0.2",hash),"reject multiple hardlinks"); }
+                try { Check(!update.Prepare("6.7.10",hash),"reject multiple hardlinks"); }
                 finally { File.Delete(hardLink); }
                 string alias=Path.Combine(Local,"alias");
                 if(CreateSymbolicLinkW(alias,Local,3)) {
                     try {
                         using(var linked=new UpdateRestart(alias,Running,launch))
-                            Check(!linked.Prepare("6.0.2",hash),"reject parent reparse");
+                            Check(!linked.Prepare("6.7.10",hash),"reject parent reparse");
                     } finally { Directory.Delete(alias); }
                 }
                 using(var writer=new FileStream(path,FileMode.Open,FileAccess.Write,FileShare.ReadWrite))
-                    Check(!update.Prepare("6.0.2",hash),"reject active writer");
-                Check(update.Prepare("6.0.2",hash) && update.Pending && !update.Committed,"pin verified image");
+                    Check(!update.Prepare("6.7.10",hash),"reject active writer");
+                Check(update.Prepare("6.7.10",hash) && update.Pending && !update.Committed,"pin verified image");
                 Check(!CanReplace(path,false) && !CanReplace(folder,true),"deny replacement");
-                Check(!update.Prepare("6.0.2",hash),"cannot replace pending target");
+                Check(!update.Prepare("6.7.10",hash),"cannot replace pending target");
                 Check(!update.StartAfterRelease(()=>true) && launches==0,"no launch before safe exit");
                 update.Cancel();
                 update.CommitExit();
                 Check(!update.StartAfterRelease(()=>true) && launches==0 && !update.Pending,"cancel");
                 Check(CanReplace(path,false) && CanReplace(folder,true),"release on cancellation");
-                Check(update.Prepare("6.0.2",hash),"second valid request");
+                Check(update.Prepare("6.7.10",hash),"second valid request");
                 update.CommitExit();
                 string guard=@"Local\OrbitRestartTest."+Guid.NewGuid().ToString("N");
                 Func<bool> free=delegate {
@@ -161,17 +161,17 @@ namespace Orbit
                     Check(!update.StartAfterRelease(free) && launches==0,"mutex still held");
                 }
                 Check(!update.StartAfterRelease(free) && !update.Pending,"cannot replay cancelled launch");
-                Check(update.Prepare("6.0.2",hash),"fresh authorization");
+                Check(update.Prepare("6.7.10",hash),"fresh authorization");
                 update.CommitExit();
                 Check(update.Committed && update.StartAfterRelease(free) && launches==1,"launch after release");
                 Check(CanReplace(path,false) && CanReplace(folder,true),"release after handoff");
                 Check(!update.StartAfterRelease(free) && launches==1,"single launch");
-                Check(update.Prepare("6.0.2",hash),"pending disposal");
+                Check(update.Prepare("6.7.10",hash),"pending disposal");
                 update.Dispose();
-                Check(CanReplace(path,false) && !update.Prepare("6.0.2",hash),"no launch after disposal");
+                Check(CanReplace(path,false) && !update.Prepare("6.7.10",hash),"no launch after disposal");
             }
             using(var update=new UpdateRestart(Local,Running,delegate {throw new IOException();})) {
-                Check(update.Prepare("6.0.2",hash),"launcher failure fixture");
+                Check(update.Prepare("6.7.10",hash),"launcher failure fixture");
                 update.CommitExit();
                 Check(!update.StartAfterRelease(()=>true) && !update.Pending && CanReplace(path,false),"failed launch unpins");
             }
@@ -188,7 +188,7 @@ namespace Orbit
                 return 1;
             } finally {
                 // Clean up only explicitly named synthetic files in this run.
-                foreach(var v in new[]{"5.3.0","6.0.0","6.0.2","6.0.3","6.0.4","6.0.5"}) {
+                foreach(var v in new[]{"5.3.0","6.0.0","6.7.10","6.7.11","6.7.12","6.7.13"}) {
                     string file=Destination(v),folder=Path.GetDirectoryName(file);
                     if(File.Exists(file))File.Delete(file);
                     if(Directory.Exists(folder))Directory.Delete(folder);

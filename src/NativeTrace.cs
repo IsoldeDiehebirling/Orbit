@@ -12,7 +12,7 @@ namespace Orbit
     {
         private struct Item
         {
-            internal long Time;
+            internal long Time,DefaultRevision;
             internal string Kind,Network,Protocol,Rule;
             internal int Duration,Count;
         }
@@ -22,6 +22,7 @@ namespace Orbit
         {
             private readonly long start=Stopwatch.GetTimestamp();
             internal string Protocol,Rule;
+            internal long DefaultRevision=-1;
             internal int Elapsed{get{return (int)Math.Max(0,Math.Min(3600000,1000.0*(Stopwatch.GetTimestamp()-start)/Stopwatch.Frequency));}}
         }
         private static string KnownProtocol(string value)
@@ -87,14 +88,14 @@ namespace Orbit
                     int last=(cursor+127)%128;
                     var row=journal[last];
                     if(now>=row.Time&&now-row.Time<=1000&&row.Network==network&&row.Protocol==p&&
-                        row.Kind==kind&&row.Rule==r&&row.Count<9999){
+                        row.Kind==kind&&row.Rule==r&&row.DefaultRevision==probe.DefaultRevision&&row.Count<9999){
                         journal[last].Duration=duration;
                         journal[last].Time=now;
                         journal[last].Count++;
                         return;
                     }
                 }
-                journal[cursor]=new Item{Kind=kind,Network=network,Protocol=p,Rule=r,Count=1,Time=now,Duration=duration};
+                journal[cursor]=new Item{DefaultRevision=probe.DefaultRevision,Kind=kind,Network=network,Protocol=p,Rule=r,Count=1,Time=now,Duration=duration};
                 cursor=(cursor+1)%128;
                 if(total<128)total++;
             }
@@ -102,7 +103,7 @@ namespace Orbit
         // An armed standby may reuse this anonymous journal to decide when
         // to re-check its fixed outlet. Never use a single coalesced row,
         // UDP, DNS, TLS/certificate errors or events from a previous route.
-        internal bool StandbyFailures(long since,long now)
+        internal bool StandbyFailures(long since,long now,long revision=-1)
         {
             if(since<0||now<=since)return false;
             lock(journal){
@@ -111,19 +112,21 @@ namespace Orbit
                     var row=journal[(cursor+127-i)%128];
                     if(row.Time<=since||row.Time>now||now-row.Time>60000)return false;
                     if(row.Network!="tcp")continue;
-                    if(row.Rule!="Global"||String.IsNullOrEmpty(row.Protocol)||row.Protocol=="direct"||
+                    if(revision>=0&&row.DefaultRevision!=revision)continue;
+                    if((revision<0&&row.Rule!="Global")||String.IsNullOrEmpty(row.Protocol)||row.Protocol=="direct"||
                        (row.Kind!="timeout"&&row.Kind!="unreachable"&&row.Kind!="failed"))return false;
                     if(++count>=2)return true;
                 }
                 return false;
             }
         }
-        internal bool StandbyRecovered(long since)
+        internal bool StandbyRecovered(long since,long revision=-1)
         {
             lock(journal){
                 for(int i=0;i<total;i++){
                     var row=journal[(cursor+127-i)%128];
-                    if(row.Time>=since&&row.Network=="tcp"&&row.Rule=="Global"&&row.Kind=="open")
+                    if(row.Time>=since&&row.Network=="tcp"&&row.Kind=="open"&&
+                        (revision<0?row.Rule=="Global":row.DefaultRevision==revision))
                         return true;
                 }
                 // If the entire check interval has already fallen off the

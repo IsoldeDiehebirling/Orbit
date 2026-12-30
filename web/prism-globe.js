@@ -19,7 +19,36 @@ function freePixels(...views){
  }
 }
 
-function makeSphere(canvas, map, glints){
+// Use the same UTC ephemeris and camera basis as the professional map.
+// Only the subsolar point is time-dependent. The studio highlights remain
+// fixed in the glass and the map stays in geographic registration.
+function sunAt(utc){
+ if(typeof EarthRenderer!=='undefined'&&typeof EarthRenderer.solar==='function')return EarthRenderer.solar(utc);
+ return null
+}
+function sunHeight(p,solar){
+ if(!p||!solar)return null;
+ const lat=p.lat*RAD,dec=solar.lat*RAD;
+ return Math.sin(lat)*Math.sin(dec)+Math.cos(lat)*Math.cos(dec)*Math.cos((solar.lon-p.lon)*RAD)
+}
+// NASA GSFC's historical Blue Marble cloud composite is decorative, not
+// live weather. Decode at half size; retain a single channel per texel.
+async function cloudDeck(cancelled){
+ const image=new Image();
+ image.decoding='async';
+ image.src=window.__maps?.clouds||'earth/clouds.jpg';
+ await image.decode();
+ if(cancelled())return null;
+ const source=document.createElement('canvas');
+ source.width=1024;source.height=512;
+ const b=source.getContext('2d',{willReadFrequently:true});
+ b.drawImage(image,0,0,1024,512);
+ const data=b.getImageData(0,0,1024,512).data,coverage=new Uint8Array(1024*512);
+ for(let j=0;j<coverage.length;j++)coverage[j]=data[j*4];
+ freePixels(data);source.width=source.height=0;
+ return coverage
+}
+function makeSphere(canvas, map, glints,clouds){
  const {sin,cos,PI,pow,max,min,round,sqrt,atan2,asin,abs,exp,floor}=Math;
  const sat=t=>max(0,min(1,t)),sq=x=>x*x,gauss=x=>exp(-x*x),edge=(a,b,x)=>{let k=sat((x-a)/(b-a));return k*k*(3-2*k)};
  let active=null;
@@ -166,7 +195,7 @@ function makeSphere(canvas, map, glints){
  }
 
  const tau=PI*2;
- function render(longitude,latitude,roll,dark,w,grid,illum=true){
+ function render(longitude,latitude,roll,dark,w,grid,illum,solar,deck){
    illum=illum&&!!glints.val;
    // At 648 the browser's fractional sampler can round differently at
    // translated strip edges. Render this smaller size in a single pass.
@@ -190,6 +219,12 @@ function makeSphere(canvas, map, glints){
    const sn=sin(latitude),cs=cos(latitude),sn2=sin(roll),cs2=cos(roll),ww=2/w,hl=(w-1)*.5;
    const offs=(.5+longitude/tau+4)%1;
 
+   const sunLon=solar?solar.lon*RAD-longitude:0,sunLat=solar?solar.lat*RAD:latitude;
+   const sunEast=sin(sunLon)*cos(sunLat),sunNorth=sin(sunLat)*cs-cos(sunLat)*cos(sunLon)*sn;
+   const sunX=sunEast*cs2-sunNorth*sn2,sunY=sunEast*sn2+sunNorth*cs2;
+   const sunZ=sin(sunLat)*sn+cos(sunLat)*cos(sunLon)*cs;
+   const veil=detail&&deck?clouds.getContext('2d').createImageData(w/2,w/2):null;
+   if(!veil){clouds.hidden=true}
    let v0=(hl+1)*ww,k=0;
    for(let j=0;j<w;j++){
     v0-=ww;
@@ -201,6 +236,21 @@ function makeSphere(canvas, map, glints){
      const z=detail?Math.fround(sqrt(1-rr)):front[k];if(z<=0)continue;
      const lat=cs2*v0-sn2*x,u=offs+atan2(x*cs2+sn2*v0,z*cs-lat*sn)/tau,tu=u-floor(u);
      const tv=sat(.5-asin(max(-1,min(1,lat*cs+z*sn)))/PI);
+     if(veil&&!(j&1)&&!(l&1)){
+      // A thin, separately projected cloud layer. Soft sampling at its
+      // longitude seam; fade at the limb to preserve the refracted edge.
+      const uCloud=tu*1024,vCloud=tv*511.99999;
+      const x0=uCloud|0,y0=vCloud|0,y1=min(511,y0+1),x1=(x0+1)&1023;
+      const tx=uCloud-x0,ty=vCloud-y0;
+      const white=((deck[(y0<<10)+x0]*(1-tx)+deck[(y0<<10)+x1]*tx)*(1-ty)+
+                   (deck[(y1<<10)+x0]*(1-tx)+deck[(y1<<10)+x1]*tx)*ty)/255;
+      const daylight=edge(-.11,.26,x*sunX+v0*sunY+z*sunZ);
+      const pos=j*w+l*2;
+      veil.data[pos]=dark?186:248;
+      veil.data[pos+1]=dark?221:255;
+      veil.data[pos+2]=255;
+      veil.data[pos+3]=(white*(.33+.67*white))*sat(z*4)*(dark?28+46*daylight:53+27*daylight)
+     }
      const fx=tu*(map.w-1),fy=tv*(map.h-1.00001),a=fx|0,b=fy|0;
      if(detail){
       const t=fx-a,s=fy-b;
@@ -243,6 +293,9 @@ function makeSphere(canvas, map, glints){
      const bevel=(1-landness)*cut*depth;
      let shadow=1-.32*seaShade*depth;
      let groove=height*depth,high=lightEdge*depth,mag=grid?meridian[i]/255*(1-landness*.69):0;
+     const cosine=solar?((l-hl)*sunX+(hl-j)*sunY)*ww+(detail?sqrt(1-rr):front[i])*sunZ:1;
+     const daylight=edge(-.13,.22,cosine),shade=1-daylight;
+     const dusk=1-edge(.008,.127,abs(cosine+.02));
      let dx=(dark&&illum?night[i]/255:0),city=dark&&dx>0?pow(dx,.61):0;
      let r=(sea[n]*(1-landness)+land[n]*landness)*shadow-groove*42+high*37+bevel*(dark?6:16);
      let g=(sea[n+1]*(1-landness)+land[n+1]*landness)*shadow-groove*34+high*36+bevel*(dark?13:32);
@@ -253,6 +306,19 @@ function makeSphere(canvas, map, glints){
       const around=(night[i-v]+night[i+v]+night[i-q]+night[i+q]+night[i-u0]+night[i+u0]+night[i+u1]+night[i-u1])/2040;
       bloom=around*(1-city*.82)
      }
+     // Diffuse daylight, a cool penumbra and a fine rose-gold terminator.
+     // Dark mode still has a visible day side, light mode a blue night.
+     const direct=daylight*(.54+.46*max(0,cosine)),lit=1-edge(-.18,.075,cosine);
+     if(dark){
+      r=r*(1-.25*shade)+direct*(7+14*landness)+dusk*(12+9*landness);
+      g=g*(1-.27*shade)+direct*(18+14*landness)+dusk*(5+5*landness);
+      b=b*(1-.18*shade)+direct*(18+13*landness)+dusk*6;
+      city*=lit;bloom*=lit
+     }else{
+      r=r*(1-.25*shade)+dusk*(22+5*landness);
+      g=g*(1-.19*shade)+dusk*6;
+      b=b*(1-.058*shade)+dusk*4
+     }
      dest[n]=r+(242-r)*mag+city*353+bloom*171;
      dest[n+1]=g+(252-g)*mag+city*189+bloom*93;
      dest[n+2]=b+(252-b)*mag+city*34+bloom*27;
@@ -260,6 +326,11 @@ function makeSphere(canvas, map, glints){
     }
     c.putImageData(frame,0,top,0,0,w,h);
     if(scaled)freePixels(sea,land)
+   }
+   if(veil){
+    if(clouds.width!==w/2)clouds.width=clouds.height=w/2;
+    clouds.getContext('2d').putImageData(veil,0,0);
+    freePixels(veil.data);clouds.hidden=false
    }
    scaled?.close();
    if(detail){freePixels(offsets);dropFrame()}
@@ -315,6 +386,33 @@ async function texture(encoded,cancelled){
  }finally{freePixels(input);reader.releaseLock()}
 }
 
+// The view basis is Y(longitude) X(−latitude) Z(−roll). Interpolate
+// orientation as a single rotation so date line crossings and polar turns
+// keep the projected pins locked to the map even on a mid-flight retarget.
+function orientation({lon,lat,roll}){
+ const {sin,cos}=Math,a=lon*RAD/2,b=-lat*RAD/2,c=-roll/2;
+ const A=cos(a),B=cos(b),C=cos(c),x=sin(b),y=sin(a),z=sin(c);
+ return [A*x*C+y*B*z,y*B*C-A*x*z,A*B*z-y*x*C,A*B*C+y*x*z]
+}
+function rotation(start,end){
+ const a=orientation(start),b=orientation(end);
+ const dot=a.reduce((v,n,i)=>v+n*b[i],0),sign=dot<0?-1:1;
+ const angle=Math.acos(clamp(Math.abs(dot),0,1)),sine=Math.sin(angle);
+ return {degrees:angle*2/RAD,at(t){
+  if(t<=0)return start;
+  if(t>=1||sine<1e-8)return end;
+  const left=Math.sin((1-t)*angle)/sine,right=sign*Math.sin(t*angle)/sine;
+  const [x,y,z,w]=a.map((v,i)=>left*v+right*b[i]);
+  const east=2*(x*z+y*w),north=2*(y*z-x*w),front=1-2*(x*x+y*y);
+  const radius=Math.hypot(east,front);
+  if(radius<1e-7){
+   // At a pole longitude and roll describe the same degree of freedom.
+   return {lon:0,lat:Math.sign(north)*90,roll:Math.sign(north)*Math.atan2(2*(x*z-y*w),1-2*(y*y+z*z))};
+  }
+  return {lon:Math.atan2(east,front)/RAD,lat:Math.atan2(north,radius)/RAD,
+   roll:-Math.atan2(2*(x*y+z*w),1-2*(x*x+z*z))}
+ }}
+}
 function point(value){
  if(!value||typeof value!=='object')return null;
  const {lon,lat}=value;
@@ -324,6 +422,7 @@ function point(value){
 }
 function normalized(input){
  return {
+  routeKey:typeof input.routeKey==='string'?input.routeKey:'',
   origin:point(input.origin),destination:point(input.destination),active:!!input.active,
   dark:!!input.dark,steady:!!input.steady,grid:input.grid!==false,
   showLight:input.showLight!==false,showPath:input.showPath!==false,
@@ -357,7 +456,7 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
  // Only fixed application artwork is parsed here. All point names go through
  // textContent and setAttribute regardless of their source.
  world.innerHTML='<div class="pm-aura" aria-hidden="true"></div><div class="pm-shadow" aria-hidden="true"></div>'+
-  '<div class="pm-orb"><canvas width="1" height="1" tabindex="0" role="img" aria-label="拖动或按方向键旋转地球，双击或按 Home 复位"></canvas><div class="pm-lens" aria-hidden="true"></div></div>'+
+  '<div class="pm-orb"><canvas width="1" height="1" tabindex="0" role="img" aria-label="拖动或按方向键旋转地球，双击或按 Home 复位"></canvas><canvas width="1" height="1" class="pm-clouds" aria-hidden="true" hidden></canvas><div class="pm-lens" aria-hidden="true"></div></div>'+
   track.replaceAll('__PREFIX__',prefix)+
   '<span hidden class="pm-pin pm-start" aria-hidden="true"></span><span hidden class="pm-pin pm-end" aria-hidden="true"></span>'+
   tagTemplate('start')+tagTemplate('end')+
@@ -365,10 +464,15 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
   '<span class="pm-map-error" role="status" hidden>地球暂时无法显示</span>';
  const $=(selector,parent=world)=>parent.querySelector(selector);
  const orb=$('.pm-orb'),ball=$('canvas',orb),focus=$('.pm-center'),fault=$('.pm-map-error');
+ const clouds=$('.pm-clouds');
  const tagA=$('.pm-place.pm-start'),tagB=$('.pm-place.pm-end');
  const pinA=$('.pm-pin.pm-start'),pinB=$('.pm-pin.pm-end');
  const stemA=$('.pm-stem-a'),stemB=$('.pm-stem-b'),gradient=$('.pm-gradient');
  const pathLayer=$('.pm-path'),route=$('.pm-route-main'),base=$('.pm-route-base'),streak=$('.pm-streak'),air=$('.pm-plane');
+ const trailTip=document.createElementNS('http://www.w3.org/2000/svg','g');
+ trailTip.setAttribute('class','pm-trace-tip');
+ trailTip.innerHTML='<circle r="9" fill="var(--pm-line)" opacity=".28"/><circle r="4" fill="var(--pm-route-streak)" stroke="var(--pm-line)" stroke-width="1.5"/>';
+ visible(trailTip,false);air.before(trailTip);
  const disposals=[],timers=new Set();
  const listen=(el,type,fn)=>{el.addEventListener(type,fn);disposals.push(()=>el.removeEventListener(type,fn))};
  function delay(run,ms){
@@ -378,12 +482,14 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
  function clear(timer){clearTimeout(timer);timers.delete(timer)}
  let s=normalized({}),first=true,manualPause=false,offscreen=false,destroyed=false;
  let cam={lon:180,lat:42,roll:.12},moving=0,free=false,drag=null,drawAfter=0,travel=1;
+ let resumeRoute=false;
+ let deck=null,solar=null,solarTime=0,solarTimer=0;
  let renderer=null,night={},mapLoading=false,nightLoading=false,epoch=0;
  let stageW=0,stageH=0,diam=0,dimKey='',tagMetrics=null;
  let clockTimer=0,releaseTimer=0,trimTimer=0,lateRender=0,pulseTimer=0,oldLayer=null;
  const sleeping=()=>manualPause||document.hidden||offscreen||destroyed;
  const paintable=()=>!sleeping()&&!first&&stageW>0&&stageH>0;
-  const shift180=a=>((a+540)%360+360)%360-180;
+ const shift180=a=>((a+540)%360+360)%360-180;
  function ideal(){
   const local=s.origin||s.destination;
   if(!local)return {lon:180,lat:42,roll:.12};
@@ -428,9 +534,15 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
   oldLayer={layer,animation,timer:delay(cleanupLayer,630)};
   animation.onfinish=cleanupLayer;
  }
+ function breeze(){
+  if(!paintable()||s.steady||!deck||!clouds.animate||clouds.hidden)return;
+  clouds.getAnimations().forEach(a=>a.cancel());
+  clouds.animate([{transform:'rotate(-.55deg)'},{transform:'rotate(1.25deg)',offset:.6},{transform:'rotate(0deg)'}],
+   {duration:16000,easing:'ease-in-out'});
+ }
  function pulseRoute(){
   clear(pulseTimer);world.classList.remove('pm-globe-flying');
-  if(!paintable()||s.steady||!s.active||!s.destination||free||!s.showPath)return;
+  if(!paintable()||s.steady||!s.active||!s.origin||!s.destination||free||!s.showPath||moving||pathLayer.style.display==='none')return;
   pulseTimer=delay(()=>{if(paintable()&&!free&&s.active)world.classList.add('pm-globe-flying')},45)
  }
  function clock(tag,p){
@@ -443,8 +555,8 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
   if(field.dataset.time!==time){
    field.dataset.time=time;field.hidden=!time;field.replaceChildren();
    if(time){
-    const hour=parseInt(time,10);
-    if(Number.isFinite(hour))field.innerHTML=icon(hour<6||hour>=18?'moon':'sun');
+    const hour=parseInt(time,10),elevation=sunHeight(p,sunAt(Date.now()));
+    if(Number.isFinite(hour))field.innerHTML=icon((elevation==null?hour<6||hour>=18:elevation<-.0145)?'moon':'sun');
     field.append(document.createTextNode(time.slice(0,12)))
    }
    tagMetrics=null;
@@ -488,20 +600,40 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
   const tags=w>688&&h>228&&!s.detail?'full':w>526&&h>206&&!s.detail?'medium':'small';
   if(tags!==world.dataset.tags){world.dataset.tags=tags;refreshClocks()}
   const maxWidth=tags==='small'?w*.823:Math.max(w*.625,w-276);
-  const size=Math.max(1,Math.floor(Math.min(h-22,maxWidth,Math.max(442,w*.51),714)));
+  // A two-column overview uses a narrower stage. Keep both mapped badges in bounds.
+  const split=getComputedStyle(world).getPropertyValue('--pm-split-stage').trim()==='1';
+  const limit=split?Math.min(w*.74,Math.max(w*.655,w-200)):maxWidth;
+  const size=Math.max(1,Math.floor(Math.min(h-22,limit,split?760:Math.min(Math.max(442,w*.51),714))));
   if(diam!==size){diam=size;world.style.setProperty('--pm-sphere',size+'px')}
   return true
+ }
+ // The camera is static between interactions. Update illumination at most
+ // once a minute, with no perpetual animation loop or background timer.
+ function refreshSun(){
+  clear(solarTimer);solarTimer=0;
+  if(!paintable())return;
+  const now=Date.now();
+  if(!solar||now<solarTime||now-solarTime>=60000){
+   solarTime=now;solar=sunAt(now);
+  }
+  solarTimer=delay(()=>{
+   if(!paintable())return;
+   refreshSun();
+   if(!moving&&!drag)render(true)
+  },Math.max(1000,60010-(now-solarTime)))
  }
  function render(high=true){
   if(!paintable()||!diam)return;
   if(!renderer){requestArtwork();return}
+  if(!solarTimer)refreshSun();
   const pixels=high?(diam>490?1008:diam>316?864:648):360;
   const lights=s.dark&&s.showLight&&!!night.val;
-  const key=[cam.lon,cam.lat,cam.roll,s.dark,pixels,s.grid,lights].join('/');
+  const key=[cam.lon,cam.lat,cam.roll,s.dark,pixels,s.grid,lights,solarTime].join('/');
   if(key===dimKey)return;
   clear(trimTimer);
-  renderer(cam.lon*RAD,cam.lat*RAD,cam.roll,s.dark,pixels,s.grid,lights);
+  renderer(cam.lon*RAD,cam.lat*RAD,cam.roll,s.dark,pixels,s.grid,lights,solar,deck);
   dimKey=key;world.dataset.ready='1';
+  if(high&&!moving&&!drag)breeze();
   if(high)trimTimer=delay(()=>{
    renderer?.trim(s.dark);
    if(!s.dark||!s.showLight){freePixels(night.val);delete night.val;delete night.index}
@@ -518,12 +650,13 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
    // On first dark paint wait for both small tables to avoid projecting
    // the same camera twice. An unavailable lights table is optional.
    const lights=lit?texture(NIGHT,cancelled).catch(()=>null):null;
-   Promise.all([texture(LAND,cancelled),lights]).then(([land,data])=>{
-    if(cancelled()){freePixels(land?.val,data?.val);return}
+   Promise.all([texture(LAND,cancelled),lights,cloudDeck(cancelled).catch(()=>null)]).then(([land,data,sky])=>{
+    if(cancelled()){freePixels(land?.val,data?.val,sky);return}
+    deck=sky;
     mapLoading=false;
     if(data&&s.dark&&s.showLight)Object.assign(night,data);
     else freePixels(data?.val);
-    renderer=makeSphere(ball,land,night);
+    renderer=makeSphere(ball,land,night,clouds);
     fault.hidden=true;
     if(!lit&&s.dark&&s.showLight)requestArtwork();
     scene(!moving&&!drag);pulseRoute()
@@ -547,18 +680,22 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
  function releaseArtwork(clearFrame){
   clear(trimTimer);clear(releaseTimer);
   if(renderer||mapLoading||nightLoading||night.val){
-   renderer?.release();freePixels(night.val);
+   renderer?.release();freePixels(night.val,deck);deck=null;
    epoch++;renderer=null;night={};mapLoading=nightLoading=false;dimKey='';
   }
   // A modal pauses interaction, but its translucent backdrop still shows
   // the globe. Only discard the final pixels when the globe is out of view.
   if(clearFrame){
    if(ball.width!==1||ball.height!==1)ball.width=ball.height=1;
+   clouds.width=clouds.height=1;clouds.hidden=true;
    delete world.dataset.ready;
   }
  }
  function suspendArtwork(immediate=false){
-  clear(clockTimer);clear(pulseTimer);cleanupLayer();world.classList.remove('pm-globe-flying');
+  resumeRoute=false;
+  clearTrace();
+  clouds.getAnimations?.().forEach(a=>a.cancel());
+  clear(clockTimer);clear(pulseTimer);clear(solarTimer);solarTimer=0;cleanupLayer();world.classList.remove('pm-globe-flying');
   if(drag)releasePointer();
   stopMotion(true);
   clear(releaseTimer);
@@ -605,6 +742,45 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
   const dist=r=>(target.x-r.x)**2+(target.y-r.y)**2;
   return options.sort((a,b)=>dist(a)-dist(b))[0]||candidate(edge,source?3:stageH-h-4)
  }
+ // Cubic approximation to the projected great circle. Endpoint tangents
+ // come from the same view-space unit vectors as the map. A deliberate
+ // graphic lift gives the flight its height; this is not a measured route.
+ function flightCurve(a,b,span,hx,hy){
+  const r=diam*.5,midX=stageW*.5,midY=stageH*.5;
+  const ax=a.x-midX,ay=a.y-midY,bx=b.x-midX,by=b.y-midY;
+  const dx=b.x-a.x,dy=b.y-a.y;
+  const dot=clamp((ax*bx+ay*by)/(r*r)+a.z*b.z,-1,1);
+  const theta=Math.acos(dot),tangent=Math.sin(theta);
+  // Short arcs use a chord; avoid an undefined tangent near the antipode.
+  const mix=clamp((Math.PI-theta)*3,0,1)*clamp(theta*1.8,0,.56)*clamp(span/(r*.35),0,1);
+  const scale=mix*theta/Math.max(.001,tangent);
+  const bendX=hx*4/3,bendY=hy*4/3;
+  const x1=clamp(a.x+((bx-dot*ax)*scale+(1-mix)*dx)/3+bendX,10,stageW-10);
+  const y1=clamp(a.y+((by-dot*ay)*scale+(1-mix)*dy)/3+bendY,5,stageH-10);
+  const x2=clamp(b.x+((ax-dot*bx)*scale-(1-mix)*dx)/3+bendX,10,stageW-10);
+  const y2=clamp(b.y+((ay-dot*by)*scale-(1-mix)*dy)/3+bendY,5,stageH-10);
+  return {x1,y1,x2,y2,d:'M '+a.x+' '+a.y+' C '+x1+' '+y1+' '+x2+' '+y2+' '+b.x+' '+b.y}
+ }
+ // Only a short stroke is retained on a route change, never a second globe.
+ let outgoing=null;
+ function clearTrace(){
+  if(!outgoing)return;
+  const old=outgoing;outgoing=null;
+  old.fade.cancel();old.line.remove()
+ }
+ function fadeTrace(){
+  clearTrace();
+  if(!paintable()||free||travel<1||s.steady||!s.active||!s.showPath||!route.animate||
+     !route.getAttribute('d')||pathLayer.style.display==='none')return;
+  const line=document.createElementNS('http://www.w3.org/2000/svg','path');
+  attr(line,{d:route.getAttribute('d'),fill:'none',stroke:'var(--pm-line)','stroke-width':2.4,pathLength:100,'stroke-dasharray':'100 102'});
+  pathLayer.before(line);
+  const fade=line.animate([{opacity:.65,strokeDashoffset:0},{opacity:0,strokeDashoffset:-100}],
+   {duration:280,easing:'ease-out',fill:'forwards'});
+  outgoing={line,fade};
+  fade.onfinish=()=>{if(outgoing?.fade===fade)clearTrace()}
+ }
+ const arcLengths=new Float32Array(25);
  function overlay(){
   if(!paintable())return;
   const a=s.origin?project(s.origin):null,b=s.destination?project(s.destination):null;
@@ -640,6 +816,7 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
   // Project the plane first so a compact label never hides it.
   let plane=null;
   visible(pathLayer,showPath);
+  if(!showPath)visible(trailTip,false);
   if(showPath){
    const lift=Math.min(diam*(.22+.1*Math.min(1,span/diam)),span*.31+24);
    // Keep the polished high arch over the Pacific. On north–south flights,
@@ -648,19 +825,35 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
    const narrow=clamp((.93-slant)/.39,0,1),turn=narrow*narrow*(3-2*narrow);
    const sign=Math.abs(dx)>6?Math.sign(dx):Math.sign(shift180(s.destination.lon-s.origin.lon))||1;
    const arc=turn*Math.min(.298*diam,.28*span+13);
-   let cx=(a.x+b.x)*.5+2*arc*sign*dy/span;
-   let cy=(a.y+b.y)*.5-2*(lift*(1-turn)+arc*slant);
-   cy=Math.max(cy,30-(a.y+b.y)*.5);
-   cx=clamp(cx,28-(a.x+b.x)*.5,2*stageW-28-(a.x+b.x)*.5);
-   const d='M '+a.x+' '+a.y+' Q '+cx+' '+cy+' '+b.x+' '+b.y;
+   const hx=arc*sign*dy/span,hy=-(lift*(1-turn)+arc*slant);
+   const {x1,y1,x2,y2,d}=flightCurve(a,b,span,hx,hy);
    for(const g of [route,base,streak])g.setAttribute('d',d);
    attr(gradient,{x1:a.x,y1:a.y,x2:b.x,y2:b.y});
-   const t=clamp((travel-.08)/.92,0,1),reveal=1-(1-t)**2;
+   const t=clamp(travel,0,1),reveal=t*t*(3-2*t);
+   // A pathLength fraction is not a cubic parameter. A tiny chord table
+   // keeps the glint on the visible edge, without a synchronous SVG read.
+   const showTip=s.active&&!s.steady&&span>43&&t>.035&&t<.99;
+   visible(trailTip,showTip);
+   if(showTip){
+    const at=(v,z,r,k,f)=>{const w=1-v;return w*w*w*z+3*w*w*v*r+3*w*v*v*k+v*v*v*f};
+    const xs=v=>at(v,a.x,x1,x2,b.x),ys=v=>at(v,a.y,y1,y2,b.y);
+    let len=0,lx=a.x,ly=a.y;
+    for(let i=1;i<=24;i++){
+     const x=xs(i/24),y=ys(i/24);len+=Math.hypot(x-lx,y-ly);arcLengths[i]=len;lx=x;ly=y;
+    }
+    const edge=len*reveal;let j=1;while(j<24&&arcLengths[j]<edge)j++;
+    const v=(j-1+(edge-arcLengths[j-1])/Math.max(1e-7,arcLengths[j]-arcLengths[j-1]))/24;
+    attr(trailTip,{transform:'translate('+xs(v)+' '+ys(v)+')',opacity:clamp(Math.min(t,1-t)*8,0,1)});
+   }
    const len=s.active?(t>=1?'':(reveal*100).toFixed(2)+' 110'):'3 2.7';
    if(route.style.strokeDasharray!==len){route.style.strokeDasharray=len;base.style.strokeDasharray=len}
-   const q=.535-.49*Math.pow(1-t,1.68),u=1-q,px=u*u*a.x+2*u*q*cx+q*q*b.x,py=u*u*a.y+2*u*q*cy+q*q*b.y;
-   const angle=Math.atan2((cy-a.y)*u+(b.y-cy)*q,(cx-a.x)*u+(b.x-cx)*q)/RAD;
-   if(s.active&&span>43&&s.plane&&t>.07)plane={x:px,y:py};
+   const q=.535*reveal,u=1-q;
+   const px=u*u*u*a.x+3*u*u*q*x1+3*u*q*q*x2+q*q*q*b.x;
+   const py=u*u*u*a.y+3*u*u*q*y1+3*u*q*q*y2+q*q*q*b.y;
+   const angle=Math.atan2((y1-a.y)*u*u+2*u*q*(y2-y1)+(b.y-y2)*q*q,
+    (x1-a.x)*u*u+2*u*q*(x2-x1)+(b.x-x2)*q*q)/RAD;
+   if(s.active&&span>43&&s.plane&&reveal*span>28)plane={x:px,y:py};
+   air.setAttribute('opacity',clamp((reveal*span-28)/14,0,1));
    visible(air,!!plane);
    visible(streak,s.active&&t>.92&&!s.steady&&!free);
    air.setAttribute('transform','translate('+px+','+py+') rotate('+angle+') scale('+clamp((span+63)/250,.74,1.11)+')');
@@ -670,6 +863,8 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
   label(b,showB,tagB,pinB,stemB,!left,false,firstRect);
  }
  function stopMotion(finish){
+  clear(pulseTimer);world.classList.remove('pm-globe-flying');delete world.dataset.orbitPhase;
+  visible(trailTip,false);
   if(moving){cancelAnimationFrame(moving);if(finish&&!free)cam=ideal();moving=0}
   cancelAnimationFrame(drawAfter);drawAfter=0;clear(lateRender);travel=1
  }
@@ -680,25 +875,44 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
  }
  function center(){
   if(destroyed)return;
+  resumeRoute=false;
   releasePointer();cleanupLayer();stopMotion(false);
   free=false;
   if(document.activeElement===focus)ball.focus({preventScroll:true});
   focus.hidden=true;
-  const dst=ideal(),start={...cam};
-  const dl=shift180(dst.lon-start.lon),da=dst.lat-start.lat,dist=Math.hypot(dl,da);
-  const duration=clamp(540+dist*4.3,540,1250);
-  pulseRoute();
-  if(s.steady||!renderer||dist<.01||!paintable()){cam=dst;scene();return}
+  const dst=ideal(),path=rotation({...cam},dst);
+  const turn=path.degrees>.01?clamp(370+path.degrees*3,400,845):0;
+  const trace=s.active&&s.showPath&&s.origin&&s.destination&&!sameLocation(s.origin,s.destination);
+  if(s.steady||!renderer||!paintable()||(!turn&&!trace)){cam=dst;scene();return}
   const begin=performance.now();
+  let tracedAt=null,settled=!turn;
+  if(settled)cam=dst;
+  travel=trace?0:1;
+  world.dataset.orbitPhase=turn?'turn':'trace';
+  // Give the destination time to clear the horizon. Finish the camera
+  // once, then animate only the inexpensive SVG layer through arrival.
   function step(now){
-   if(!paintable()){moving=0;cam=dst;travel=1;return}
-   const t=clamp((now-begin)/duration,0,1),v=t*t*t*(t*(t*6-15)+10);
-   travel=clamp((t-.09)/.91,0,1);cam.lon=start.lon+dl*v;
-   cam.lat=clamp(start.lat+da*v+Math.sin(v*Math.PI)*Math.min(Math.abs(dl)/18,5),-90,90);
-   cam.roll=start.roll+(dst.roll-start.roll)*v-.045*Math.sin(v*Math.PI)*Math.sign(dl);
-   if(t<1){scene(false);moving=requestAnimationFrame(step)}
-   else{moving=0;travel=1;cam=dst;scene()}
+   if(!paintable()){moving=0;cam=dst;travel=1;delete world.dataset.orbitPhase;return}
+   const elapsed=Math.max(0,now-begin),t=turn?Math.min(1,elapsed/turn):1;
+   const v=t*t*t*(t*(t*6-15)+10);
+   if(!settled)cam=path.at(v);
+   if(trace&&tracedAt==null&&t>=.29&&(t===1||(project(s.origin).z>.03&&project(s.destination).z>.03))){
+    tracedAt=now;world.dataset.orbitPhase='trace'
+   }
+   if(trace&&tracedAt!=null)travel=clamp((now-tracedAt)/540,0,1);
+   if(!settled){
+    if(t===1){cam=dst;settled=true;render(true)}
+    else render(false)
+   }
+   overlay();
+   if(t<1||travel<1){moving=requestAnimationFrame(step);return}
+   // Theme or size changes during the SVG-only tail may have drawn at gesture resolution.
+   render(true);
+   moving=0;delete world.dataset.orbitPhase;
+   if(turn)breeze();
+   if(trace)pulseRoute();
   }
+  overlay();
   moving=requestAnimationFrame(step)
  }
  function setCam(deltaX,deltaY){
@@ -722,7 +936,7 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
  listen(orb,'pointerdown',e=>{
   if(!paintable()||e.button!==0||drag)return;
   e.preventDefault();
-  const pressed=!!moving&&!free;stopMotion(false);cleanupLayer();
+  const pressed=!!moving&&!free;stopMotion(false);cleanupLayer();clearTrace();
   drag={id:e.pointerId,x:e.clientX,y:e.clientY,distance:0,t:performance.now(),vx:0,vy:0,pressed};
   orb.setPointerCapture(e.pointerId)
  });
@@ -747,14 +961,17 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
   }
   if(was.distance<=3&&was.pressed){center();return}
   const age=performance.now()-was.t,speed=Math.hypot(was.vx,was.vy);
-  if(!s.steady&&was.distance>12&&age<66&&speed>.17&&e.type==='pointerup'){
-   const amp=Math.min(1,.96/speed)*Math.exp(-age/55),base=performance.now();
+  if(!s.steady&&was.distance>9&&age<90&&speed>.105&&e.type==='pointerup'){
+   // A smaller sphere carries less angular momentum. Decay directly in
+   // elapsed time so a dropped frame cannot accelerate the camera.
+   const tau=clamp(98+speed*30,98,175);
+   const amp=Math.min(1,diam*.34/(tau*speed))*Math.exp(-age/60),base=performance.now();
    let prev=0;
    function settle(now){
     if(!paintable()){moving=0;return}
-    const t=Math.max(0,now-base),q=118*(1-Math.exp(-t/118))*amp,dx=q-prev;prev=q;
+    const t=Math.max(0,now-base),q=tau*(1-Math.exp(-t/tau))*amp,dx=q-prev;prev=q;
     cam.lon=shift180(cam.lon-was.vx*dx*121/diam);cam.lat=clamp(cam.lat+was.vy*dx*105/diam,-89.9,89.9);
-    if(t<495&&Math.abs(q-118*amp)*speed>.45){scene(false);moving=requestAnimationFrame(settle)}
+    if(t<660&&Math.abs(q-tau*amp)*speed>.38){scene(false);moving=requestAnimationFrame(settle)}
     else{moving=0;scene(true)}
    }
    moving=requestAnimationFrame(settle)
@@ -784,16 +1001,20 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
   const layer=skin||was.grid!==next.grid||was.showLight!==next.showLight;
   const route=live||was.plane!==next.plane||was.showPath!==next.showPath;
   const card=initial||was.detail!==next.detail;
+  const switched=!initial&&next.active&&!!next.destination&&was.routeKey!==next.routeKey;
+  if(changed&&!initial&&!next.steady&&next.showPath&&next.active&&next.destination)fadeTrace();
+  else if(switched||!next.active||!next.destination||next.steady||!next.showPath)clearTrace();
   s=next;first=false;
-  if(!source&&!target&&!layer&&!motion&&!route&&!card)return;
+  if(!source&&!target&&!layer&&!motion&&!route&&!card&&!switched)return;
   if(skin){
-   if(!initial&&!changed)crossfade();
+   if(!initial&&!changed&&!switched)crossfade();
    world.style.colorScheme=s.dark?'dark':'light'
   }
   if(motion){
    world.dataset.globeSteady=s.steady?'1':'0';
    if(s.steady){
-    stopMotion(true);cleanupLayer();clear(pulseTimer);
+    clouds.getAnimations?.().forEach(a=>a.cancel());
+    resumeRoute=false;stopMotion(true);cleanupLayer();clear(pulseTimer);
     world.classList.remove('pm-globe-flying')
    }
   }
@@ -810,17 +1031,26 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
   if(initial||card)measure();
   if(source||target)refreshClocks();
   requestArtwork();
-  if(changed||(!free&&live&&s.active))center();
+  if(changed||switched||(!free&&live&&s.active)){
+   // A quick-picker modal pauses drawing until its selection has landed.
+   // Preserve the old orientation for that one foreground resume only.
+   if(manualPause&&!document.hidden&&renderer&&!initial&&s.active&&s.destination&&!s.steady)resumeRoute=true;
+   else center();
+  }
   else{
-   if(route)pulseRoute();
-   if(motion||layer)render(!moving&&!drag);
+   if(route){
+    if((!s.active||!s.showPath)&&moving&&!free)stopMotion(true);
+    pulseRoute();
+   }
+   if(motion||layer||route&&!moving)render(!moving&&!drag);
    overlay()
   }
  }
  function wake(){
   if(destroyed)return;
   if(sleeping()){suspendArtwork();return}
-  clear(releaseTimer);measure();refreshClocks();requestArtwork();scene(!moving&&!drag)
+  clear(releaseTimer);measure();refreshSun();refreshClocks();requestArtwork();
+  if(resumeRoute)center();else scene(!moving&&!drag)
  }
  function pause(value=true,immediate=false){
   if(destroyed)return;

@@ -28,6 +28,8 @@ namespace Orbit
         {
             internal readonly string Name;
             internal readonly AppLane Direct,Proxy;
+            // Never retain individual dials, timestamps in wall time, or errors.
+            internal readonly AppDials Quality=new AppDials();
             internal AppCounter(int id,string name)
             {
                 Name=name;Direct=new AppLane(id,true);Proxy=new AppLane(id,false);
@@ -58,7 +60,7 @@ namespace Orbit
                 }
                 return true;
             }
-            private AppCounter Resolve(string name)
+            internal AppCounter Resolve(string name)
             {
                 if(String.IsNullOrEmpty(name)||name.Length>255)return counters[0];
                 AppCounter item;
@@ -84,11 +86,39 @@ namespace Orbit
             }
         }
         private readonly AppLedger appLedger=new AppLedger();
+        internal sealed class AppDials
+        {
+            public long opened,dns,tls,timeout,unreachable,other,successMs,last;
+            internal AppDials Snapshot()
+            {
+                lock(this)return (AppDials)MemberwiseClone();
+            }
+        }
+        partial void CountAppDial(string app,long began,Exception error)
+        {
+            try {
+                long duration=(long)Math.Max(0,Math.Min(3600000,1000.0*(Stopwatch.GetTimestamp()-began)/Stopwatch.Frequency));
+                var kind=NativeTrace.Classify(error);
+                var q=appLedger.Resolve(app).Quality;
+                lock(q){
+                    q.last=AppClock;
+                    switch(kind){
+                        case "open":q.opened++;q.successMs+=duration;break;
+                        case "timeout":q.timeout++;break;
+                        case "dns":q.dns++;break;
+                        case "tls":q.tls++;break;
+                        case "unreachable":q.unreachable++;break;
+                        default:q.other++;break;
+                    }
+                }
+            }catch{/* A diagnostic counter must not change a connection result. */}
+        }
         internal sealed class AppTrafficRow
         {
             public int id,directTcp,directUdp,proxyTcp,proxyUdp,viaSelect;
             public string name;
             public long directDown,directUp,proxyDown,proxyUp;
+            public AppDials dials;
         }
         private sealed partial class Flow
         {
@@ -152,8 +182,11 @@ namespace Orbit
                 row.directUp=Interlocked.Read(ref item.Direct.Sent);
                 row.proxyDown=Interlocked.Read(ref item.Proxy.Received);
                 row.proxyUp=Interlocked.Read(ref item.Proxy.Sent);
-                if(rows[id]!=null||row.directDown!=0||row.directUp!=0||row.proxyDown!=0||row.proxyUp!=0)
-                    result.Add(row);
+                row.dials=item.Quality.Snapshot();
+                // Include unsuccessful attempts even if they transferred no data.
+                var q=row.dials;
+                if(rows[id]!=null||row.directDown!=0||row.directUp!=0||row.proxyDown!=0||row.proxyUp!=0||
+                    q.opened+q.timeout+q.dns+q.tls+q.unreachable+q.other>0)result.Add(row);
             }
             return result.ToArray();
         }

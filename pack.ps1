@@ -6,7 +6,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $utf8=[Text.UTF8Encoding]::new($false)
 $root=$PSScriptRoot
 $sourceList=Join-Path $root 'release.files.txt'
-if((Get-FileHash -LiteralPath $sourceList).Hash -ne '8C633FBE7DDCFBDCCFED9D03199832258001016DDD1A8B73D1D2B728D21AC184'){
+if((Get-FileHash -LiteralPath $sourceList).Hash -ne '6AD572D05B3EFCF5FCFD080C7896F66DC991318BA6C1030FF1B4FFA438F97DEB'){
     throw 'The source list changed. Review all entries before updating its digest.'
 }
 $files=[IO.File]::ReadAllLines($sourceList)
@@ -24,7 +24,7 @@ foreach ($relativePath in $externalInputs.Keys) {
     }
 }
 $verifiedCompat=Resolve-OrbitCompatArchive -Archive $CompatArchive -Fetch:$FetchCompat
-$name='Orbit-6.0.0'
+$name='Orbit-6.7.9'
 $stamp=(Get-Date -Format 'yyyyMMdd-HHmmss')
 $destination=Join-Path $root "release\$stamp"
 $work=Join-Path $root ('build\r'+[Guid]::NewGuid().ToString('N').Substring(0,8))
@@ -114,7 +114,7 @@ foreach($required in 'Orbit5.exe','Orbit5.exe.config','tun/Orbit.Tun.exe','quic/
     'web/prism-rulelab.js','web/prism-rulelab.css',
     'web/prism-apptraffic.js','web/prism-apptraffic.css',
     'web/prism-compare.js','web/prism-compare.css',
-    'web/prism-hub.js','web/prism-hub.css',
+    'web/prism-hub.js','web/prism-hub.css','web/prism-overview.css','web/prism-pages.css','web/prism-crystal.css','web/prism-motion.js','web/prism-score.js','web/prism-trend.js','web/prism-trend.css','web/prism-smart.js','web/prism-smart.css','web/prism-health-model.js','web/prism-health.js','web/prism-health.css','web/prism-migration-model.js','web/prism-migration.js','web/prism-migration.css','web/prism-capsule.js','web/prism-capsule.css',
     'web/prism-pro.js','web/prism-pro.css','web/prism-pro-atlas.css','web/prism-pro-data.css','web/prism-pro-profiles.css',
     'web/prism-pro-dialogs.css','web/prism-pro-studio.css'){
     if($required -cnotin $portable){throw "Missing release file $required"}

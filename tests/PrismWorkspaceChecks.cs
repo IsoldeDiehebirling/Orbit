@@ -11,6 +11,9 @@ internal static partial class PrismWebViewTest
     {
         Stage("6.0 control center, real rule engine and read-only message contracts");
         int starts=Count("start"),picks=Count("pick"),stops=Count("stop");
+        await Expect("document.querySelector('.pm-tools-group').hidden","secondary tools are collapsed on first use");
+        await Click(".pm-tabs [data-act=toolsToggle]");
+        await Expect("document.querySelector('.pm-tools-trigger').getAttribute('aria-expanded')==='true'","tools disclosed");
         await Click("#o5prism .pm-tabs [data-act=hub]");
         await Expect("document.querySelector('.ph-page')&&document.querySelector('.pm-page-title').textContent==='控制中心'","packaged hub mounted");
         await Expect("!document.querySelector('.ph-page [data-tool=appTraffic],.ph-page [data-tool=ruleLab],.ph-page [data-tool=profileCompare],.ph-page [data-tool=ruleEdit],.ph-page [data-tool=report]')","testing windows offer no restricted tools");

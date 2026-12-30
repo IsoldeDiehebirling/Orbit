@@ -44,7 +44,7 @@ namespace Orbit
     }
     internal sealed class StorageFixture : IDisposable
     {
-        internal const string Current="6.0.0", Previous="5.3.0", Older="5.2.1", Oldest="5.0.1";
+        internal const string Current="6.7.9", Previous="5.3.0", Older="5.2.1", Oldest="5.0.1";
         internal readonly string[] Known={Previous,Older,Oldest};
         internal readonly string Root;
         internal string Desktop,Alternate="",Login="",Running="",Busy="",LastLaunch="",OldStage,RecentStage,StageWithUserFile;
@@ -132,7 +132,7 @@ namespace Orbit
                 Install(v);
                 Write(Archive(v),Package(v));
             }
-            Install("5.1.2");Install("6.1.0");
+            Install("5.1.2");Install("6.7.11");
             Write(Channel,Text("valid "+Previous));
             Write(Channel6,Text("valid "+Current));
             OldStage=Stage(Older,48);RecentStage=Stage(Oldest,1);
@@ -156,7 +156,7 @@ namespace Orbit
         internal AppRelease Authenticate(byte[] b)
         {
             if(Entered!=null){Entered.Set();if(!Resume.WaitOne(6000))throw new TimeoutException();}
-            string v=new[]{Current,Previous,Older,"6.1.0","6.1.1"}.Single(x=>Text("valid "+x).SequenceEqual(b));
+            string v=new[]{Current,Previous,Older,"6.7.11","6.7.10"}.Single(x=>Text("valid "+x).SequenceEqual(b));
             return new AppRelease{Number=v,FileName=Setup(v),Size=Package(v).Length,Hash=Hash(Package(v))};
         }
         internal void RecordLaunch(string path)
@@ -267,7 +267,7 @@ namespace Orbit
                 Check((bool)Row(data,Current)["verified"]&&!(bool)Row(data,Current)["canUninstall"],"current immutable");
                 Check((bool)Row(data,Previous)["previous"]&&(bool)Row(data,Previous)["canUninstall"],"last rollback");
                 Check((bool)Row(data,Older)["canUninstall"]&&!(bool)Row(data,Older)["previous"],"older permitted");
-                Check((string)Row(data,"5.1.2")["reason"]=="unknown"&&(string)Row(data,"6.1.0")["reason"]=="newer","invalid versions locked");
+                Check((string)Row(data,"5.1.2")["reason"]=="unknown"&&(string)Row(data,"6.7.11")["reason"]=="newer","invalid versions locked");
                 foreach(var version in f.Known.Concat(new[]{Current})){
                     var bytes=Directory.GetFiles(f.Home(version),"*",SearchOption.AllDirectories).Sum(x=>new FileInfo(x).Length);
                     Check(Size(Row(data,version))==bytes,"actual file lengths");
@@ -401,7 +401,7 @@ namespace Orbit
         {
             using(var f=new StorageFixture()){
                 var m=f.Manager;
-                foreach(var version in new[]{Current,Previous,"5.1.2","6.1.0"}){
+                foreach(var version in new[]{Current,Previous,"5.1.2","6.7.11"}){
                     var denied=Action(Scan(m),version);
                     Check(m.Confirmation(denied)=="","native default protection");
                     Run(m,denied,"protected");
@@ -590,7 +590,7 @@ namespace Orbit
             using(var f=new StorageFixture()){
                 // In a later build the last installed rollback and BOTH
                 // signed channel heads can be three separate versions.
-                const string build="6.2.0",prior="6.1.1",live="6.1.0";
+                const string build="6.7.12",prior="6.7.11",live="6.7.10";
                 foreach(string v in new[]{build,prior,live}){
                     f.Install(v);f.Write(f.Archive(v),f.Package(v));
                 }
