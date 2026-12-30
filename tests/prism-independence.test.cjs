@@ -10,17 +10,17 @@ const set=async(p,extra={})=>{await p.evaluate(extra=>{
   qa.update();qa.send({type:'windowState',localCheck:true,appUpdates:true,hidden:false,compact:false,fullscreen:false,...extra});
 },extra);await frame(p)};
 const msg=async(p,data)=>{await p.evaluate(x=>qa.send(x),data);await frame(p)};
-const calls=(p,action='inspect')=>p.evaluate(act=>qa.calls.filter(m=>m.action===act),action);
+const calls=(p,action='inspectMigration')=>p.evaluate(act=>qa.calls.filter(m=>m.action===act),action);
 const current=async p=>(await calls(p)).at(-1);
 const read=async(p,sel='.pi-sum strong')=>p.locator(sel).innerText();
 const ordinary={running:true,port:17897,listener:true,listenerKnown:true,stale:false,desktopOnly:false,
  proxyOn:true,pac:false,autoDetect:false,managed:false,vergeRunning:true,mihomoRunning:true,lease:'owned',
  owner:'orbit',systemPort:17897,clientCount:16,previousPort:7897,previousOwner:'verge',previousSource:'lease',
- previousCount:0,previousNew:-1,previousKept:-1,login:'own',loginVersion:'6.7.10',tun:false,upstreamCount:0,dnsPath:'other'};
+ previousCount:0,previousNew:-1,previousKept:-1,login:'own',loginVersion:'6.8.9',tun:false,upstreamCount:0,dnsPath:'other'};
 const show=async(p,s={},canInspectApps=true)=>{
  await p.waitForFunction(()=>qa.calls.filter(m=>m.type==='independence').at(-1)?.ticket>0&&document.querySelector('.pm-inspector[aria-busy]'));
  const req=await current(p);
- eq(req,{type:'independence',action:'inspect',ticket:req.ticket},'host request has no configuration or mutation');
+ eq(req,{type:'independence',action:'inspectMigration',ticket:req.ticket},'explicit migration check has no configuration or mutation');
  await msg(p,{type:'independenceResult',ticket:req.ticket,canInspectApps,state:{checkedAt:Date.now(),...ordinary,...s}});
  ok(await p.locator('.pm-inspector[open]').isVisible(),'inspection dialog visible');
 };
@@ -33,7 +33,7 @@ const reload=async(p,s={},canInspectApps=true)=>{
 const noOverflow=async(p,name)=>{
  const crop=await p.locator('.pm-inspector').evaluate(d=>{
   const b=d.getBoundingClientRect();
-  const child=[...d.querySelectorAll('.pi-row,.pi-head,.pi-data,.pi-first,.pi-next,.pi-again,.pi-scroll')];
+  const child=[...d.querySelectorAll('.pi-row,.pi-head,.pi-data,.pi-first,.pi-next,.pi-again,.pi-scroll,.pi-migration summary,.pi-check')];
   return b.top>=0&&b.left>=0&&b.bottom<=innerHeight+.1&&b.right<=innerWidth+.1&&child.every(x=>x.scrollWidth<=x.clientWidth+1)&&d.scrollHeight<=d.clientHeight+1;
  });
  ok(crop,'fit '+name);
@@ -154,6 +154,59 @@ async function dependencies(b){
  ok((await read(q,'.pi-sum p')).includes('重新连接'),'explain the fresh confirmation path after manual disable');
  eq((await calls(q,'archiveProxy')).length,0,'inspection leaves previous lease untouched');
  eq(q.errors,[],'off state');await q.close();
+}
+async function migrationHints(b){
+ const clean={verge:'disabled',watchdog:'disabled',git:'other',github:'missing',http:'missing',https:'other',all:'missing'};
+ const conflict={verge:'enabled',watchdog:'enabled',git:'old',github:'old',http:'old',https:'old',all:'old'};
+ for(const [width,height,dark] of [[1152,764,false],[390,594,true],[320,548,false]]){
+  const p=await open(b,{width,height,dark,freeze:true,write:true});
+  await set(p);
+  eq((await calls(p)).length,0,'no settings scan at launch');
+  await msg(p,{type:'clientNavigate',page:'independence'});
+  await show(p,{migration:conflict});
+  const panel=p.locator('.pi-migration');
+  ok(await panel.evaluate(d=>d.open),'review items are visible first');
+  eq(await read(p,'.pi-check-status'),'5 项需核对','findings by setting');
+  ok((await read(p,'.pi-sum p')).includes('7897'),'old app ports visible in summary');
+  ok((await read(p,'[data-check=watchdog]')).includes('任务计划程序'),'watchdog remediation');
+  const names=await read(p,'[data-check=env]');
+  ok(['HTTP_PROXY','HTTPS_PROXY','ALL_PROXY'].every(s=>names.includes(s)),'which variable needs review');
+  await noOverflow(p,'migration conflicts '+width);
+  await shot(p,'68-migration-'+width);
+  if(width===320)await p.emulateMedia({forcedColors:'active',reducedMotion:'reduce'});
+  await p.locator('.pi-migration summary').focus();
+  ok(await p.locator('.pi-migration summary').evaluate(el=>document.activeElement===el&&getComputedStyle(el).outlineWidth!=='0px'),'visible keyboard focus');
+  if(width===320)await noOverflow(p,'forced colors and reduced motion');
+  await p.keyboard.press('Enter');
+  ok(await panel.evaluate(d=>!d.open),'keyboard disclosure');
+  eq((await calls(p)).length,1,'details do not reread settings');
+  await reload(p,{migration:clean});
+  eq(await read(p,'.pi-check-status'),'未发现冲突','disabled tasks are benign');
+  ok(await panel.evaluate(d=>!d.open),'clean details collapse');
+  await p.locator('.pi-migration summary').click();
+  eq(await read(p,'[data-check=watchdog] b'),'已停用','disabled task distinct from missing task');
+  await noOverflow(p,'clean migration '+width);
+  if(width===390){
+   await reload(p,{migration:{...clean,verge:'missing',watchdog:'https://never.example/private',github:'<script>',all:'unknown'}});
+   eq(await read(p,'.pi-check-status'),'3 项未核实','incomplete settings not shown as clear');
+   await p.locator('.pi-migration summary').click();
+   eq(await read(p,'[data-check=verge] b'),'未发现','absent task distinct from disabled task');
+   ok(!(await read(p,'.pm-inspector')).includes('never.example'),'unrecognized values hidden');
+   await reload(p,{migration:{...clean,git:'old'},port:7897,systemPort:7897,previousPort:0});
+   eq(await read(p,'.pi-check-status'),'未发现冲突','Orbit using 7897 is not a conflict');
+   await reload(p,{migration:{...clean,watchdog:'enabled'}});
+   ok((await read(p,'.pi-sum p')).includes('自动启动'),'watchdog-only risk explained');
+   await reload(p,{migration:conflict,upstreamCount:1,previousCount:2});
+   eq(await read(p),'星轨与另一代理端口有连接','observed dependency takes precedence');
+   await reload(p,{migration:conflict,stale:true});
+   eq(await panel.count(),0,'stale migration details discarded');
+  }
+  await p.locator('.pi-close').click();
+  eq(await panel.count(),0,'dismissed check discards settings hints');
+  eq(await p.evaluate(()=>qa.calls.filter(x=>x.type==='independence'&&x.action!=='inspectMigration').length),0,'only anonymous settings requests');
+  eq(p.errors,[],'migration errors '+width);
+  await p.close();
+ }
 }
 async function run(){
  const b=await launch();
@@ -286,6 +339,7 @@ async function run(){
    await migration.keyboard.press('Escape');await frame(migration);
    eq(migration.errors,[],'migration errors');await migration.close();
   }
+  await migrationHints(b);
   await dependencies(b);
   await associations(b);
   console.log('PASS independence, subscription, DNS and standby UI',checks,'checks');

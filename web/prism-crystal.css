@@ -1,4 +1,4 @@
-/* 澄境 2.5 — optics and interaction shared by the desktop surfaces */
+/* 澄境 3.0 — optics and interaction shared by the desktop surfaces */
 body.prism-ready {
   --pc-glint:light-dark(#ffffffef,#e3f6ff2e);
   --pc-trace:light-dark(#56779a21,#9eceff20);
@@ -279,7 +279,7 @@ body.prism-ready[data-prism-still] :is(dialog,dialog::backdrop),body.prism-ready
  #o5prism .pa-find{outline:1px solid ButtonText}
 }
  
-/* 澄境 2.5  Keep the text, focus ring and click area stationary. */
+/* 澄境 3.0  Keep the text, focus ring and click area stationary. */
 @media (prefers-reduced-motion:no-preference) and (forced-colors:none){
  #o5prism[data-steady="0"] dialog :is(.sm-tabs,.xc-switch,.xc-time-choice,.at-filters,.sm-qt-periods){
    position:relative;isolation:isolate;
@@ -417,4 +417,174 @@ body.prism-ready[data-prism-still] :is(dialog,dialog::backdrop),body.prism-ready
   & .pm-connect-more>button[aria-haspopup]::after{content:"";margin-left:auto;width:7px;height:7px;transform:rotate(45deg);border-top:1.6px solid;border-right:1.6px solid;color:var(--pm-ui-quiet)}
   & [hidden]{display:none!important}
   @media(forced-colors:active){& .pm-connect-more>:not([hidden]){border:1px solid ButtonText}}
+}
+
+/* 澄境 3.0 · desktop. Keep the map interactive. Orbits and the light
+   behind the globe are static paint, with no extra animation or canvas. */
+body.prism-ready {
+ --pc-nav:linear-gradient(113deg,light-dark(#cde6ff,#145494ba),light-dark(#d9eaff,#19457c94));
+ --pc-nav-ink:light-dark(#004fae,#deefff);
+ --pc-rail:linear-gradient(162deg,light-dark(#edf6ffe6,#13233df5),light-dark(#e5f1feef,#0d192df0) 62%,light-dark(#eaf0ffff,#151e38ed));
+ --pc-frost:linear-gradient(155deg,light-dark(#ffffffed,#263b58e8),light-dark(#fafdffb0,#182741df));
+ --pc-seam:inset 0 1px 0 light-dark(#fff,#eefaff2d),inset 0 0 0 1px light-dark(#fff9,#ccedff15);
+}
+#o5prism.prism5 {
+ & .pc-guide,& .pc-shortcuts {display:none}
+ & .pc-guide {padding:0;list-style:none;margin:0;gap:9px;align-items:center;font-size:13px;line-height:22px;white-space:nowrap;color:var(--pm-ui-quiet);order:5}
+ & .pc-guide li {display:flex;align-items:center;gap:5px}
+ & .pc-guide b {display:grid;place-items:center;border-radius:50%;font-size:11px;height:19px;width:19px;background:var(--pm-hover)}
+ & .pc-guide li[aria-current],& .pc-guide li.pc-done b{color:var(--pm-ui-tint)}
+ & .pc-guide li[aria-current] b {background:var(--pc-key);color:white}
+ & .pc-shortcuts {order:6;align-items:center;justify-content:center;gap:8px}
+ & .pc-shortcuts button {display:flex;align-items:center;gap:6px;padding:5px 8px;min-height:32px;min-width:0;border-radius:10px;white-space:nowrap;font-size:clamp(13px,1vw,15px);font-weight:550;color:var(--pm-ui-quiet)}
+ & .pc-shortcuts button:hover {background:var(--pm-hover);color:var(--pm-ui-tint)}
+ & .pc-shortcuts .pc-suggest {color:var(--pm-ui-tint)}
+ & .pc-shortcuts button svg {flex:none}
+ & .pc-shortcuts button:focus-visible {outline:2px solid var(--pm-ui-tint);outline-offset:1px}
+ & .pc-shortcuts button+button:not([hidden]) {position:relative;margin-left:6px}
+ & .pc-shortcuts button+button:not([hidden]):before {content:'';position:absolute;left:-8px;width:1px;height:13px;background:var(--pm-hair)}
+ & .pc-shortcuts button[hidden]+button:before {display:none}
+ @media(min-width:1050px) and (min-height:600px){
+   & .pm-window[data-layout=split]:not([data-city="1"]) .pm-caption {
+     & .pc-guide:not([hidden]),& .pc-shortcuts:not([hidden]) {display:flex;max-width:100%;margin-top:clamp(10px,2vh,30px)}
+     & .pc-shortcuts:not([hidden]){margin-left:-6px}
+     & .pc-guide:not([hidden])+.pc-shortcuts:not([hidden]) {margin-top:6px}
+     & .pc-guide {gap:clamp(9px,1.3vw,24px)}
+     @container (max-width:292px){
+       & .pc-guide {gap:7px;font-size:12px}
+       & .pc-guide li {gap:3px}
+       & .pc-shortcuts {gap:6px}
+     }
+   }
+ }
+ @media(max-width:1049px) and (min-height:675px){
+   & .pm-window:not([data-city="1"]) .pm-caption {
+     & .pc-shortcuts:not([hidden]),& .pc-guide:not([hidden]) {display:flex}
+     & .pc-guide:not([hidden])+.pc-shortcuts:not([hidden]) {display:none}
+   }
+ }
+}
+@media (forced-colors:none){
+ #o5prism.prism5 {
+  --pm-ui-ink:light-dark(#11243e,#f3f8ff);
+  --pm-ui-quiet:light-dark(#475d79,#afc4df);
+  --pm-ui-tint:light-dark(#0061ca,#88c6ff);
+  & .pm-window[data-page=home] .pm-window-base {
+    background:
+     radial-gradient(ellipse 46% 65% at 80% 44%,light-dark(#b6e1ffff,#145398b3) 1%,transparent 78%),
+     radial-gradient(ellipse 49% 48% at 52% 110%,light-dark(#c3e2ffbf,#243a8191),transparent),
+     radial-gradient(ellipse 51% 39% at 96% 94%,light-dark(#dfdcff,#3728739c),transparent),
+     radial-gradient(ellipse 55% 55% at 34% -16%,light-dark(#d4efff,#0f385ebe),transparent),
+     linear-gradient(134deg,light-dark(#f5fbff,#0a1526),light-dark(#fafdff,#0a1429) 52%,light-dark(#deeeff,#101c3c));
+  }
+  & .pm-rail {box-shadow:inset -1px 0 light-dark(#fffa,#e4f3ff0b),3px 0 26px #00092306}
+  & .pm-window .pm-rail .pm-navrow[aria-current=page] {color:var(--pc-nav-ink);font-weight:650}
+  & .pm-window .pm-rail .pm-tabs .pm-navrow[aria-current=page]::before,
+  & .pm-window .pm-rail .pm-preferences[aria-current=page] {
+    background:var(--pc-nav);
+    box-shadow:inset 0 0 0 1px light-dark(#509ff921,#8bc7ff30),inset 0 1px 0 light-dark(#ffffff85,#cfefff1f),0 3px 9px #00294b06;
+  }
+  & .pm-rail .pm-brand img {box-shadow:0 5px 12px -5px #2371db5e}
+  & .pm-rail .pm-brand span {padding:2px 7px;border-radius:20px;font-size:11px;letter-spacing:.01em}
+  & .pm-quick .pm-favorite[aria-current=true] {background:light-dark(#fff9,#abcfff11);box-shadow:var(--pc-seam)}
+  & .pm-window .pm-toolbar .pm-tools .pm-segments {
+     border-radius:24px;background:light-dark(#aac5de35,#b7deff13);box-shadow:inset 0 0 0 1px var(--pc-trace),inset 0 1px 6px #10316410;
+  }
+  & .pm-segments .pm-moving {border-radius:22px;background:linear-gradient(156deg,light-dark(#fff,#53749c),light-dark(#f9fbff,#355374));box-shadow:var(--pc-seam),0 2px 5px #0e1b3026}
+  & .pm-world {
+    --pg5-chip:linear-gradient(138deg,light-dark(#fffffff8,#2a4366f2),light-dark(#ffffffd9,#14243eea));
+    --pg5-chip-shadow:var(--pc-seam),inset 0 0 0 1px light-dark(#ffffffaf,#b7dfff12),0 7px 23px -7px #06173844;
+  }
+  & .pm-world .pm-place {border-radius:19px}
+  & .pm-window[data-page=home] .pm-overview .pm-caption .pm-detail .pm-route-actions {
+     & button:not([hidden]) {border-radius:50px}
+     & .pm-connect[data-state=ready] {background:linear-gradient(157deg,#0d85ff,#0061d9 87%);box-shadow:var(--pc-keylight)}
+     & button.pm-connect[data-state=connected] {
+       background:linear-gradient(153deg,light-dark(#defff4,#105750),light-dark(#b8f7e8,#0f403f));
+       color:light-dark(#00594a,#a8fce2);box-shadow:inset 0 1px light-dark(#fff,#d9fffa40),inset 0 0 0 1px light-dark(#17aa8a28,#58efc133),0 6px 18px -10px #13877658;
+     }
+     & button.pm-route-change,& button.pm-connect-options {background:var(--pc-frost);box-shadow:var(--pc-seam),var(--pc-float);color:var(--pm-ui-ink)}
+     & button.pm-route-change:hover,& button.pm-connect-options:hover {background-color:light-dark(#fff,#355176);color:var(--pc-tint)}
+  }
+ }
+ @media(min-width:1050px) and (min-height:600px){
+  #o5prism.prism5 .pm-window[data-layout=split]:not([data-city="1"]) .pm-overview {
+   & .pm-world::before {width:calc(1.18 * var(--pm-sphere));height:calc(1.18 * var(--pm-sphere));mask-image:linear-gradient(120deg,transparent,#000 21%,transparent 53%,#000 79%,transparent);border-color:light-dark(#3269bc44,#8dc3ff48)}
+   & .pm-world::after {
+     width:calc(1.6 * var(--pm-sphere));height:calc(.74 * var(--pm-sphere));transform:rotate(-26deg);border-style:solid;
+     border-color:light-dark(#409ef08a,#85ddff8a);
+     mask-image:linear-gradient(120deg,transparent,#000 18%,transparent 36%,#000 79%,transparent);
+   }
+   & .pm-aura::before {
+     content:"";position:absolute;inset:0;pointer-events:none;color:light-dark(#4488ed,#b8e8ff);
+     background:
+       radial-gradient(circle at 14% 31%,currentColor 1px,transparent 1.6px),
+       radial-gradient(circle at 29% 15%,currentColor .8px,transparent 1.3px),
+       radial-gradient(circle at 82% 21%,currentColor 1px,transparent 1.6px),
+       radial-gradient(circle at 91% 68%,currentColor .7px,transparent 1.3px),
+       radial-gradient(circle at 83% 79%,currentColor 1px,transparent 1.5px),
+       radial-gradient(circle at 8% 75%,currentColor .8px,transparent 1.4px),
+       radial-gradient(circle at 20% 82%,currentColor 1px,transparent 1.5px),
+       radial-gradient(circle at 3% 50%,currentColor .65px,transparent 1px);
+     opacity:.55;
+   }
+   & .pm-caption .pm-state-line {padding:5px 13px 5px 10px;box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 16%,transparent)}
+   & .pm-node strong {font-size:clamp(23px,(100cqi - 51px) / var(--pm-title-em,1),min(4.3vw,78px));font-weight:680;letter-spacing:-.035em}
+   & .pm-node[data-intro="1"] strong {font-size:clamp(28px,3.05vw,51px)}
+   & .pm-source {margin-top:9px}
+   & .pm-uptime {margin-top:10px;font-variant-numeric:tabular-nums}
+   & .pm-caption .pm-detail .pm-route-actions {margin-top:clamp(19px,3.6vh,44px)}
+  }
+ }
+ @media(min-width:990px) and (min-height:600px){
+  #o5prism.prism5 .pm-window .pm-overview .pm-stats:not(.pm-welcome) {
+     padding:6px;gap:0;border-radius:clamp(25px,2.3vw,34px);background:linear-gradient(139deg,light-dark(#ffffffde,#1d304ee0),light-dark(#f7fcff9f,#141e3bc9));
+     box-shadow:var(--pc-seam),0 2px 5px #0c295006,0 16px 38px -18px light-dark(#254f881c,#0008235c);
+     & .pm-meter {
+       position:relative;height:clamp(101px,13.2vh,146px);border-radius:clamp(19px,1.85vw,28px);padding-inline:clamp(18px,1.85vw,40px);
+       background:transparent;box-shadow:none;overflow:visible;
+     }
+     & .pm-meter+.pm-meter::before {
+       content:'';display:block;position:absolute;left:0;top:20%;width:1px;height:60%;
+       background:linear-gradient(transparent,var(--pm-ui-edge) 18%,var(--pm-ui-edge) 82%,transparent);pointer-events:none;
+     }
+     & .pm-meter:hover {background:color-mix(in srgb,var(--pm-series) 7%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--pm-series) 12%,transparent);translate:0 0}
+     & .pm-meter-label i {border-radius:10px;width:27px;height:27px}
+     & .pm-meter-label {font-weight:570}
+     & .pm-val {margin-top:7px}
+     & .pm-val b {font-weight:630;font-size:clamp(26px,2.4vw,40px)}
+     & .pm-spark {height:51%;width:41%;min-width:0}
+     & .pm-meter:first-child {--pm-series:light-dark(#0069ed,#45baff)}
+     & .pm-meter:nth-child(2){--pm-series:light-dark(#008374,#43e5bf)}
+     & .pm-meter:nth-child(3){--pm-series:light-dark(#8148ce,#c69fff)}
+  }
+  #o5prism.prism5 .pm-window .pm-stats.pm-welcome .pm-first-way {
+   border-radius:23px;background:var(--pc-frost);box-shadow:var(--pc-seam),var(--pc-float);
+   &>svg {height:40px;width:40px;padding:8px;background:var(--pm-hover);border-radius:14px}
+   &:hover {background-color:light-dark(white,#3769a6)}
+  }
+ }
+}
+@media (prefers-reduced-motion:no-preference){
+ #o5prism.prism5[data-steady="0"] {
+  & .pc-shortcuts button {transition:color .16s,background-color .18s,scale .16s var(--pc-pop)}
+  & .pc-shortcuts button:active {scale:.96}
+  & .pm-window[data-page=home] .pm-route-actions button:hover svg {scale:1.08}
+  & .pm-window[data-page=home] .pm-route-actions button svg {transition:scale .2s var(--pc-pop)}
+ }
+}
+#o5prism.prism5 .pm-meter .pc-peek {display:none}
+@media(min-width:990px) and (min-height:600px){
+ #o5prism.prism5 .pm-window .pm-overview .pm-stats:not(.pm-welcome) .pm-meter {
+   & .pc-peek:not([hidden]){
+     display:flex;pointer-events:none;gap:10px;position:absolute;right:3%;top:0;transform:translateY(calc(-100% - 10px));
+     align-items:center;padding:8px 13px;border-radius:13px;white-space:nowrap;
+     color:var(--pm-ui-quiet);font-size:12px;font-weight:550;font-variant-numeric:tabular-nums;
+     background:light-dark(#fff,#122440);box-shadow:var(--pc-seam),0 5px 20px #03132c25;z-index:2;
+   }
+   & .pc-peek strong {color:var(--pm-series);font-size:13px}
+   & .pm-spark {pointer-events:auto;cursor:crosshair}
+   & .pm-spark * {pointer-events:none}
+ }
+ @media (forced-colors:active){#o5prism.prism5 .pm-meter .pc-peek{border:1px solid CanvasText}}
 }

@@ -47,6 +47,7 @@ window.OrbitPrism=Object.freeze({mount(env){
   closeOptions.innerHTML=icon('close',17);connectSheet.setAttribute('aria-label','连接选项');
   connectHead.append(make('h2','','连接选项'),closeOptions);
   extraControls.append($('.pm-system'),$('.pm-engine'),$('.pm-center-entry'),$('.xm-start'));
+  center.mountWays(extraControls);
   connectSheet.append(connectHead,connectNote,extraControls);root.append(connectSheet);
   $('.pm-route-actions').prepend(connectButton);$('.pm-route-actions').append(moreButton);
   connectSheet.addEventListener('click',e=>{
@@ -229,7 +230,7 @@ window.OrbitPrism=Object.freeze({mount(env){
     else if(s.runtimeMissing){hero='离线体验';status='运行组件不完整';source='仅查看地图';cta='advanced'}
     else if(s.fault){hero='检查本机配置';status='配置读取异常';source='查看详情';cta='profiles';tone='warn'}
     else if(locked){hero='打开代理库';status='配置库尚未打开';source='系统代理保持原状';intro=true;cta='library';canHero=!busy}
-    else if(empty){hero=s.canImportOrbit4?'导入星轨 4 配置':'欢迎使用星轨';status=s.canImportOrbit4?'发现本机配置':'首次使用';source='添加配置后，选择线路并连接';intro=true;cta=s.canImportOrbit4?'migrate':'add';canHero=!busy}
+    else if(empty){hero=s.canImportOrbit4?'导入星轨 4 配置':'欢迎使用星轨';status=s.canImportOrbit4?'发现本机配置':'首次使用';source='用订阅链接开始，也可导入本地配置';intro=true;cta=s.canImportOrbit4?'migrate':'add';canHero=!busy}
     else {
       hero=direct?'直连模式':s.uncertain?'正在核对线路':nice(current?.name||selected||'')||profile?.name||'选择线路';
       source=[current?.transport,profile?.name].filter(Boolean).join(' · ');tone=running?'ok':'idle';
@@ -342,12 +343,13 @@ window.OrbitPrism=Object.freeze({mount(env){
     if(connectButton.title!==a.tip)connectButton.title=a.tip;
     if(connectButton.getAttribute('aria-label')!==a.text)connectButton.setAttribute('aria-label',a.text);
     attr(connectButton,'aria-busy',a.state==='busy');
+    center.syncWays(s);
     moreButton.disabled=!s||m.parallel||!!pendingStart;
     const detail=s?.running?'本机内核运行中 · 端口 '+s.port:'本机内核未启动';
-    const owner=s?.tun?.active?'TUN 已启用':({owned:'Windows 正在使用星轨',external:'Windows 正在使用其他代理',off:'Windows 系统代理未开启',
+    const owner=s?.tun?.phase==='attention'?'TUN 待核对':s?.tun?.active?'TUN 已启用':({owned:'Windows 正在使用星轨',external:'Windows 正在使用其他代理',off:'Windows 系统代理未开启',
       conflict:'代理设置已变化',recoverable:'上次的代理设置待恢复',unsupported:'系统代理受限'})[s?.lease]||'系统代理状态待核实';
     label(connectNote,(s?.lease==='conflict'&&s.manualOff?'Windows 系统代理已关闭':owner)+'。'+detail+'。'+
-      (m.proof||''));
+      (m.proof||'').replace(owner+'。',''));
     checkLink.hidden=!m.recheck||!!(m.busy||m.parallel||s?.testing||s?.operation||s?.trial?.active);
     attr(checkLink,'title',m.proof||'复核当前网络连接');
     if(s&&connectionFailure&&connectionFailure!==sessionKey(s))connectionFailure=null;
@@ -440,6 +442,63 @@ window.OrbitPrism=Object.freeze({mount(env){
     firstUrl.hidden=!s.canImportOrbit4;
     for(const b of [firstFile,firstPaste,firstUrl,firstVerge])b.disabled=!!m.busy;
   }
+  // The first-use path only reflects foreground state. No automatic test,
+  // switch or system proxy change takes place as a result of an import.
+  const guide=make('ol','pc-guide'),dailyLine=make('div','pc-shortcuts');
+  const suggest=btn('pc-suggest','dailySuggest'),health=btn('pc-health','dailyHealth');
+  const suggestText=make('span'),healthText=make('span');
+  let onboarding=false;
+  for(const [i,title] of ['添加配置','选择线路','确认连接'].entries()){
+    const li=make('li');
+    li.append(make('b','',i+1),make('span','',title));guide.append(li);
+  }
+  guide.hidden=true;guide.setAttribute('aria-label','首次连接');
+  suggest.innerHTML=icon('smartLine',17);suggest.append(suggestText);
+  health.innerHTML=icon('pulse',17);health.append(healthText);
+  for(const item of [suggest,health])item.setAttribute('aria-haspopup','dialog');
+  dailyLine.append(suggest,health);dailyLine.hidden=true;
+  $('.pm-caption').append(guide,dailyLine);
+  function canSuggest(m){
+    const {s}=m;
+    return !!(m.has&&m.profile?.available>0&&!m.locked&&!m.parallel&&!m.busy&&!client.private&&
+      !s.private&&!s.readOnly&&!s.fault&&!s.runtimeMissing&&!s.testing&&!trialInProgress(s));
+  }
+  function daily(m){
+    const {s}=m;
+    if(!s||page!=='home')return;
+    const active=!m.parallel&&!m.locked&&!s.testing&&!s.runtimeMissing&&!s.fault;
+    if(active&&m.empty)onboarding=true;
+    if(s.lease==='owned'||s.tun?.active)onboarding=false;
+    const step=m.empty?0:m.running?2:1;
+    const welcome=active&&onboarding&&!s.canImportOrbit4;
+    guide.hidden=!welcome;
+    if(welcome&&guide.dataset.step!==String(step)){
+      guide.dataset.step=String(step);
+      for(const [i,li] of Array.from(guide.children).entries()){
+        if(i===step)attr(li,'aria-current','step');else li.removeAttribute('aria-current');
+        li.classList.toggle('pc-done',i<step);
+        label(li.firstChild,i<step?'✓':i+1);
+      }
+    }
+    const show=canSuggest(m),diagnose=active&&m.has&&m.running&&center.available()&&!m.busy&&!s.private&&!client.private;
+    suggest.hidden=!show;health.hidden=!diagnose;dailyLine.hidden=!show&&!diagnose;
+    if(show){
+      // Live ranks may cover thousands of rows. Build them only on explicit
+      // request or for a stopped profile with a completed local comparison.
+      const rank=!m.running&&lineCheck.available()&&ranker.rank(),ready=rank?.best;
+      const title=m.running?(s.standby?.smart&&s.standby.enabled?'智能守护中':'智能连接'):
+        ready?'查看推荐线路':rank?.scopeCount?'帮我选线路':rank&&!m.loading?'调整选线范围':'智能连接';
+      label(suggestText,title);
+      attr(suggest,'title',ready?'查看实测推荐 · '+nice(ready.row.name):title==='帮我选线路'?
+        '预选最多三条候选线路。确认后再测试，保留当前选择。':'查看线路推荐、趋势和备用线路');
+    }
+    if(diagnose){
+      const age=m.status==='已连接 · 系统代理'?Math.floor((Date.now()-s.readiness.webAt)/60000):-1;
+      label(healthText,age>=0?(age?age+' 分钟前验证':'刚刚验证'):'网络健康');
+      attr(health,'title',(age>=0?m.proof+' ':'')+'打开网络健康中心');
+      attr(health,'aria-label',health.title);
+    }
+  }
   function hero(){
     const m=model(),{s,profile,busy,running,parallel,locked}=m;
     const engine=$('.pm-engine'),on=s?.lease==='owned',toggle=$('.pm-system .pm-switch'),sys=id('systemProxy');
@@ -475,7 +534,7 @@ window.OrbitPrism=Object.freeze({mount(env){
     switcher.hidden=m.cta!=='quick';
     switcher.disabled=!m.canHero;
     attr(switcher,'title','快速切换线路  Ctrl+K');
-    drawPrimary(m);firstRun(m);
+    drawPrimary(m);firstRun(m);daily(m);
     label(status,m.status);attr(status,'title',m.proof||m.status);attr($('.pm-caption'),'data-tone',m.tone);
     label(source,m.source);attr(source,'title',m.source);source.toggleAttribute('hidden',!m.source);$('.pm-detail i').toggleAttribute('hidden',!m.source);
     attr($('.pm-detail'),'title',m.dest?[m.dest.hint,m.origin?.hint,s?.mode==='rule'?'每条连接按规则决定实际出口':''].filter(Boolean).join(' · '):m.status);
@@ -699,7 +758,7 @@ window.OrbitPrism=Object.freeze({mount(env){
   const settingsAliases={
     color:'浅色 深色 跟随系统 颜色 外观 主题 模式 澄境',mini:'悬浮窗 浮窗 速率 桌面 小窗',
     preferences:'开机 自启 通知 快捷键 热键',micro:'动画 交互 减少动态效果',path:'航线 路径 飞机',plane:'飞机',
-    appTraffic:'连接质量 进程 分流',smart:'节点 延迟 备线',health:'故障 诊断',storage:'清理 空间 旧版',
+    appTraffic:'应用体检 连接质量 进程 分流',smart:'节点 延迟 备线',health:'故障 诊断',storage:'清理 空间 旧版',
     origin:'位置 城市 定位',split:'布局 分屏',grid:'地图 网格',standby:'自动 故障转移',
     softwareUpdate:'升级 检查更新 版本',center:'接管 系统代理 试运行',repair:'还原 回退',
     editNetwork:'端口 虚拟网卡 DNS 代理',lineCheck:'测速 节点 延迟',migration:'导入 迁移',advanced:'专业模式'
@@ -761,7 +820,7 @@ window.OrbitPrism=Object.freeze({mount(env){
   }
   function addAppearance(column){
     const group=settingsGroup(column,'appearance','外观'),head=group.previousElementSibling;
-    group.classList.add('pa-look');head.append(make('span','pa-edition','澄境 2.5'));
+    group.classList.add('pa-look');head.append(make('span','pa-edition','澄境 3.0'));
     const style=make('div','pm-listrow pm-prefrow pa-picker'),choice=make('div','pm-choice pa-options');
     choice.setAttribute('role','group');choice.setAttribute('aria-label','外观');
     for(const [key,n] of Object.entries(colors)){
@@ -845,7 +904,7 @@ window.OrbitPrism=Object.freeze({mount(env){
         if(canCompare)item(network,'plane','线路优选','lineCheck','快测或对比最多六条线路','purple').setAttribute('aria-haspopup','dialog');
         if(canEdit)item(network,'globe','网络与规则','editNetwork','本机端口、DNS、TUN 例外与分流');
         if(enabled('ruleLab'))item(network,'branches','分流实验室','ruleLab','在本机预演分流，比较规则草稿','purple').setAttribute('aria-haspopup','dialog');
-        if(enabled('appTraffic'))item(network,'appgraph','应用流量','appTraffic','查看每个应用的速率与用量','teal').setAttribute('aria-haspopup','dialog');
+        if(enabled('appTraffic'))item(network,'appgraph','应用流量','appTraffic','按应用看用量、做体检','teal').setAttribute('aria-haspopup','dialog');
         if(enabled('profileCompare'))item(network,'compare','配置对比','profileCompare','比较订阅和历史版本','gold').setAttribute('aria-haspopup','dialog');
         if(backup){
           const note=backup.smart&&backup.enabled?'智能守护中 · 查看或停止':backup.continuous&&backup.enabled&&['armed','checking','cooldown','switching'].includes(backup.phase)?
@@ -867,7 +926,7 @@ window.OrbitPrism=Object.freeze({mount(env){
       reset.onclick=e=>{e.stopPropagation();screen.querySelector('.pa-clear').click()};
       empty.append(glass,make('b','','没有找到相关设置'),make('span','','试试「悬浮窗」「测速」或「外观」'),reset);
       settingsToolbar(body);
-      body.append(empty,make('p','pm-endnote','星轨 6.7.10  ·  澄境 2.5'));filterSettings(body);
+      body.append(empty,make('p','pm-endnote','星轨 6.8.9  ·  澄境 3.0'));filterSettings(body);
       if(wasSearching){
         const input=screen.querySelector('.pa-in');input.focus({preventScroll:true});input.setSelectionRange(...selection);
       }
@@ -1029,6 +1088,21 @@ window.OrbitPrism=Object.freeze({mount(env){
         return;
       }
       case 'connectOptions':connectSheet.showModal();return;
+      case 'tunOptions':
+        if(!s||s!==client.state||parallel||s.testing||busy||locked||s.runtimeMissing||s.fault)return;
+        navigate('profiles');
+        requestAnimationFrame(()=>{
+          if(read().mainPage!=='profiles'||blocked())return;
+          client.tun?.open();
+          if(!client.tun?.dialog?.open)notify('请在代理页核对 TUN 组件和当前操作。','warn');
+        });return;
+      case 'dailySuggest':{
+        if(!canContinue()||!canSuggest(model())||s!==client.state)return;
+        const rank=!running&&lineCheck.available()&&ranker.rank();
+        if(rank?.scopeCount&&!rank.best)lineCheck.open(true,true,true);
+        else smart.open('rank');
+        return;
+      }
       case 'chooseRoute':case 'hero':if(model().canHero)action(model().cta,b);return;
       case 'hidebar':case 'showbar':{
         const fold=a==='hidebar';prefs.fold=fold;save();
@@ -1049,6 +1123,7 @@ window.OrbitPrism=Object.freeze({mount(env){
         if(enabled('appTraffic')&&!client.private)panels.appTraffic.open('quality');
         else notify('当前窗口暂时无法读取应用连接质量。','warn');
         return;
+      case 'dailyHealth':if(canContinue()&&!health.hidden&&s===client.state)openCenter('health');return;
       case 'health':openCenter('health',b?.evidence);return;
       case 'migration':case 'center':case 'repair':case 'diagnostics':case 'report':openCenter(a==='center'?'transfer':a);return;
       case 'independence':if(!parallel)independence.open();return;
@@ -1107,6 +1182,7 @@ window.OrbitPrism=Object.freeze({mount(env){
       if(document.hidden||hidden||!showing())return;
       metrics.tick();
       if(page==='home'&&modelValue?.s?.lease==='owned'&&modelValue.proof){
+        if(!health.hidden&&modelValue.status==='已连接 · 系统代理')daily(modelValue);
         const next=proxyHealth(modelValue.s);
         if(next.status!==modelValue.status&&!modelValue.s.operation)schedule('proof');
       }

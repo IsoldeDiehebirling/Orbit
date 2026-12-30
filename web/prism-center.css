@@ -247,3 +247,51 @@
  }
  @media(forced-colors:active){& .xc-plan {border:1px solid CanvasText}}
 }
+/* 澄境 · 连接选项。复用真实的系统开关、确认窗和启动状态。 */
+#o5prism.prism5 dialog.pm-connect-sheet:has(.xc-ways){
+  width:min(500px,calc(100vw - 28px));height:fit-content;inset:0;padding:clamp(14px,3vw,22px);
+  & .pm-connect-note{font-size:13px;margin:9px 1px 16px;text-wrap:pretty}
+  & .xc-ways{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  & .xc-ways>.xc-way:not([hidden]){
+    grid-column:1/-1;gap:12px;padding:15px;text-align:left;
+    --way-ink:var(--pm-ui-tint);--way-bg:light-dark(#eaf2ff,#68aaff24);
+    &[data-way=tun]{--way-ink:light-dark(#6651c7,#c2b5ff);--way-bg:light-dark(#f0edff,#bbadff20)}
+    &[data-way=core]{--way-ink:var(--pm-ui-quiet);--way-bg:var(--pm-hover)}
+    &[data-tone=on]{box-shadow:inset 0 0 0 1px light-dark(#00855c44,#60dbc65a)}
+    &>.xc-symbol{
+      width:34px;height:34px;flex:none;display:grid;place-items:center;border-radius:11px;
+      background:var(--way-bg);color:var(--way-ink)
+    }
+    & .xc-way-copy{flex:1;min-width:0}
+    & .xc-way-heading{display:flex;align-items:center;gap:4px 8px;flex-wrap:wrap}
+    & :is(strong,.pm-system-label){flex:none;font-size:15px;font-weight:620;color:inherit;line-height:1.5;text-align:left}
+    & .pm-system-label:enabled:hover{color:var(--pm-ui-tint)}
+    & .xc-way-state{font-size:11px;font-weight:560;color:var(--way-ink);background:var(--way-bg);border-radius:5px;padding:2px 6px;line-height:1.45}
+    & .xc-way-state:empty{display:none}
+    &[data-tone=on] .xc-way-state{color:light-dark(#006641,#75edbb);background:light-dark(#e1f7ed,#56ffd21a)}
+    &[data-tone=warn] .xc-way-state{color:light-dark(#885309,#ffd18f);background:light-dark(#fff3da,#ffc5621e)}
+    & small{display:block;margin-top:3px;font-size:12.5px;line-height:1.55;font-weight:430;color:var(--pm-ui-quiet);text-wrap:pretty}
+    & .pm-switch{flex:none;margin-inline:14px}
+    & :is(.xc-way-action,.pm-engine){
+      width:auto;min-width:74px;min-height:34px;margin:0;padding:0 11px;border-radius:11px;flex:none;
+      font-size:13px;font-weight:570;line-height:1.25;color:var(--pm-ui-tint);background:light-dark(#107bff10,#68aaff20);box-shadow:none
+    }
+    & .pm-engine span{display:block}
+    & .pm-engine svg{display:none}
+    & .pm-engine[data-running="1"]{color:var(--pm-ui-quiet);background:var(--pm-hover)}
+    & :is(.xc-way-action,.pm-engine):enabled:hover{background:light-dark(#0a73ff20,#68aaff36);transform:none}
+    & .pm-engine[data-running="1"]:enabled:hover{color:light-dark(#b72a23,#ffaca7);background:light-dark(#fff0ee,#ff796619)}
+  }
+  & .xc-ways>button:not([hidden]){min-height:43px;gap:8px;font-size:13px;font-weight:540;border-radius:13px}
+  & .xc-ways:not(:has(.xm-start:not([hidden])))>.pm-center-entry{grid-column:1/-1}
+  @media(max-width:455px){
+    & .xc-ways>.xc-way:not([hidden]){padding:12px;gap:8px}
+    & .xc-ways>.xc-way:not([hidden])>.xc-symbol{display:none}
+  }
+  @media(max-width:390px){& .xc-ways{grid-template-columns:minmax(0,1fr)}}
+  @media(pointer:coarse){& .xc-ways>.xc-way:not([hidden]) :is(.xc-way-action,.pm-engine){min-height:44px}}
+  @media(forced-colors:active){
+    & .xc-ways :is(.xc-way-state,.xc-way-action,.pm-engine){border:1px solid ButtonText}
+    & .xc-ways>.xc-way[data-tone=on]{outline:2px solid Highlight}
+  }
+}

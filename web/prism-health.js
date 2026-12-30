@@ -95,7 +95,7 @@ window.PrismHealth=({make,link,glyph,content,footerInfo,cta,inspect,go,canUse,ch
     if(apps){
       const open=link('xh-apps','',()=>go('appQuality'));
       open.dataset.key='healthApps';open.disabled=!!hold;
-      const copy=part('span','copy');copy.append(part('strong','label','应用连接质量'),part('small','description','按应用查看 TCP 建连成功率与耗时'));
+      const copy=part('span','copy');copy.append(part('strong','label','应用体检'),part('small','description','查看实际路径、连接质量和失败原因，按应用复测'));
       open.append(glyph('appgraph',22),copy,glyph('chevron',16));content.append(open);
     }
     footerInfo('本机检查不联网，在线检测与修复需确认。');

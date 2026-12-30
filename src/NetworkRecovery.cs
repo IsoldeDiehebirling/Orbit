@@ -35,9 +35,9 @@ namespace Orbit
         {
             lock(gate)return !closed&&version==sequence&&wakePending;
         }
-        // DHCP can disappear and return on the same interface while another
-        // address event supersedes the current delay. Carry only this local
-        // observation, never the old selection, route ticket or lease.
+        // DHCP can disappear, or another uplink can briefly replace the
+        // current one, while a later notification supersedes the delay.
+        // Carry only this fact, never a selection, route ticket or lease.
         internal bool RecordGap(long sequence)
         {
             lock(gate){
@@ -131,6 +131,16 @@ namespace Orbit
         {
             return reason=="start" || reason=="network"&&!reconnect&&key==last;
         }
+        internal static bool LostBaseline(string previous,string sample)
+        {
+            return sample!=null && (sample=="" || previous!=null&&sample!=previous);
+        }
+        internal static bool MayWait(string reason,bool mayProbe,bool loginBaseline)
+        {
+            // The synthetic startup event can finish local sampling for a
+            // delayed login even though its generation can never probe.
+            return reason=="start"?loginBaseline:reason!="retry"&&mayProbe;
+        }
 
         // Keep only the latest wake or reconnect through a short burst. The
         // queue cancels this delay on the next event. Never wait with the
@@ -149,6 +159,7 @@ namespace Orbit
             CancellationToken ct)
         {
             string last="";
+            bool gap=false;
             for(int i=0;i<6;i++){
                 ct.ThrowIfCancellationRequested();
                 string value=sample();
@@ -157,7 +168,8 @@ namespace Orbit
                 // A late DHCP response can arrive on the final read without
                 // another address notification. Give it one bounded chance to
                 // form a stable pair. Six empty or rotating samples still stop.
-                if(i==5&&last.Length==0&&value.Length!=0){
+                if(value.Length==0)gap=true;
+                if(i==5&&gap&&value.Length!=0){
                     await delay(700,ct).ConfigureAwait(false);
                     ct.ThrowIfCancellationRequested();
                     string confirmation=sample();
@@ -171,22 +183,24 @@ namespace Orbit
         }
 
         // A resumed adapter may complete DHCP after the normal settling
-        // window, without another notification. Three consecutive empty
-        // reads at the end also cover stale addresses lingering after a
-        // disconnect. Rotating gateways never establish a stable pair.
-        // These three extra samples are local reads, never
+        // window, without another notification. A prolonged outage can
+        // include a transient address followed by another empty read.
+        // Rotating gateways alone never qualify for extra waiting.
+        // These three extra rounds use local reads, never
         // hold the route semaphore, and cannot create a probe authorization.
         internal static async Task<string> SettleTransition(Func<string> sample,
             Func<int,CancellationToken,Task> delay,Func<bool> canWait,Action waiting,CancellationToken ct,
             Action<int,int> progress=null)
         {
             int offline=0;
+            bool outage=false;
             string key=await Settle(delegate {
                 string value=sample();
                 offline=value==""?offline+1:0;
+                if(offline>=3)outage=true;
                 return value;
             },delay,ct).ConfigureAwait(false);
-            if(key!=""||offline<3||!canWait())return key;
+            if(key!=""||!outage||offline==0||!canWait())return key;
             waiting();
             for(int round=0;round<3;round++){
                 ct.ThrowIfCancellationRequested();
@@ -380,6 +394,7 @@ namespace Orbit
                         Selected=Owner.Selected,Revision=Owner.Native.NetworkRevision,
                         Marker=host.lease.NetworkMarker,Eligible=host.NetworkCandidate(Owner)};
                     if(!Queue.Signal(signal,reason,reconnect))return false;
+                    if(reason=="suspend")host.waitingForLogin=null;
 #if ORBIT_NATIVE
                     host.InterruptTrialNetwork(Owner);
 #endif
@@ -466,28 +481,48 @@ namespace Orbit
         }
         private void InterruptNetworkRecovery()
         {
+            // Foreground work wins even if it finishes before the next
+            // DHCP sample. Never revive the pending login on a later event.
+            waitingForLogin=null;
             var current=Volatile.Read(ref networkObserver);
             if(current!=null)current.Interrupt();
         }
 
-        private static string UplinkKey()
+        private static string UplinkKey(){return UplinkKey(false);}
+        private static string LoginUplink(){return UplinkKey(true);}
+        private static string UplinkKey(bool login)
         {
             try{
                 if(NativeTunRoute.Active)return null;
                 var index=TunBestInterface(1,1,1,1);
-                if(index==0||TunBestInterface(223,5,5,5)!=index)return "";
+                // The background recovery proof still requires one common
+                // IPv4 uplink. Login only needs a local readiness hint before
+                // its existing HTTPS check, including on IPv6-only networks.
+                if(!login&&(index==0||TunBestInterface(223,5,5,5)!=index))return "";
+                bool ipv6=index==0;
+                if(ipv6){
+                    var destination=new byte[28];
+                    destination[0]=23; // Windows AF_INET6. No packet is sent.
+                    System.Net.IPAddress.Parse("2606:4700:4700::1111").GetAddressBytes().CopyTo(destination,8);
+                    if(GetBestInterfaceEx(destination,out index)!=0||index==0)return "";
+                }
                 var key=new List<string>();
                 bool found=false;
                 foreach(var nic in NetworkInterface.GetAllNetworkInterfaces()){
                     if(nic.OperationalStatus!=OperationalStatus.Up)continue;
                     if(TunAdapters.OtherTunnel(nic.NetworkInterfaceType,nic.Name,nic.Description))return null;
                     if(nic.NetworkInterfaceType==NetworkInterfaceType.Loopback||
-                        !nic.Supports(NetworkInterfaceComponent.IPv4))continue;
+                        !nic.Supports(ipv6?NetworkInterfaceComponent.IPv6:NetworkInterfaceComponent.IPv4))continue;
                     var ip=nic.GetIPProperties();
-                    var v4=ip.GetIPv4Properties();
-                    if(v4==null||v4.Index!=index)continue;
+                    if(ipv6){
+                        var v6=ip.GetIPv6Properties();
+                        if(v6==null||v6.Index!=index)continue;
+                    }else{
+                        var v4=ip.GetIPv4Properties();
+                        if(v4==null||v4.Index!=index)continue;
+                    }
                     if(found)return "";
-                    var addresses=ip.UnicastAddresses.Select(a=>a.Address).Where(a=>
+                    var addresses=ip.UnicastAddresses.Select(a=>a.Address).Where(a=>ipv6 ? !NativeTunRoute.Reserved6(a) :
                         a.AddressFamily==AddressFamily.InterNetwork&&!NativeTunRoute.Reserved(a)&&
                         !System.Net.IPAddress.IsLoopback(a)).ToArray();
                     if(addresses.Length==0)return "";
@@ -540,19 +575,24 @@ namespace Orbit
                     await Task.Delay(signal.Reason=="retry"?150:signal.Reason=="start"?400:1250,ct).ConfigureAwait(false);
                     if(!current())return;
                     report("waiting","正在等待默认网络出口稳定。",false,"settle");
-                    bool gap=false;
+                    bool gap=false,finishingBaseline=false;
                     key=await NetworkRecoveryRun.SettleTransition(delegate {
                         string sample=sampleUplink();
-                        if(sample==""&&!gap){
+                        if(!gap&&NetworkRecoveryRun.LostBaseline(observer.LastLink,sample)){
                             gap=true;
                             observer.Queue.RecordGap(sequence);
                         }
                         return sample;
-                    },Task.Delay,()=>signal.Reason!="retry"&&current()&&observer.Queue.MayProbe(sequence),
+                    },Task.Delay,()=>current()&&NetworkRecoveryRun.MayWait(signal.Reason,
+                        observer.Queue.MayProbe(sequence),finishingBaseline||waitingForLogin==s),
                         delegate {
                             // A user command must not sit behind a 16 s retry
                             // delay. The normal short settling pass stays local.
                             observer.Begin(stop);
+                            // DHCP may finish while the next read is sleeping.
+                            // Keep that one local baseline alive when login
+                            // completes. Interrupt() can still cancel this wait.
+                            finishingBaseline=signal.Reason=="start"&&waitingForLogin==s;
                         },ct,(attempt,ms)=>report("waiting","默认出口尚未就绪，正在等待网络分配地址。",
                             false,"dhcp",attempt,ms)).ConfigureAwait(false);
                     observer.End(stop);
@@ -692,6 +732,11 @@ namespace Orbit
             var observer=Volatile.Read(ref networkObserver);
             if(s==null||observer==null||observer.Owner!=s||!Live(s))return null;
             long generation=observer.Queue.Generation;
+            if(waitingForLogin==s&&!observer.Queue.Suspended){
+                return new {available=true,phase="waiting",reason="start",stage="settle",
+                    detail="正在等待网络稳定，随后将检查上次的线路。手动操作可取消自动接管。",
+                    attempt=0,waitMs=0,updatedAt=0L,retry=false,generation};
+            }
             var n=observer.Notice;
             bool valid=n!=null&&n.Generation==generation;
             bool eligible=NetworkControlAvailable(s);

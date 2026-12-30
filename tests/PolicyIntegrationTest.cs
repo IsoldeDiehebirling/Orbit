@@ -467,6 +467,14 @@ namespace Orbit
             Check(!(bool)embedded["external"] && !(bool)embedded["remote"] && Int(embedded,"count")==1 &&
                 Int(embedded,"groupCount")==1,"self-contained provider required another prompt");
             ui.Discard(embedded);
+            string partial=definition+
+                "  - {name: '选线', type: select, proxies: ['"+Nested+"', '缺失线路']}\n"+
+                "  - {name: '空组', type: select, proxies: ['缺失线路']}\n";
+            var pruned=ui.Run("previewImport",true,"clientPreview","source",partial,"name","策略兼容");
+            Check(Text(pruned,"policyReport").Contains("2 / 3") && Text(pruned,"policyReport").Contains("其中 1") &&
+                Text(pruned,"policyReport").Contains("跳过 1") && Names(pruned,"notes").Length>0,
+                "preview reports original group coverage before clean copy");
+            ui.Discard(pruned);
             string fileOnly="proxy-providers:\n  chosen: {type: file, path: '"+Secret+".yaml'}\n"+
                 "proxy-groups:\n  - {name: "+Nested+", type: select, use: [chosen]}\n";
             var fileDraft=ui.Run("import",true,"clientSources","source",fileOnly);
@@ -665,6 +673,7 @@ namespace Orbit
             ui.Route(MainGroup,Nested,B);
             phase="review and confirm changes while live";
             var update=ui.ResolveSources(ui.Sources(f.Root(true),true),f.Selections(),f.Body(true));
+            Check(Text(update,"policyReport").Contains("6 / 6"),"update preview policy coverage");
             Check((bool)update["external"] && !(bool)update["rollback"] && !(bool)update["sameBody"] &&
                 Int(update,"groupCount")==6 && Int(update,"autoCount")==3 && Int(update,"count")==5 &&
                 Names(update,"groupAdded").SequenceEqual(new[]{"更多"}) && Names(update,"groupChanged").Contains(Nested) &&

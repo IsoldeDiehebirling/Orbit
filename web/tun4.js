@@ -24,6 +24,35 @@ window.OrbitTun=(()=>{
   };
   const dnsNames={alidns:'阿里公共 DNS',cloudflare:'Cloudflare'};
   const set=(node,text)=>{if(node.textContent!==text)node.textContent=text};
+  // Identify the matching local installer only. The host exposes a cached
+  // eligibility flag, not an inventory of installed services or their versions.
+  function serviceGuide(release){
+    const version=/^\d+\.\d+\.\d+$/.test(release)?release:document.title.match(/星轨\s+(\d+\.\d+\.\d+)\s*$/)?.[1];
+    const panel=el('details','t4-service'),header=el('summary'),status=el('strong'),note=el('p');
+    panel.id='tun4Service';
+    header.append(status,el('span','','授权与安装'));
+    const steps=el('ol');
+    const file=version?'Orbit-'+version+'-TUN-Service-x64.msi':'与本版配套的 TUN 服务安装包（.msi）';
+    steps.append(
+      el('li','','经常使用 TUN 时，可选装按需服务。普通系统代理无需安装。请先关闭 TUN，在托盘退出星轨，现有连接会中断。'),
+      el('li','','使用当前 Windows 账户安装同一批次的桌面程序，核对服务包的来源和校验值，确认后打开 '+file+'，按提示授权。'),
+      el('li','','用同一账户在本机重新打开星轨，回到此处核对。旧版本、便携版或安装文件不匹配时，服务可能无法识别。')
+    );
+    panel.append(header,note,steps);
+    panel.addEventListener('toggle',()=>{
+      if(panel.open&&!panel.hidden&&panel.closest('dialog[open]'))panel.scrollIntoView({block:'nearest'});
+    });
+    return {panel,update(v,s,trial,working){
+      const hidden=!v.integrated||v.active||working||trial.busy;
+      panel.toggleAttribute('hidden',!!hidden);
+      if(hidden)return;
+      set(status,s.tun.admin?'当前已获管理员权限':v.service?'已识别本版按需服务':v.broker?'未识别本版服务':'按次授权不可用');
+      set(note,s.tun.admin?'本次连接可直接使用当前权限。':
+        v.service?'开启前仍需确认，若服务连接失败，请按下列步骤核对版本和账户。':
+        v.broker?'也可选择按次授权。确认开启后，Windows 会请求管理员许可，取消则不会开启网卡。':
+        '请按开启前检查的提示，核对本次启动权限。');
+    }};
+  }
   const protocols=['tcp4','udp4','tcp6','udp6'],cleanup=['closed','routes','dns'];
   // Only fixed host stages can select explanatory text. Do not surface a
   // worker's output, address, or an arbitrary message from a saved report.
@@ -145,7 +174,7 @@ window.OrbitTun=(()=>{
       this.control.setAttribute('aria-controls',d.id);
       d.setAttribute('aria-labelledby','tun4Heading');
       d.setAttribute('aria-describedby','tun4Reason');
-      const head=el('div','t4-head'),heading=el('h2','','TUN 虚拟网卡');
+      const head=el('div','t4-head'),heading=el('h2','','增强模式 · TUN');
       heading.id='tun4Heading';
       const close=this.close=button('icon');close.setAttribute('aria-label','关闭虚拟网卡设置');close.append(icon('close'));
       const tag=this.badge=el('small','','仅本次');
@@ -217,7 +246,8 @@ window.OrbitTun=(()=>{
         value.append(item(cleanup[i]||'proxy'));group.append(el('dt','',name),value);recovery.append(group);
       }
       trial.append(trialHead,table,recovery);
-      area.append(band,this.success,this.error,trial,checks,details,this.hint);
+      this.guide=serviceGuide(this.client.state.version);
+      area.append(band,this.success,this.error,trial,checks,this.guide.panel,details,this.hint);
       const actions=el('div','t4-actions');
       const back=this.back=button('cl-btn','返回'),apply=this.apply=button('cl-cta');
       apply.id='tun4Apply';
@@ -252,7 +282,9 @@ window.OrbitTun=(()=>{
       this.context=[s.epoch,s.profileId,s.engine];
       this.error.hidden=this.success.hidden=true;this.successPhase=null;this.uplink='';
       this.control.setAttribute('aria-expanded','true');
+      this.guide.panel.open=false;
       this.dialog.showModal();this.sync();this.close.focus();this.inspect();
+      this.dialog.querySelector('.t4-content').scrollTop=0;
     }
     dismiss(){
       if(!this.dialog?.open)return;
@@ -463,6 +495,7 @@ window.OrbitTun=(()=>{
       }
       this.trialPanel(trial,s.tun.phase,waiting,view);
       this.checklist(view,s,working);
+      this.guide.update(view,s,trial,working);
       this.details.hidden=view.native||!!trial.busy;
       $('tun4Adapter').textContent=view.active?view.device:'未开启';
       $('tun4Dns').textContent=view.dns;

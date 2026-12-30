@@ -14,19 +14,19 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 
 #if UNINSTALL
-[assembly: AssemblyTitle("星轨 6.7.10 · 卸载")]
+[assembly: AssemblyTitle("星轨 6.8.9 · 卸载")]
 #else
-[assembly: AssemblyTitle("星轨 6.7.10 · 离线安装")]
+[assembly: AssemblyTitle("星轨 6.8.9 · 离线安装")]
 #endif
 [assembly: AssemblyProduct(OrbitSetup.Package.DisplayName)]
-[assembly: AssemblyVersion("6.7.10.0")]
-[assembly: AssemblyFileVersion("6.7.10.0")]
+[assembly: AssemblyVersion("6.8.9.0")]
+[assembly: AssemblyFileVersion("6.8.9.0")]
 
 namespace OrbitSetup
 {
     internal static class Package
     {
-        internal const string Version="6.7.10", DisplayName="星轨 "+Version+" · 澄境", Shortcut="星轨.lnk", VersionedShortcut=DisplayName+".lnk";
+        internal const string Version="6.8.9", DisplayName="星轨 "+Version+" · 澄境", Shortcut="星轨.lnk", VersionedShortcut=DisplayName+".lnk";
         internal const string App="Orbit5.exe", Helper="Uninstall.exe", FolderName="Orbit5-"+Version;
         internal const string List="SHA256SUMS.txt";
         private static readonly UTF8Encoding Utf8=new UTF8Encoding(false,true);
@@ -155,12 +155,12 @@ namespace OrbitSetup
             VerifyTree(directory,"",known,ref files);
             if(files!=known.Count)throw new IOException();
         }
-        // Only the released 6.7.9 manifest, binary and optional helper qualify
+        // Only the released 6.7.10 manifest, binary and optional helper qualify
         // for desktop rollback. A local file list alone is never sufficient.
-        internal static void VerifyPrevious679(string directory)
+        internal static void VerifyPreviousRelease(string directory)
         {
-            const string listHash="F903E42789607918D9F27A4DC49F5649B555E32DB502A6D3F653C84988B67B5A";
-            const string helperHash="B5429C457C922A15BE6E287CF559074940F1056843D8C5873CA58204FBD7CDF9";
+            const string listHash="0759F784E89787E47A5DBBED91008F340BE995FB6237607D1BD5470AD03B3308";
+            const string helperHash="F54657A19E74BE68B8A28E8DAC5521D314B668F97296013A27E1748E779C7498";
             Folder(directory,false);
             string list=Path.Combine(directory,List);
             Require(Exists(list,false));
@@ -170,7 +170,7 @@ namespace OrbitSetup
                 stream.Position=0;
                 known=ParseList(stream);
             }
-            Require(known[App]==LoginMigration.Release679);
+            Require(known[App]==LoginMigration.Release6710);
             if(Exists(Path.Combine(directory,Helper),false))known.Add(Helper,helperHash);
             VerifyContents(directory,known);
         }

@@ -8,6 +8,11 @@
     fast:{label:'低延迟',weights:[60,25,10,5]}
   };
   const targets={both:'双站',google:'Google',cloudflare:'Cloudflare'};
+  const scopes={all:'全部线路',favorites:'仅收藏'};
+  // Only the catalog code qualifies a line. A guessed city, the map position
+  // or an unrecognised name is not evidence for a fixed regional preference.
+  const region=code=>typeof code==='string'&&/^[A-Z]{2}$/.test(code)&&!['XX','ZZ','UN'].includes(code);
+  const matchesScope=(r,scope)=>scope==='all'||(scope==='favorites'?r?.pinned===true:region(scope)&&r?.code===scope);
   const time=t=>Number.isSafeInteger(t)&&t>0;
   const finite=x=>Number.isFinite(x)&&x>=0&&x<=600000;
   const latency=x=>finite(x)&&x>0;
@@ -112,7 +117,39 @@
   // the comparison sheet, and only while the same configuration stays active.
   function PrismScore({client,model,read}){
     let batch=null;
+    const key='orbit.prism.ranking.1',regions=typeof OrbitRegions==='object'?OrbitRegions:null;
+    const known=code=>region(code)&&(!regions||Object.hasOwn(regions,code));
+    const validScope=scope=>typeof scope==='string'&&(Object.hasOwn(scopes,scope)||known(scope));
+    const scopeLabel=scope=>scopes[scope]||regions?.[scope]?.[0]||scope;
+    let preferred='daily',scope='all';
+    try{
+      const value=JSON.parse(global.window?.localStorage.getItem(key)||'null');
+      if(typeof value?.mode==='string'&&Object.hasOwn(modes,value.mode))preferred=value.mode;
+      if(validScope(value?.scope))scope=value.scope;
+    }catch{}
+    function preferences(mode=preferred){
+      if(!Object.hasOwn(modes,mode))mode=preferred;
+      return {mode,scope,modeLabel:modes[mode].label,scopeLabel:scopeLabel(scope)};
+    }
+    function setPreferences({mode=preferred,scope:next=scope}){
+      if(client.private||client.state?.private||typeof mode!=='string'||!Object.hasOwn(modes,mode)||!validScope(next))return false;
+      preferred=mode;scope=next;
+      // Persist two enumerated choices only. Never write a profile, line
+      // name, sample, score, selection or a user's actual location.
+      try{global.window.localStorage.setItem(key,JSON.stringify({mode,scope}));return true}catch{return false}
+    }
     const rowValid=r=>r?.available&&typeof r.key==='string'&&r.key&&Number.isSafeInteger(r.revision)&&r.revision>0;
+    const includes=r=>!!rowValid(r)&&matchesScope(r,scope);
+    function options(){
+      const counts=new Map([['all',0],['favorites',0]]);
+      if(region(scope))counts.set(scope,0); // A missing region must remain selected.
+      for(const r of model()?.rows||[])if(rowValid(r)){
+        counts.set('all',counts.get('all')+1);
+        if(r.pinned===true)counts.set('favorites',counts.get('favorites')+1);
+        if(known(r.code))counts.set(r.code,(counts.get(r.code)||0)+1);
+      }
+      return Array.from(counts,([value,count])=>({value,count,label:scopeLabel(value)}));
+    }
     function blocked(s,v){
       if(client.private||s?.private)return '隐私模式下暂停评分';
       if(!s||s.libraryClosed||s.parallel||s.fault||s.testing||s.runtimeMissing||s.readOnly||
@@ -147,26 +184,35 @@
       batch={at,stamp:stamp(s),site,data};
       return true;
     }
-    function rank(mode='daily'){
+    function rank(mode=preferred){
       sync();
-      const m=model(),s=m?.s,v=read(),why=blocked(s,v),now=Date.now();
-      if(why)return none(why);
-      if(m.loading||m.busy)return none('等待线路和配置加载完成');
+      const pref=preferences(mode),m=model(),s=m?.s,v=read(),why=blocked(s,v);
+      const available=why?[]:m.rows.filter(includes);
+      let data;
+      if(why)data=none(why);
+      else if(m.loading||m.busy)data=none('等待线路和配置加载完成');
+      else if(!available.length)data=none(scope==='favorites'?'在线路列表点亮星标，把常用线路加入收藏。':
+        scope==='all'?'请先添加订阅，或检查现有配置。':pref.scopeLabel+'暂无可选线路。保留当前范围，不会跨区推荐。');
+      else data=score(m,s,v,available,pref.mode,Date.now());
+      return {...data,...pref,scopeCount:available.length,paused:!!(why||m.loading||m.busy)};
+    }
+    function score(m,s,v,available,mode,now){
       if(batch&&stamp(s)===batch.stamp){
         const rows=new Map(m.rows.map(r=>[r.key,r]));
         const records=batch.data.map(d=>({...d,row:rows.get(d.row.key)}));
-        if(records.every(d=>rowValid(d.row)&&d.row.id===d.id&&d.row.revision===d.revision))
-          return evaluate(records,mode,now,batch.site);
-        batch=null;
+        if(records.every(d=>rowValid(d.row)&&d.row.id===d.id&&d.row.revision===d.revision)){
+          const scoped=records.filter(d=>includes(d.row));
+          if(scoped.length)return evaluate(scoped,mode,now,batch.site);
+        }else batch=null;
       }
-      if(!s.running)return none('可先用线路优选进行三轮对比');
+      if(!s.running)return none('选择几条候选线路，测完再决定用哪条启动。');
       if(v.snapshot?.Error)return none('正在核对内核状态');
       const profile=s.profiles?.find(p=>p.id===s.profileId);
       if(!profile||profile.error)return none('等待当前配置加载完成');
-      const rows=m.rows.filter(r=>r.id===profile.id&&r.revision===profile.revision&&rowValid(r));
-      if(!rows.length)return none('当前配置没有可选线路');
+      const rows=available.filter(r=>r.id===profile.id&&r.revision===profile.revision);
+      if(!rows.length)return none('当前配置没有符合范围的线路，可对其他订阅进行三轮对比。');
       const metrics=s.qualityScoped===true?v.qualityRead?.(rows.map(r=>r.name)):null;
-      if(!metrics)return none('暂无可核对的基准记录，可进行三轮对比。');
+      if(!metrics)return none('还没有近期实测。选几条线路，对比延迟、成功率和波动。');
       const records=rows.map(row=>{
         const data=metrics.get(row.name);
         const fresh=client.siteReading?.(row.name,'baseline');
@@ -176,7 +222,7 @@
       });
       return evaluate(records,mode,now);
     }
-    return {sync,capture,rank};
+    return {sync,capture,rank,preferences,setPreferences,includes,options};
   }
   // Plain-data scheduling proposal. Only propose lines present in the same
   // subscription revision. Region labels are hints, never proof of independence.
@@ -186,6 +232,7 @@
     for(const item of data.rows){
       const r=item?.row,c=options.get(r?.key);
       if(item?.eligible!==true||!c||!c.available||r.active||c.active||!r.available||
+        !matchesScope(c,data.scope??'all')||!matchesScope(r,data.scope??'all')||
         typeof c.key!=='string'||!c.key||!c.name||seen.has(c.name)||r.id!==c.id||r.name!==c.name||
         !Number.isSafeInteger(c.revision)||c.revision<=0||r.revision!==c.revision||
         !Number.isSafeInteger(item.score)||item.score<0||item.score>100)continue;
@@ -194,9 +241,8 @@
     if(pool.length<2)return pool;
     const first=pool[0],rest=pool.slice(1).filter(x=>x.row.id===first.row.id&&x.row.revision===first.row.revision);
     if(!rest.length)return [first];
-    const region=r=>/^[A-Z]{2}$/.test(r.code)&&!['XX','ZZ','UN'].includes(r.code)?r.code:'';
-    const code=region(first.row);
-    const alt=code&&rest.find(x=>x.score>=rest[0].score-4&&region(x.row)&&region(x.row)!==code);
+    const code=first.row.code;
+    const alt=region(code)&&rest.find(x=>x.score>=rest[0].score-4&&region(x.row.code)&&x.row.code!==code);
     return [first,alt||rest[0]];
   };
   PrismScore.evaluate=evaluate;

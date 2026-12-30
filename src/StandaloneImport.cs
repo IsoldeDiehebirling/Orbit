@@ -220,6 +220,7 @@ namespace Orbit
             var info=new Info(list);
             var reasons=list.SkipReasons;
             var notes=list.Notes.ToList();
+            string policyReport=catalogToRead.PolicyReport(list.Graph);
             if (!rollback) {
                 if (!catalogToRead.RequiresDecision) {
                     p.ClearConsent();
@@ -292,7 +293,7 @@ namespace Orbit
                     draftEpoch=epoch; draftExpiry=Now()+120000L;
                 }
                 Post(new {type="clientPreview",ticket=p.Id,name=p.Name,count=info.Nodes,available=info.Available,routeInfo=info.Routes,regions=info.Regions,
-                    skipped=info.Skipped,reasons,selected=p.Selected,groupCount,autoCount,groupPreview,notes=notes.ToArray(),
+                    skipped=info.Skipped,reasons,selected=p.Selected,groupCount,autoCount,groupPreview,policyReport,notes=notes.ToArray(),
                     external=p.UsesExternal,sourceCount=p.ConsentCount,canSchedule=p.CanSchedule,
                     requestId,remote,protocols,used=p.Used,total=p.Total,expire=p.Expire});
                 return new PreviewResult(id,"已通过内核校验，确认后才会保存。");
@@ -307,7 +308,7 @@ namespace Orbit
                 pendingChange=change; changesExpiry=Now()+120000L;
             }
             Post(new {type="clientChanges",id,ticket=change.Ticket,rollback,repair,requestId,name=p.Name,selected=p.Selected,
-                updated=p.Updated,count=info.Nodes,available=info.Available,routeInfo=info.Routes,skipped=info.Skipped,reasons,groupCount,autoCount,groupPreview,
+                updated=p.Updated,count=info.Nodes,available=info.Available,routeInfo=info.Routes,skipped=info.Skipped,reasons,groupCount,autoCount,groupPreview,policyReport,
                 previousRoute,plannedRoute=list.Route(p.Selected,p.Choices,false),
                 external=p.UsesExternal,sourceCount=p.ConsentCount,canSchedule=p.CanSchedule,
                 notes=notes.ToArray(),groupAdded=diff.GroupAdded,groupRemoved=diff.GroupRemoved,

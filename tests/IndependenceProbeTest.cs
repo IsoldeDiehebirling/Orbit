@@ -210,10 +210,81 @@ namespace Orbit
             string[] fields=("checkedAt comparedAt running listener listenerKnown stale tun desktopOnly proxyOn pac "+
                 "autoDetect managed vergeRunning mihomoRunning lease owner previousOwner login loginVersion "+
                 "previousSource port systemPort previousPort clientCount previousCount previousNew previousKept "+
-                "dnsPath upstreamCount").Split(' ');
+                "dnsPath upstreamCount migration").Split(' ');
             Check(map.Count==fields.Length&&fields.All(map.ContainsKey)&&!json.Contains("127.0.0.1")&&
                 !json.Contains("1234567")&&!json.Contains("2345678")&&!json.Contains("41000")&&!json.Contains("51000"),
                 "serialized data allow-list");
+        }
+
+        private sealed class FakeTask
+        {
+            public bool Enabled {get;set;}
+        }
+        private sealed class FakeFolder
+        {
+            internal List<string> Queries=new List<string>();
+            internal bool Inaccessible;
+            public object GetTask(string name)
+            {
+                Queries.Add(name);
+                if(Inaccessible)throw new COMException("private",unchecked((int)(name=="Clash Verge"?0x80070002:0x80070005)));
+                return new FakeTask{Enabled=name=="ClashWatchdog"};
+            }
+        }
+        private static void Migration()
+        {
+            foreach(string value in new[]{"127.0.0.1:7897","socks5://localhost:7897","socks5h://[::1]:7897/",
+                "HTTPS://example:secret@127.0.0.1:7897"," localhost:7897 "})
+                Check(Probe.ProxyReference(value)=="old","explicit old loopback "+value);
+            foreach(string value in new[]{"http://127.0.0.1:17897","external.invalid:7897",
+                "http://127.0.0.1:7897@other.invalid","http://localhost.example:7897","%OLD_PROXY%",
+                "http://localhost:7897/something","http://localhost:78970","http://[::1]:8080/?port=7897"})
+                Check(Probe.ProxyReference(value)!="old","not an old local proxy");
+            Check(Probe.ProxyReference(null)=="missing"&&Probe.ProxyReference(new string('x',4097))=="unknown",
+                "missing and unsupported values");
+            Func<string,Probe.MigrationHints> git=text=>{
+                var hints=new Probe.MigrationHints{git="missing",github="missing"};
+                Probe.MergeGit(hints,text);
+                return hints;
+            };
+            var match=git("\ufeff[http]\r\n  Proxy = \"http://user:secret@127.0.0.1:7897\"  # local\r\n"+
+                "[http \"https://github.com/example/private.git\"]\n proxy=socks5h://localhost:7897 ; scoped\n");
+            Check(match.git=="old"&&match.github=="old","Git default and path-specific GitHub match");
+            var serializer=new JavaScriptSerializer();
+            string json=serializer.Serialize(match);
+            var map=serializer.Deserialize<Dictionary<string,string>>(json);
+            Check(map.Count==7&&"verge watchdog git github http https all".Split(' ').All(map.ContainsKey)&&
+                map.Values.All(v=>v=="old"||v=="unknown"),"static migration codes only");
+            Check(git("[http.https://github.com]\n proxy = localhost:7897").github=="old","legacy scoped syntax");
+            Check(git("[http \"https://github.com.invalid/\"]\n proxy = localhost:7897").github=="missing","strict GitHub host");
+            Check(git("[http \"https://github.com@other.invalid/\"]\n proxy = localhost:7897").github=="missing","strict authority");
+            Check(git("[https]\nproxy = localhost:7897\n[http]\n#proxy=localhost:7897\n proxy =").git=="missing",
+                "ignore comments, non-http and empty override");
+            Check(git("[http]\nproxy = localhost:17897").git=="other","unrelated local configuration");
+            var partial=git("[includeIf \"gitdir:private/\"]\npath=private.conf\n[http]\nproxy=localhost:7897");
+            Check(partial.github=="unknown"&&partial.git=="old","includes not followed, direct reference retained");
+            foreach(string text in new[]{null,"[include]\n path = private.conf","[http]\nproxy = \\\nlocalhost:7897",
+                "[http]\nproxy = \0",new string('c',4097),new string('\n',128*1024+1)})
+                Check(git(text).git=="unknown","partial or unsafe config is inconclusive");
+            Check(Probe.StartupFlag(null)=="enabled"&&Probe.StartupFlag(BitConverter.GetBytes(2))=="enabled"&&
+                Probe.StartupFlag(BitConverter.GetBytes(3))=="disabled"&&Probe.StartupFlag(BitConverter.GetBytes(7))=="disabled"&&
+                Probe.StartupFlag(new byte[1])=="unknown"&&Probe.StartupFlag(BitConverter.GetBytes(120))=="unknown",
+                "startup flags");
+            var tasks=new FakeFolder();
+            Probe.ReadTasks(match,tasks);
+            Check(tasks.Queries.SequenceEqual(new[]{"Clash Verge","ClashWatchdog"})&&match.verge=="disabled"&&
+                match.watchdog=="enabled","exact task names and distinct flags");
+            tasks.Inaccessible=true;
+            Probe.ReadTasks(match,tasks);
+            Check(match.verge=="missing"&&match.watchdog=="unknown","missing task differs from access denied");
+            var probe=new Probe();
+            Check(probe.ReadBounded(()=>{throw new Exception("private data");},2000).verge=="unknown","failure hidden");
+            Check(probe.ReadBounded(()=>match,2000)==match,"new sample after failure");
+            var signal=new System.Threading.ManualResetEventSlim();
+            try{
+                Check(probe.ReadBounded(()=>{signal.Wait(5000);return match;},10).git=="unknown","timeout");
+                Check(probe.ReadBounded(()=>match,100).git=="unknown","slow reader cannot spawn a queue");
+            }finally{signal.Set();}
         }
 
         private static void Dependencies()
@@ -575,7 +646,7 @@ namespace Orbit
         private static int Main()
         {
             try{
-                Parsing();Tables();Observations();Dependencies();Applications();Startup();Leases();
+                Parsing();Tables();Observations();Dependencies();Migration();Applications();Startup();Leases();
                 Console.WriteLine("IndependenceProbeTest passed ({0} assertions)",checks);
                 return 0;
             }catch(Exception e){Console.Error.WriteLine(e);return 1;}

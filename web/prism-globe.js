@@ -37,16 +37,22 @@ async function cloudDeck(cancelled){
  const image=new Image();
  image.decoding='async';
  image.src=window.__maps?.clouds||'earth/clouds.jpg';
- await image.decode();
- if(cancelled())return null;
- const source=document.createElement('canvas');
- source.width=1024;source.height=512;
- const b=source.getContext('2d',{willReadFrequently:true});
- b.drawImage(image,0,0,1024,512);
- const data=b.getImageData(0,0,1024,512).data,coverage=new Uint8Array(1024*512);
- for(let j=0;j<coverage.length;j++)coverage[j]=data[j*4];
- freePixels(data);source.width=source.height=0;
- return coverage
+ let source,data;
+ try{
+  await image.decode();
+  if(cancelled())return null;
+  source=document.createElement('canvas');
+  source.width=1024;source.height=512;
+  const b=source.getContext('2d',{willReadFrequently:true});
+  b.drawImage(image,0,0,1024,512);
+  data=b.getImageData(0,0,1024,512).data;
+  const coverage=new Uint8Array(1024*512);
+  for(let j=0;j<coverage.length;j++)coverage[j]=data[j*4];
+  return coverage
+ }finally{
+  image.src='';freePixels(data);
+  if(source)source.width=source.height=0
+ }
 }
 function makeSphere(canvas, map, glints,clouds){
  const {sin,cos,PI,pow,max,min,round,sqrt,atan2,asin,abs,exp,floor}=Math;
@@ -431,7 +437,7 @@ function normalized(input){
 }
 const sameLocation=(a,b)=>a?.lon===b?.lon&&a?.lat===b?.lat;
 const sameName=(a,b)=>sameLocation(a,b)&&a?.name===b?.name&&a?.code===b?.code&&a?.zone===b?.zone&&a?.hint===b?.hint&&a?.region===b?.region;
-const attr=(el,attrs)=>{for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v)};
+const attr=(el,attrs)=>{for(const [k,v] of Object.entries(attrs))if(el.getAttribute(k)!==String(v))el.setAttribute(k,v)};
 const visible=(el,on)=>{el.style.display=on?'':'none'};
 const place=(el,x,y)=>{el.style.left=x.toFixed(2)+'px';el.style.top=y.toFixed(2)+'px'};
 const icons={
@@ -480,7 +486,7 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
   timers.add(timer);return timer
  }
  function clear(timer){clearTimeout(timer);timers.delete(timer)}
- let s=normalized({}),first=true,manualPause=false,offscreen=false,destroyed=false;
+ let s=normalized({}),first=true,manualPause=false,offscreen=false,destroyed=false,blurred=false;
  let cam={lon:180,lat:42,roll:.12},moving=0,free=false,drag=null,drawAfter=0,travel=1;
  let resumeRoute=false;
  let deck=null,solar=null,solarTime=0,solarTimer=0;
@@ -489,6 +495,7 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
  let clockTimer=0,releaseTimer=0,trimTimer=0,lateRender=0,pulseTimer=0,oldLayer=null;
  const sleeping=()=>manualPause||document.hidden||offscreen||destroyed;
  const paintable=()=>!sleeping()&&!first&&stageW>0&&stageH>0;
+ const animated=()=>paintable()&&!s.steady&&!blurred;
  const shift180=a=>((a+540)%360+360)%360-180;
  function ideal(){
   const local=s.origin||s.destination;
@@ -526,7 +533,7 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
  }
  function crossfade(){
   cleanupLayer();
-  if(!renderer||!paintable()||s.steady||!ball.animate||moving||drag||ball.width<2)return;
+  if(!renderer||!animated()||!ball.animate||moving||drag||ball.width<2)return;
   const layer=document.createElement('canvas');
   layer.width=ball.width;layer.height=ball.height;layer.className='pm-oldscene';layer.setAttribute('aria-hidden','true');
   layer.getContext('2d').drawImage(ball,0,0);ball.after(layer);
@@ -535,15 +542,20 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
   animation.onfinish=cleanupLayer;
  }
  function breeze(){
-  if(!paintable()||s.steady||!deck||!clouds.animate||clouds.hidden)return;
+  if(!animated()||!deck||!clouds.animate||clouds.hidden)return;
   clouds.getAnimations().forEach(a=>a.cancel());
-  clouds.animate([{transform:'rotate(-.55deg)'},{transform:'rotate(1.25deg)',offset:.6},{transform:'rotate(0deg)'}],
-   {duration:16000,easing:'ease-in-out'});
+  clouds.animate([{transform:'rotate(-.42deg)'},{transform:'rotate(.16deg)',offset:.68},{transform:'rotate(0deg)'}],
+   {duration:4800,easing:'ease-in-out'});
  }
  function pulseRoute(){
   clear(pulseTimer);world.classList.remove('pm-globe-flying');
-  if(!paintable()||s.steady||!s.active||!s.origin||!s.destination||free||!s.showPath||moving||pathLayer.style.display==='none')return;
-  pulseTimer=delay(()=>{if(paintable()&&!free&&s.active)world.classList.add('pm-globe-flying')},45)
+  if(!animated()||!s.active||!s.origin||!s.destination||free||!s.showPath||moving||pathLayer.style.display==='none')return;
+  pulseTimer=delay(()=>{
+   if(!animated()||free||!s.active)return;
+   world.classList.add('pm-globe-flying');
+   // The streak fills both ends. Detach its animation after the single arrival.
+   pulseTimer=delay(()=>world.classList.remove('pm-globe-flying'),1350)
+  },45)
  }
  function clock(tag,p){
   const field=$('small',tag);
@@ -616,24 +628,28 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
   if(!solar||now<solarTime||now-solarTime>=60000){
    solarTime=now;solar=sunAt(now);
   }
+  if(blurred||!solar)return;
   solarTimer=delay(()=>{
    if(!paintable())return;
    refreshSun();
-   if(!moving&&!drag)render(true)
+   if(!moving&&!drag)render(true,false)
   },Math.max(1000,60010-(now-solarTime)))
  }
- function render(high=true){
+ function render(high=true,animate=true){
   if(!paintable()||!diam)return;
   if(!renderer){requestArtwork();return}
   if(!solarTimer)refreshSun();
-  const pixels=high?(diam>490?1008:diam>316?864:648):360;
+  // Keep supersampling on standard displays. A small card at 1x does not
+  // need the same backing store as a large or high-density desktop.
+  const target=diam*clamp(window.devicePixelRatio||1,1.6,2);
+  const pixels=high?(target>864?1008:target>648?864:648):360;
   const lights=s.dark&&s.showLight&&!!night.val;
-  const key=[cam.lon,cam.lat,cam.roll,s.dark,pixels,s.grid,lights,solarTime].join('/');
+  const key=[cam.lon,cam.lat,cam.roll,s.dark,pixels,s.grid,lights,solarTime,!!deck].join('/');
   if(key===dimKey)return;
   clear(trimTimer);
   renderer(cam.lon*RAD,cam.lat*RAD,cam.roll,s.dark,pixels,s.grid,lights,solar,deck);
   dimKey=key;world.dataset.ready='1';
-  if(high&&!moving&&!drag)breeze();
+  if(animate&&high&&!moving&&!drag)breeze();
   if(high)trimTimer=delay(()=>{
    renderer?.trim(s.dark);
    if(!s.dark||!s.showLight){freePixels(night.val);delete night.val;delete night.index}
@@ -653,15 +669,21 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
    Promise.all([texture(LAND,cancelled),lights,cloudDeck(cancelled).catch(()=>null)]).then(([land,data,sky])=>{
     if(cancelled()){freePixels(land?.val,data?.val,sky);return}
     deck=sky;
-    mapLoading=false;
     if(data&&s.dark&&s.showLight)Object.assign(night,data);
     else freePixels(data?.val);
-    renderer=makeSphere(ball,land,night,clouds);
+    try{renderer=makeSphere(ball,land,night,clouds)}
+    catch(error){freePixels(land.val);throw error}
+    mapLoading=false;
     fault.hidden=true;
     if(!lit&&s.dark&&s.showLight)requestArtwork();
-    scene(!moving&&!drag);pulseRoute()
+    const retained=!!dimKey;
+    scene(!moving&&!drag);
+    if(!retained)pulseRoute()
    }).catch(()=>{
     if(cancelled())return;
+    // Retry on the next explicit wake. Reclaim any partial first paint,
+    // including a successfully decoded table if creating the canvas failed.
+    releaseArtwork(true);
     world.dataset.ready='error';fault.hidden=false
    })
   }
@@ -673,7 +695,7 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
     if(!s.dark||!s.showLight){freePixels(data.val);return}
     Object.assign(night,data);
     if(renderer)render(!moving&&!drag)
-   }).catch(()=>{ /* The unlit map is still usable. */ });
+   }).catch(()=>{if(!cancelled())nightLoading=false});
   }
 
  }
@@ -681,23 +703,28 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
   clear(trimTimer);clear(releaseTimer);
   if(renderer||mapLoading||nightLoading||night.val){
    renderer?.release();freePixels(night.val,deck);deck=null;
-   epoch++;renderer=null;night={};mapLoading=nightLoading=false;dimKey='';
+   epoch++;renderer=null;night={};mapLoading=nightLoading=false;
   }
   // A modal pauses interaction, but its translucent backdrop still shows
   // the globe. Only discard the final pixels when the globe is out of view.
   if(clearFrame){
    if(ball.width!==1||ball.height!==1)ball.width=ball.height=1;
-   clouds.width=clouds.height=1;clouds.hidden=true;
+   if(clouds.width!==1||clouds.height!==1)clouds.width=clouds.height=1;
+   if(!clouds.hidden)clouds.hidden=true;
+   dimKey='';
    delete world.dataset.ready;
   }
  }
- function suspendArtwork(immediate=false){
+ function settleScene(){
   resumeRoute=false;
   clearTrace();
   clouds.getAnimations?.().forEach(a=>a.cancel());
-  clear(clockTimer);clear(pulseTimer);clear(solarTimer);solarTimer=0;cleanupLayer();world.classList.remove('pm-globe-flying');
+  clear(clockTimer);clear(solarTimer);solarTimer=0;cleanupLayer();
   if(drag)releasePointer();
   stopMotion(true);
+ }
+ function suspendArtwork(immediate=false){
+  settleScene();
   clear(releaseTimer);
   if(destroyed)return;
   // WebView2 may suspend timers as soon as the window enters the tray.
@@ -770,7 +797,7 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
  }
  function fadeTrace(){
   clearTrace();
-  if(!paintable()||free||travel<1||s.steady||!s.active||!s.showPath||!route.animate||
+  if(!animated()||free||travel<1||!s.active||!s.showPath||!route.animate||
      !route.getAttribute('d')||pathLayer.style.display==='none')return;
   const line=document.createElementNS('http://www.w3.org/2000/svg','path');
   attr(line,{d:route.getAttribute('d'),fill:'none',stroke:'var(--pm-line)','stroke-width':2.4,pathLength:100,'stroke-dasharray':'100 102'});
@@ -780,7 +807,18 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
   outgoing={line,fade};
   fade.onfinish=()=>{if(outgoing?.fade===fade)clearTrace()}
  }
+ // The aircraft and glint share one distance scale. Cache the cubic's
+ // chord table throughout the SVG-only tail, including same-city retargets.
  const arcLengths=new Float32Array(25);
+ let arcKey='';
+ function cubic(v,z,r,k,f){
+  const w=1-v;return w*w*w*z+3*w*w*v*r+3*w*v*v*k+v*v*v*f
+ }
+ function parameter(fraction){
+  const edge=arcLengths[24]*fraction;
+  let j=1;while(j<24&&arcLengths[j]<edge)j++;
+  return (j-1+(edge-arcLengths[j-1])/Math.max(1e-7,arcLengths[j]-arcLengths[j-1]))/24
+ }
  function overlay(){
   if(!paintable())return;
   const a=s.origin?project(s.origin):null,b=s.destination?project(s.destination):null;
@@ -827,36 +865,36 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
    const arc=turn*Math.min(.298*diam,.28*span+13);
    const hx=arc*sign*dy/span,hy=-(lift*(1-turn)+arc*slant);
    const {x1,y1,x2,y2,d}=flightCurve(a,b,span,hx,hy);
-   for(const g of [route,base,streak])g.setAttribute('d',d);
-   attr(gradient,{x1:a.x,y1:a.y,x2:b.x,y2:b.y});
-   const t=clamp(travel,0,1),reveal=t*t*(3-2*t);
-   // A pathLength fraction is not a cubic parameter. A tiny chord table
-   // keeps the glint on the visible edge, without a synchronous SVG read.
-   const showTip=s.active&&!s.steady&&span>43&&t>.035&&t<.99;
-   visible(trailTip,showTip);
-   if(showTip){
-    const at=(v,z,r,k,f)=>{const w=1-v;return w*w*w*z+3*w*w*v*r+3*w*v*v*k+v*v*v*f};
-    const xs=v=>at(v,a.x,x1,x2,b.x),ys=v=>at(v,a.y,y1,y2,b.y);
+   const xs=v=>cubic(v,a.x,x1,x2,b.x),ys=v=>cubic(v,a.y,y1,y2,b.y);
+   if(arcKey!==d){
+    arcKey=d;
+    for(const g of [route,base,streak])g.setAttribute('d',d);
+    attr(gradient,{x1:a.x,y1:a.y,x2:b.x,y2:b.y});
     let len=0,lx=a.x,ly=a.y;
     for(let i=1;i<=24;i++){
      const x=xs(i/24),y=ys(i/24);len+=Math.hypot(x-lx,y-ly);arcLengths[i]=len;lx=x;ly=y;
     }
-    const edge=len*reveal;let j=1;while(j<24&&arcLengths[j]<edge)j++;
-    const v=(j-1+(edge-arcLengths[j-1])/Math.max(1e-7,arcLengths[j]-arcLengths[j-1]))/24;
+   }
+   const t=clamp(travel,0,1),reveal=t*t*(3-2*t);
+   // A pathLength fraction is not a cubic parameter. A tiny chord table
+   // keeps the glint on the visible edge, without a synchronous SVG read.
+   const showTip=s.active&&animated()&&span>43&&t>.035&&t<.99;
+   visible(trailTip,showTip);
+   if(showTip){
+    const v=parameter(reveal);
     attr(trailTip,{transform:'translate('+xs(v)+' '+ys(v)+')',opacity:clamp(Math.min(t,1-t)*8,0,1)});
    }
    const len=s.active?(t>=1?'':(reveal*100).toFixed(2)+' 110'):'3 2.7';
    if(route.style.strokeDasharray!==len){route.style.strokeDasharray=len;base.style.strokeDasharray=len}
-   const q=.535*reveal,u=1-q;
-   const px=u*u*u*a.x+3*u*u*q*x1+3*u*q*q*x2+q*q*q*b.x;
-   const py=u*u*u*a.y+3*u*u*q*y1+3*u*q*q*y2+q*q*q*b.y;
+   const q=parameter(.535*reveal),u=1-q;
+   const px=xs(q),py=ys(q);
    const angle=Math.atan2((y1-a.y)*u*u+2*u*q*(y2-y1)+(b.y-y2)*q*q,
     (x1-a.x)*u*u+2*u*q*(x2-x1)+(b.x-x2)*q*q)/RAD;
    if(s.active&&span>43&&s.plane&&reveal*span>28)plane={x:px,y:py};
-   air.setAttribute('opacity',clamp((reveal*span-28)/14,0,1));
    visible(air,!!plane);
    visible(streak,s.active&&t>.92&&!s.steady&&!free);
-   air.setAttribute('transform','translate('+px+','+py+') rotate('+angle+') scale('+clamp((span+63)/250,.74,1.11)+')');
+   if(plane)attr(air,{opacity:clamp((reveal*span-28)/14,0,1),
+    transform:'translate('+px+','+py+') rotate('+angle+') scale('+clamp((span+63)/250,.74,1.11)+')'});
    pathLayer.style.opacity=alpha(Math.min(a.z,b.z))*clamp(travel*2.35,0,1)*(s.active?1:.68)
   }
   const firstRect=label(a,showA,tagA,pinA,stemA,left,true);
@@ -883,7 +921,7 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
   const dst=ideal(),path=rotation({...cam},dst);
   const turn=path.degrees>.01?clamp(370+path.degrees*3,400,845):0;
   const trace=s.active&&s.showPath&&s.origin&&s.destination&&!sameLocation(s.origin,s.destination);
-  if(s.steady||!renderer||!paintable()||(!turn&&!trace)){cam=dst;scene();return}
+  if(!animated()||!renderer||(!turn&&!trace)){cam=dst;scene();return}
   const begin=performance.now();
   let tracedAt=null,settled=!turn;
   if(settled)cam=dst;
@@ -901,12 +939,13 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
    }
    if(trace&&tracedAt!=null)travel=clamp((now-tracedAt)/540,0,1);
    if(!settled){
-    if(t===1){cam=dst;settled=true;render(true)}
-    else render(false)
+    if(t===1){cam=dst;settled=true}
+    // Avoid blocking the last glint frames with a detailed projection.
+    if(t<1||travel<1)render(false)
    }
    overlay();
    if(t<1||travel<1){moving=requestAnimationFrame(step);return}
-   // Theme or size changes during the SVG-only tail may have drawn at gesture resolution.
+   // Project once after the aircraft reaches its resting point.
    render(true);
    moving=0;delete world.dataset.orbitPhase;
    if(turn)breeze();
@@ -961,7 +1000,7 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
   }
   if(was.distance<=3&&was.pressed){center();return}
   const age=performance.now()-was.t,speed=Math.hypot(was.vx,was.vy);
-  if(!s.steady&&was.distance>9&&age<90&&speed>.105&&e.type==='pointerup'){
+  if(animated()&&was.distance>9&&age<90&&speed>.105&&e.type==='pointerup'){
    // A smaller sphere carries less angular momentum. Decay directly in
    // elapsed time so a dropped frame cannot accelerate the camera.
    const tau=clamp(98+speed*30,98,175);
@@ -1034,7 +1073,7 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
   if(changed||switched||(!free&&live&&s.active)){
    // A quick-picker modal pauses drawing until its selection has landed.
    // Preserve the old orientation for that one foreground resume only.
-   if(manualPause&&!document.hidden&&renderer&&!initial&&s.active&&s.destination&&!s.steady)resumeRoute=true;
+   if(manualPause&&!document.hidden&&!blurred&&renderer&&!initial&&s.active&&s.destination&&!s.steady)resumeRoute=true;
    else center();
   }
   else{
@@ -1077,13 +1116,26 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
   });
   exposure.observe(world)
  }
+ // Unfocused windows can remain visible. Keep live state and place clocks
+ // current, without ambient motion or expensive illumination refreshes.
+ listen(window,'blur',()=>{
+  blurred=true;
+  if(!paintable())return;
+  settleScene();refreshClocks();scene()
+ });
+ listen(window,'focus',()=>{
+  if(!blurred)return;
+  blurred=false;
+  if(!paintable())return;
+  refreshSun();refreshClocks();render(!moving&&!drag,false);overlay()
+ });
  listen(document,'visibilitychange',wake);
  function destroy(){
   if(destroyed)return;
   destroyed=true;epoch++;observer.disconnect();exposure?.disconnect();suspendArtwork();
   disposals.splice(0).forEach(remove=>remove());
   for(const id of timers)clearTimeout(id);
-  timers.clear();releaseArtwork(false);ball.width=ball.height=0;world.replaceChildren();
+  timers.clear();releaseArtwork(false);ball.width=ball.height=clouds.width=clouds.height=0;world.replaceChildren();
   world.style.removeProperty('--pm-sphere');world.style.colorScheme=originalScheme;
   for(const key of ['tags','globeActive','globeDetail','globeSteady','ready'])delete world.dataset[key];
   if(originalLabel===null)world.removeAttribute('aria-label');else world.setAttribute('aria-label',originalLabel);

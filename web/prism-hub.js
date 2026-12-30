@@ -9,13 +9,13 @@ window.PrismHub=function({root,model,make,btn,icon,label,metrics,available,notif
   // preferences never include a profile name, node name or process name.
   const catalog=[
     ['ruleLab',2,'branches','violet','分流实验室','预演规则与草稿','模拟 路由 规则 命中 匹配 domain dns rule lab test'],
-    ['appTraffic',1,'appgraph','teal','应用流量','按应用查看用量','程序 进程 用量 连接 app traffic tcp udp'],
+    ['appTraffic',1,'appgraph','teal','应用流量','按应用看用量、做体检','应用体检 程序 进程 用量 连接 app traffic tcp udp'],
     ['lineCheck',1,'signal','blue','线路优选','多轮对比稳定性','节点 延迟 测速 对比 测试 ping speed'],
     ['profileCompare',3,'compare','orange','配置对比','查看版本差异','订阅 对照 比较 更新 历史 回退 还原 compare diff'],
     ['migration',1,'branches','violet','迁移助手','从导入到独立运行','迁移 兼容 接管 回退 原代理 clash verge 旧端口'],
     ['center',1,'shield','blue','接管与诊断','迁移与限时试运行','系统代理 迁移 切换 clash windows 开始 试用'],
     ['trend',1,'pulse','blue','线路趋势','查看延迟、成功率与时段变化','智能连接 质量 趋势 延迟 检测 历史 trend latency'],
-    ['health',1,'pulse','teal','网络健康中心','本机检查与应用连接质量','健康 网络 恢复 故障 诊断 internet health'],
+    ['health',1,'pulse','teal','网络健康中心','本机检查与应用体检','健康 网络 恢复 故障 诊断 internet health'],
     ['diagnostics',1,'pulse','teal','智能诊断','检查线路与 DNS','自检 测试 连通性 dns 测试 检测 健康'],
     ['report',1,'note','violet','诊断摘要','查看或复制脱敏结果','分享 摘要 报告 核对 支持 隐私 诊断 状态'],
     ['independence',1,'popout','blue','独立运行检查','核对原代理与启动项','本机 状态 登录 应用 进程 clash verge mihomo 原代理 端口 检查'],

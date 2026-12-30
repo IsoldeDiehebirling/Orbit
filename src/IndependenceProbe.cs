@@ -11,12 +11,14 @@ using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using System.Text;
+using System.Threading.Tasks;
 
 namespace Orbit
 {
     // A point-in-time, local-only observation. Never opens a socket, takes over
     // a lease, runs a startup command or queries another client's control API.
-    internal sealed class IndependenceProbe
+    internal sealed partial class IndependenceProbe
     {
         internal const int VergeDefaultPort=7897;
         internal const long ComparisonWindow=10*60*1000;
@@ -27,6 +29,7 @@ namespace Orbit
             public long checkedAt, comparedAt;
             public bool running, listener, listenerKnown, stale, tun, desktopOnly;
             public bool? proxyOn, pac, autoDetect, managed, vergeRunning, mihomoRunning;
+            public MigrationHints migration;
             public string lease="unknown",owner="unknown",previousOwner="unknown",
                 login="unknown",loginVersion="",previousSource="none",dnsPath="unknown";
             public int port,systemPort,previousPort,clientCount=-1,previousCount=-1,
@@ -301,19 +304,22 @@ namespace Orbit
             if(command==null||command.Length<23||command.Length>260||command[0]!='\"'||
                !command.EndsWith(suffix,StringComparison.Ordinal))return null;
             string path=command.Substring(1,command.Length-1-suffix.Length);
-            if(path.Length<13||!((path[0]>='A'&&path[0]<='Z')||(path[0]>='a'&&path[0]<='z'))||
+            return path.EndsWith("\\Orbit5.exe",StringComparison.OrdinalIgnoreCase)&&LocalFilePath(path)?path:null;
+        }
+        private static bool LocalFilePath(string path)
+        {
+            if(path.Length<4||path.Length>=260||!((path[0]>='A'&&path[0]<='Z')||(path[0]>='a'&&path[0]<='z'))||
                 path[1]!=':'||path[2]!='\\'||path.IndexOf(':',2)>=0||path.Any(Char.IsControl)||
-                path.IndexOfAny(new[]{'\"','*','?','<','>','|','/'})>=0||
-                !path.EndsWith("\\Orbit5.exe",StringComparison.OrdinalIgnoreCase))return null;
+                path.IndexOfAny(new[]{'\"','*','?','<','>','|','/'})>=0)return false;
             foreach(var part in path.Substring(3).Split('\\')){
-                if(part.Length==0||part.EndsWith(".",StringComparison.Ordinal)||part.EndsWith(" ",StringComparison.Ordinal))return null;
+                if(part.Length==0||part.EndsWith(".",StringComparison.Ordinal)||part.EndsWith(" ",StringComparison.Ordinal))return false;
                 string stem=part.Split('.')[0].TrimEnd(' ').ToUpperInvariant();
                 if(stem=="CON"||stem=="PRN"||stem=="AUX"||stem=="NUL"||
                     (stem.Length==4&&(stem.StartsWith("COM",StringComparison.Ordinal)||stem.StartsWith("LPT",StringComparison.Ordinal))&&
-                        "0123456789¹²³".IndexOf(stem[3])>=0))return null;
+                        "0123456789¹²³".IndexOf(stem[3])>=0))return false;
             }
-            try{return Path.GetFullPath(path)==path?path:null;}
-            catch{return null;}
+            try{return Path.GetFullPath(path)==path;}
+            catch{return false;}
         }
         private static bool RegularFile(string path)
         {
@@ -692,12 +698,16 @@ namespace Orbit
             }
         }
 
-        internal object Capture(Func<Facts> facts,int ticket=0)
+        internal object Capture(Func<Facts> facts,int ticket=0,bool includeMigration=false)
         {
             lock(gate){
                 nextApps=null;
                 var before=facts();
                 if(before==null)return null;
+                // Run before sampling the TCP table to preserve the application
+                // attribution window. Desktop packaging checks never opt in.
+                var hints=includeMigration&&ticket>0&&!before.Unstable&&!before.DesktopOnly?
+                    ReadBounded(ReadMigration,900):null;
                 long at=Now(),tick=Ticks();
                 var table=new LocalTable(before.Port,before.Active,before.Prior,last==null?0:last.Port,VergeDefaultPort);
                 table.Capture();
@@ -708,6 +718,7 @@ namespace Orbit
                 if(after==null)return null;
                 var result=Evaluate(before,after,Now(),table,
                     ProcessKind,login,verge,core);
+                if(!result.stale)result.migration=hints;
                 ReserveApps(ticket,before,after,at,tick,result,table);
                 return result;
             }
@@ -717,6 +728,279 @@ namespace Orbit
         internal static object InspectDesktop()
         {
             return new IndependenceProbe().Capture(ProxyLease.IndependenceDesktop);
+        }
+    }
+
+    // Configuration references are advisory. They do not participate in
+    // takeover, lease recovery, connection counting or app disclosure.
+    internal sealed partial class IndependenceProbe
+    {
+        internal sealed class MigrationHints
+        {
+            public string verge="unknown",watchdog="unknown",git="unknown",github="unknown",
+                http="unknown",https="unknown",all="unknown";
+        }
+
+        // Called under gate. A blocked scheduler or file read cannot delay the
+        // main inspection indefinitely, queue more readers, or supply an old
+        // answer to a later request. Never marshal an exception out of here.
+        private Task<MigrationHints> pendingHints;
+        internal MigrationHints ReadBounded(Func<MigrationHints> read,int timeout)
+        {
+            try{
+                if(pendingHints!=null&&!pendingHints.IsCompleted)return new MigrationHints();
+                pendingHints=Task.Run(()=>{
+                    try{return read();}catch{return null;}
+                });
+                if(pendingHints.Wait(timeout))return pendingHints.Result??new MigrationHints();
+            }catch{}
+            return new MigrationHints();
+        }
+
+        // Only explicit loopback targets count. Remote servers using the same
+        // port, credentials, and URL paths containing the number are not hits.
+        internal static string ProxyReference(string value)
+        {
+            if(String.IsNullOrWhiteSpace(value))return "missing";
+            if(value.Length>4096||value.Any(Char.IsControl))return "unknown";
+            value=value.Trim();
+            int separator=value.IndexOf("://",StringComparison.Ordinal);
+            if(separator>=0){
+                switch(value.Substring(0,separator).ToLowerInvariant()){
+                    case "http":case "https":case "socks":case "socks4":case "socks4a":
+                    case "socks5":case "socks5h":break;
+                    default:return "unknown";
+                }
+                value=value.Substring(separator+3);
+            }
+            // Use one authority parser even for SOCKS URI schemes, which
+            // older Framework versions treat as opaque strings.
+            Uri uri;
+            if(!Uri.TryCreate("http://"+value,UriKind.Absolute,out uri)||
+               String.IsNullOrEmpty(uri.Host)||uri.AbsolutePath!="/"||
+               uri.Query!=""||uri.Fragment!=""||value.Contains("\\"))return "unknown";
+            if(uri.Port!=VergeDefaultPort)return "other";
+            string host=uri.Host.ToLowerInvariant();
+            IPAddress ip;
+            return host=="127.0.0.1"||host=="localhost"||
+                (IPAddress.TryParse(host.Trim('[',']'),out ip)&&ip.Equals(IPAddress.IPv6Loopback))?"old":"other";
+        }
+
+        // A direct reference wins over incomplete coverage. These codes mean
+        // "seen in this scope", never "effective for every app or repository".
+        private static string Combine(string a,string b)
+        {
+            if(a=="old"||b=="old")return "old";
+            if(a=="enabled"||b=="enabled")return "enabled";
+            if(a=="unknown"||b=="unknown")return "unknown";
+            if(a=="disabled"||b=="disabled")return "disabled";
+            return a=="other"||b=="other"?"other":"missing";
+        }
+
+        private const int MaxGitBytes=128*1024;
+        private static string ConfigToken(string line)
+        {
+            bool quote=false;
+            for(int i=0;i<line.Length;i++){
+                char c=line[i];
+                if(!quote&&(c=='#'||c==';'))return line.Substring(0,i).Trim();
+                if(c=='\\')i++;
+                else if(c=='"')quote=!quote;
+            }
+            return line.Trim();
+        }
+        private static string GitSection(string line)
+        {
+            if(!line.EndsWith("]",StringComparison.Ordinal))return "unknown";
+            string section=line.Substring(1,line.Length-2).Trim().ToLowerInvariant();
+            // Do not open any include, conditional include, or repo path.
+            if(section=="include"||section.StartsWith("includeif",StringComparison.Ordinal))return "unknown";
+            if(section=="http")return "git";
+            if(!section.StartsWith("http",StringComparison.Ordinal)||section.Length<5||
+               !(Char.IsWhiteSpace(section[4])||section[4]=='.'))return "";
+            string target=section.Substring(4).Trim();
+            if(target.StartsWith(".",StringComparison.Ordinal))target=target.Substring(1);
+            else if(target.Length>1&&target[0]=='"'&&target[target.Length-1]=='"')
+                target=target.Substring(1,target.Length-2);
+            else return "unknown";
+            Uri uri;
+            if(!Uri.TryCreate(target,UriKind.Absolute,out uri))return "unknown";
+            return uri.Scheme=="https"&&uri.Host=="github.com"?"github":"";
+        }
+        internal static void MergeGit(MigrationHints hints,string content)
+        {
+            // Strict, bounded subset of Git syntax. No expansion, commands,
+            // credentials, repository lookups or includes are evaluated.
+            string section="";
+            bool incomplete=content==null||content.Length>MaxGitBytes||content.IndexOf('\0')>=0;
+            if(!incomplete)using(var reader=new StringReader(content.TrimStart('\ufeff'))){
+                string raw;
+                while((raw=reader.ReadLine())!=null){
+                    if(raw.Length>4096){incomplete=true;break;}
+                    string line=ConfigToken(raw);
+                    if(line=="")continue;
+                    if(line.EndsWith("\\",StringComparison.Ordinal)){incomplete=true;break;}
+                    if(line[0]=='['){
+                        section=GitSection(line);
+                        if(section=="unknown")incomplete=true;
+                        continue;
+                    }
+                    if(section!="git"&&section!="github")continue;
+                    int eq=line.IndexOf('=');
+                    if(eq<0){if(line.Equals("proxy",StringComparison.OrdinalIgnoreCase))incomplete=true;continue;}
+                    if(!line.Substring(0,eq).Trim().Equals("proxy",StringComparison.OrdinalIgnoreCase))continue;
+                    string value=line.Substring(eq+1).Trim();
+                    if(value.Length>=2&&value[0]=='"'&&value[value.Length-1]=='"')
+                        value=value.Substring(1,value.Length-2);
+                    string state=ProxyReference(value);
+                    if(section=="git")hints.git=Combine(hints.git,state);
+                    else hints.github=Combine(hints.github,state);
+                }
+            }
+            if(incomplete){
+                hints.git=Combine(hints.git,"unknown");
+                hints.github=Combine(hints.github,"unknown");
+            }
+        }
+        private static string ReadGitFile(string root,string path)
+        {
+            try{
+                if(!path.StartsWith(root+"\\",StringComparison.OrdinalIgnoreCase)||!LocalFilePath(path))
+                    return null;
+                if(!RegularFile(path))return "";
+                if((File.GetAttributes(path)&(FileAttributes.Directory|FileAttributes.Offline))!=0)return null;
+                using(var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)){
+                    long size=file.Length;
+                    if(size>MaxGitBytes)return null;
+                    byte[] bytes=new byte[(int)size];
+                    int offset=0;
+                    while(offset<bytes.Length){
+                        int count=file.Read(bytes,offset,bytes.Length-offset);
+                        if(count<1)return null;
+                        offset+=count;
+                    }
+                    return file.Length==size?new UTF8Encoding(false,true).GetString(bytes):null;
+                }
+            }catch{return null;}
+        }
+        private static void ReadGit(MigrationHints hints)
+        {
+            try{
+                if(Environment.GetEnvironmentVariable("GIT_CONFIG_GLOBAL")!=null)return;
+                string root=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile,Environment.SpecialFolderOption.DoNotVerify);
+                if(String.IsNullOrEmpty(root))return;
+                string home=Environment.GetEnvironmentVariable("HOME")??root;
+                string xdg=Environment.GetEnvironmentVariable("XDG_CONFIG_HOME")??Path.Combine(home,".config");
+                hints.git=hints.github="missing";
+                MergeGit(hints,ReadGitFile(root,Path.Combine(home,".gitconfig")));
+                MergeGit(hints,ReadGitFile(root,Path.Combine(xdg,@"git\config")));
+            }catch{MergeGit(hints,null);}
+        }
+
+        [DllImport("advapi32.dll",CharSet=CharSet.Unicode)]
+        private static extern int RegQueryValueEx(SafeRegistryHandle key,string name,IntPtr reserved,
+            out int type,[Out]byte[] data,ref int length);
+
+        // For Run entries only query the metadata. Never read a command line.
+        internal static string StartupFlag(byte[] flag)
+        {
+            if(flag==null)return "enabled";
+            if(flag.Length<4)return "unknown";
+            switch(BitConverter.ToInt32(flag,0)){
+                case 2:case 6:return "enabled";
+                case 3:case 7:return "disabled";
+                default:return "unknown";
+            }
+        }
+        private static string RunEntry(string name)
+        {
+            const string root=@"Software\Microsoft\Windows\CurrentVersion\";
+            try{
+                using(var key=Registry.CurrentUser.OpenSubKey(root+"Run",false)){
+                    if(key==null)return "missing";
+                    int type,size=0;
+                    int code=RegQueryValueEx(key.Handle,name,IntPtr.Zero,out type,null,ref size);
+                    if(code==2)return "missing";
+                    if(code!=0||(type!=1&&type!=2)||size<=2)return "unknown";
+                    using(var flags=Registry.CurrentUser.OpenSubKey(root+@"Explorer\StartupApproved\Run",false)){
+                        if(flags==null)return "enabled";
+                        var bytes=new byte[32];size=bytes.Length;
+                        code=RegQueryValueEx(flags.Handle,name,IntPtr.Zero,out type,bytes,ref size);
+                        if(code==2)return "enabled";
+                        return code==0&&type==3&&size>=4?StartupFlag(bytes):"unknown";
+                    }
+                }
+            }catch{return "unknown";}
+        }
+        private static string SavedVariable(RegistryKey hive,string path,string name)
+        {
+            try{
+                using(var key=hive.OpenSubKey(path,false)){
+                    if(key==null)return "missing";
+                    var bytes=new byte[8194];
+                    int type,size=bytes.Length;
+                    int code=RegQueryValueEx(key.Handle,name,IntPtr.Zero,out type,bytes,ref size);
+                    if(code==2)return "missing";
+                    if(code!=0||(type!=1&&type!=2)||size<2||size%2!=0)return "unknown";
+                    string value=Encoding.Unicode.GetString(bytes,0,size).TrimEnd('\0');
+                    return type==2&&value.Contains("%")?"unknown":ProxyReference(value);
+                }
+            }catch{return "unknown";}
+        }
+        private static string Variable(string name)
+        {
+            string current;
+            try{current=ProxyReference(Environment.GetEnvironmentVariable(name));}
+            catch{current="unknown";}
+            return Combine(current,Combine(SavedVariable(Registry.CurrentUser,"Environment",name),
+                SavedVariable(Registry.LocalMachine,@"SYSTEM\CurrentControlSet\Control\Session Manager\Environment",name)));
+        }
+
+        private static object Call(object target,string method,params object[] args)
+        {
+            return target.GetType().InvokeMember(method,BindingFlags.InvokeMethod,null,target,args);
+        }
+        private static void Release(object value)
+        {
+            if(value!=null&&Marshal.IsComObject(value))Marshal.ReleaseComObject(value);
+        }
+        private static string TaskFailure(Exception e)
+        {
+            if(e is TargetInvocationException&&e.InnerException!=null)e=e.InnerException;
+            return e.HResult==unchecked((int)0x80070002)?"missing":"unknown";
+        }
+        private static string Scheduled(object root,string name)
+        {
+            object task=null;
+            try{
+                task=Call(root,"GetTask",name);
+                object flag=task.GetType().InvokeMember("Enabled",BindingFlags.GetProperty,null,task,null);
+                return flag is bool?((bool)flag?"enabled":"disabled"):"unknown";
+            }catch(Exception e){return TaskFailure(e);}
+            finally{Release(task);}
+        }
+        internal static void ReadTasks(MigrationHints hints,object root)
+        {
+            hints.verge=Scheduled(root,"Clash Verge");
+            hints.watchdog=Scheduled(root,"ClashWatchdog");
+        }
+        private static MigrationHints ReadMigration()
+        {
+            var hints=new MigrationHints{http=Variable("HTTP_PROXY"),https=Variable("HTTPS_PROXY"),all=Variable("ALL_PROXY")};
+            ReadGit(hints);
+            // Local Task Scheduler only. Exact root names and Enabled, without
+            // enumerating tasks, actions, XML, accounts, arguments or triggers.
+            object service=null,root=null;
+            try{
+                service=Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service",true));
+                Call(service,"Connect",Type.Missing,Type.Missing,Type.Missing,Type.Missing);
+                root=Call(service,"GetFolder","\\");
+                ReadTasks(hints,root);
+            }catch{}
+            finally{Release(root);Release(service);}
+            foreach(string name in new[]{"Clash Verge","clash-verge","clash-verge-rev"})
+                hints.verge=Combine(hints.verge,RunEntry(name));
+            return hints;
         }
     }
 }

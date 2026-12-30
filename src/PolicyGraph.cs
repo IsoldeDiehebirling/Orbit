@@ -96,6 +96,15 @@ namespace Orbit
             return compiler.Aliases(root);
         }
 
+        // A rename can introduce a credential from a different provider, even
+        // one read later or removed by its filter. Check the complete batch
+        // before any generated name reaches the UI or a normalized snapshot.
+        internal static bool UnsafeProviderLabel(Map root,IList<Map> candidates,IEnumerable<string> labels)
+        {
+            var compiler=new Compiler(new List<string>());
+            return compiler.ExposesAny(root,candidates,labels);
+        }
+
         private const int MaxGroups = 128, MaxDepth = 12, MaxReferences = 16384, MaxLabelBytes = 512 * 1024;
         private const string Invalid = "部分策略的名称、类型或设置无效，已跳过。";
         private const string Private = "部分策略或成员的名称可能含敏感信息，已跳过。";
@@ -321,6 +330,12 @@ namespace Orbit
                 foreach (string secret in secrets.Where(s => s.Length >= 6).OrderBy(s => s, StringComparer.OrdinalIgnoreCase))
                     if (prefixes.Count == 0 || !secret.StartsWith(prefixes[prefixes.Count - 1], StringComparison.OrdinalIgnoreCase))
                         prefixes.Add(secret);
+            }
+
+            internal bool ExposesAny(Map root,IList<Map> candidates,IEnumerable<string> labels)
+            {
+                ReadSecrets(root,candidates);
+                return labels.Any(Exposes);
             }
 
             internal Dictionary<string,string> Aliases(Map root)

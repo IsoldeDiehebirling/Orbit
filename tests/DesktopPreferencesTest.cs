@@ -96,7 +96,7 @@ namespace Orbit
             Check(System.Text.Encoding.ASCII.GetString((byte[])typeof(WindowsDesktop).GetField("Salt",flags).GetValue(null))=="Orbit5.Desktop.v1",
                 "desktop settings isolated from version 4");
             Check(WindowsDesktop.ValidExe(@"C:\Program Files\星轨 5\Orbit5.exe"),"local path");
-            Check(WindowsDesktop.ValidExe(@"C:\Users\Test\AppData\Local\Programs\Orbit5-6.7.10\Orbit5.exe"),"per-user installer path");
+            Check(WindowsDesktop.ValidExe(@"C:\Users\Test\AppData\Local\Programs\Orbit5-6.8.9\Orbit5.exe"),"per-user installer path");
             foreach(var name in new[]{"",null,@"\\host\share\Orbit5.exe",@"\\?\C:\Orbit5.exe",@"C:Orbit5.exe",
                 @"C:\test\Orbit3.exe",@"C:\Program Files\星轨 4\Orbit4.exe",@"C:\portable\Orbit4.exe",
                 @"C:\Orbit5.exe:Other",@"C:\portable\..\Orbit5.exe",
@@ -309,7 +309,8 @@ namespace Orbit
     {
         private sealed class Session {
             internal int Port=17893, Epoch=117;
-            internal bool Uncertain, Valid=true, Rejected;
+            internal long NetworkRevision;
+            internal bool Uncertain, Updated, Valid=true, Rejected;
             internal int Requests;
             internal string Selected="test";
             internal readonly SemaphoreSlim Route=new SemaphoreSlim(1,1);
@@ -342,8 +343,10 @@ namespace Orbit
             internal Action OnAcquire;
             internal bool Owned {get{return Status=="owned";}}
             internal int changes;
+            internal string TakeoverKey(string expected){return Status==expected?"snapshot"+changes:"";}
             internal Action PrepareTakeover(int port,string expected,bool onlyOff,string reviewed=null){
-                if(Status!=expected||onlyOff&&expected!="off"||port!=17893)throw new InvalidOperationException();
+                if(Status!=expected||onlyOff&&expected!="off"||port!=17893||
+                    reviewed!=null&&reviewed!=TakeoverKey(expected))throw new InvalidOperationException();
                 int captured=changes;
                 return delegate{
                     if(Status!=expected||changes!=captured)throw new InvalidOperationException();
@@ -354,10 +357,16 @@ namespace Orbit
         private readonly LoginLease lease=new LoginLease();
         private readonly object changes=new object();
         private bool touchedProxy,tun,respond=true,uncertain,reconciledAtStartup;
-        private int probes;
+        private int probes,loginWaitMs;
         private Action onProbe;
         private string message;
+        private Func<string> LoginUplink=()=>"wifi";
+        private long networkGeneration;
+        private bool suspended;
+        private bool NetworkSuspended(Session s){return suspended;}
+        private long NetworkGeneration(Session s){return networkGeneration;}
         private StandaloneController(){
+            loginDelay=(ms,ct)=>{loginWaitMs+=ms;return Task.FromResult(0);};
             startupListener=(port,token)=>{
                 Check(!Monitor.IsEntered(changes),"listener must not block shutdown");
                 probes++;if(onProbe!=null)onProbe();
@@ -376,7 +385,7 @@ namespace Orbit
         private string work="",root="",proxy="off";
         private int loads,starts,results;
         private bool permitted=true,changed,automatic,success;
-        private readonly CancellationToken life=CancellationToken.None;
+        private CancellationToken life=CancellationToken.None;
         private PlanOptions options=new PlanOptions();
         private ManualResetEvent finished=new ManualResetEvent(false);
         private bool LibraryAccessible { get { return !libraryClosed; } }
@@ -452,7 +461,7 @@ namespace Orbit
             c=new StandaloneController();c.options.Mode="rule";
             c.onProbe=()=>c.active.OnCheck=()=>c.exiting=true;
             c.ResumeLastAtStartup(true,true,true,()=>true);
-            Check(SpinWait.SpinUntil(()=>Volatile.Read(ref c.busy)==0,2000)&&c.exiting&&c.lease.acquisitions==0&&
+            Check(SpinWait.SpinUntil(()=>c.exiting&&Volatile.Read(ref c.busy)==0,2000)&&c.lease.acquisitions==0&&
                 c.results==0&&c.active.Route.CurrentCount==1&&!c.touchedProxy,
                 "closing login window releases route without publishing to dead page");
             foreach(var mode in new[]{"global","rule","direct"}){
@@ -544,8 +553,97 @@ namespace Orbit
                     "session cancellation releases route without takeover");
             }
         }
+        private static void LoginNetworkChecks(){
+            {
+                int reads=0;
+                var c=new StandaloneController();
+                c.LoginUplink=()=>{
+                    reads++;
+                    if(reads==2){c.busy=1;c.work="refreshProfile";}
+                    if(reads==3){c.work="";c.busy=0;}
+                    return "wifi";
+                };
+                c.ResumeProxy(true,true);
+                Check(reads==3&&c.lease.acquisitions==1&&c.active.Requests==1,
+                    "unchanged scheduled refresh may finish before a single guarded handoff");
+            }
+            foreach(string confirmation in new[]{"wifi","wired","",null}){
+                int reads=0;
+                var c=new StandaloneController();
+                c.LoginUplink=()=>++reads<=20?"":reads==21?"wifi":confirmation;
+                c.ResumeProxy(confirmation=="wifi",true);
+                Check(reads==22&&c.loginWaitMs==34700&&c.lease.acquisitions==(confirmation=="wifi"?1:0)&&
+                    c.active.Requests==c.lease.acquisitions,"last scheduled address gets exactly one local confirmation");
+            }
+            foreach(string mode in new[]{"global","rule"}){
+                int reads=0;
+                var c=new StandaloneController();
+                c.options.Mode=mode;
+                c.LoginUplink=()=>{
+                    Check(c.busy==0&&c.work==""&&c.waitingForLogin==c.active&&c.active.Route.CurrentCount==1&&
+                        !Monitor.IsEntered(c.changes)&&!c.touchedProxy&&c.probes==0&&c.active.Requests==0,
+                        "DHCP wait holds no command, route, proxy or network check");
+                    reads++;
+                    if(reads==9)c.networkGeneration++;
+                    return reads<7?"":reads==7?"wired":"wifi";
+                };
+                c.ResumeProxy(true,true);
+                Check(reads==11&&c.probes==2&&c.active.Requests==1&&c.lease.acquisitions==1&&c.waitingForLogin==null,
+                    "delayed network and changing generation require a fresh matched pair, one handoff");
+            }
+            foreach(string why in new[]{"offline","unstable","tunnel","new proxy","edit","revoked",
+                "mode","selected","port","revision","profile","suspended","cancel"}){
+                var c=new StandaloneController();
+                bool grant=true;
+                int reads=0;
+                using(var stop=new CancellationTokenSource()){
+                    c.life=stop.Token;
+                    c.LoginUplink=()=>{
+                        reads++;
+                        if(why=="offline")return "";
+                        if(why=="unstable")return "nic"+reads;
+                        if(why=="tunnel")return null;
+                        if(why=="new proxy")c.lease.Status="external";
+                        if(why=="edit")c.lease.changes++;
+                        if(why=="revoked")grant=false;
+                        if(why=="mode")c.options.Mode="direct";
+                        if(why=="selected")c.active.Selected="changed";
+                        if(why=="port")c.active.Port++;
+                        if(why=="revision")c.active.NetworkRevision++;
+                        if(why=="profile")c.active.Updated=true;
+                        if(why=="suspended")c.suspended=true;
+                        if(why=="cancel")stop.Cancel();
+                        return "";
+                    };
+                    c.ResumeProxy(false,true,()=>grant);
+                    if(why=="offline")Check(c.loginWaitMs==34000,"bounded login wait despite absent address");
+                    Check(reads==(why=="offline"||why=="unstable"?21:1)&&c.probes==0&&c.active.Requests==0&&
+                        c.lease.acquisitions==0&&c.waitingForLogin==null,"abort before network check "+why);
+                }
+            }
+            foreach(bool held in new[]{false,true}){
+                var c=new StandaloneController{busy=1,work="start"};
+                c.LoginUplink=()=>{
+                    c.waitingForLogin=null;
+                    c.work=held?"stop":"";
+                    c.busy=held?1:0;
+                    return "";
+                };
+                c.ResumeIndependent(true,true,()=>true).GetAwaiter().GetResult();
+                Check(c.busy==(held?1:0)&&c.work==(held?"stop":"")&&c.results==0&&c.probes==0&&
+                    c.lease.acquisitions==0,"a foreground command, even if complete, permanently wins login race");
+            }
+            foreach(string mode in new[]{"direct","rule"}){
+                var c=new StandaloneController();c.options.Mode=mode;
+                int reads=0;
+                c.LoginUplink=()=>{reads++;return "";};
+                c.ResumeProxy(mode=="direct",false);
+                Check(reads==0&&c.active.Requests==0,"direct or unconfirmed rule login does not await or probe the network");
+            }
+        }
         internal static void Verify(){
             ManualChecks();
+            LoginNetworkChecks();
             foreach(var answer in new[]{new byte[]{5,0},new byte[]{5,2},new byte[]{5,255},new byte[]{4,0},new byte[]{5},new byte[0]}){
                 var bytes=new byte[3+answer.Length];Array.Copy(answer,0,bytes,3,answer.Length);
                 using(var stream=new MemoryStream(bytes)){

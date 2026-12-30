@@ -44,6 +44,57 @@ window.PrismIndependence=({root,post,icon,make,model,action,schedule})=>{
   hint.setAttribute('role','status');labels.append(caption,hint);
   peek.append(glyph('appgraph',19),labels,glyph('down',14));apps.append(peek,result);
   scroll.insertBefore(appHero,notes);scroll.insertBefore(apps,notes);
+  const migration=make('details','pi-migration');
+  function clearMigration(){
+    migration.remove();migration.open=false;migration.replaceChildren();
+  }
+  function migrationPanel(hints,samePort){
+    clearMigration();
+    if(!hints||typeof hints!=='object')return null;
+    // These are references in settings, not observations of actual traffic.
+    // Never display raw values, unfamiliar codes or task descriptions.
+    const heading=make('summary'),rows=make('div','pi-migration-rows');
+    let startup=false,references=false,issues=0,unknown=0;
+    function item(key,label,value,tone,advice=''){
+      const line=make('div','pi-check');
+      line.dataset.check=key;line.dataset.tone=tone;
+      if(tone==='wait')issues++;
+      else if(tone==='unknown')unknown++;
+      line.append(make('span','',label),make('b','',value));
+      if(advice)line.append(make('small','',advice));
+      rows.append(line);
+    }
+    function launch(key,label,advice){
+      const value=hints[key];
+      if(value==='enabled'){
+        startup=true;item(key,label,'已启用','wait',advice);
+      }else if(value==='disabled')item(key,label,'已停用','good');
+      else if(value==='missing')item(key,label,'未发现','');
+      else item(key,label,'未核实','unknown');
+    }
+    launch('verge','Clash Verge 自启动','只想启动星轨时，可在 Clash Verge 关闭开机自启。');
+    launch('watchdog','ClashWatchdog','此任务可能重启旧客户端。请在任务计划程序中核对后再决定是否停用。');
+    function proxy(key,label,keys,advice){
+      const matched=keys.filter(k=>hints[k]==='old');
+      const uncertain=keys.some(k=>!['old','other','missing'].includes(hints[k]));
+      if(matched.length){
+        references=true;
+        item(key,label,samePort?'与星轨同端口':'本机 7897',samePort?'':'wait',samePort?'':advice(matched));
+      }else if(uncertain)item(key,label,'未核实','unknown');
+      else item(key,label,keys.some(k=>hints[k]==='other')?'未指向 7897':'未设置','');
+    }
+    proxy('git','Git 全局代理',['git'],()=> '核对 Git 的 http.proxy，按需修改端口或移除旧设置。');
+    proxy('github','GitHub 专用代理',['github'],()=> '核对 Git 里的 GitHub 专用代理，它可能覆盖全局设置。');
+    proxy('env','环境变量',['http','https','all'],keys=>
+      '核对 '+keys.map(k=>k.toUpperCase()+'_PROXY').join('、')+'。修改后请重新打开终端或受影响的应用。');
+    const status=issues?issues+' 项需核对':unknown?unknown+' 项未核实':'未发现冲突';
+    heading.append(glyph('branches',17),make('strong','','启动与应用代理'),make('span','pi-check-status',status),glyph('down',14));
+    rows.append(make('p','','只读核对常见启动项、用户 Git 配置和代理环境变量，未检查引用文件和各仓库的设置。'));
+    migration.dataset.tone=issues?'wait':unknown?'unknown':'good';
+    migration.append(heading,rows);migration.open=!!issues;
+    scroll.insertBefore(migration,issues?list:notes);
+    return {startup,port:references&&!samePort};
+  }
   function clearApps(){
     if(source)time.textContent=clock(source.at);
     clearTimeout(expiry);appTicket=0;source=null;appHero.replaceChildren();
@@ -127,7 +178,7 @@ window.PrismIndependence=({root,post,icon,make,model,action,schedule})=>{
     box.dataset.tone=tone;mark.replaceChildren(glyph(kind,27));title.textContent=t;detail.textContent=d;
   }
   function unavailable(t,d){
-    clearApps();
+    clearApps();clearMigration();
     frameKey='';time.textContent='';list.replaceChildren();notes.textContent='';
     summary('wait','info',t,d);next('home','回到概览');
   }
@@ -157,6 +208,7 @@ window.PrismIndependence=({root,post,icon,make,model,action,schedule})=>{
     const originMissing=certain&&prior&&s.previousSource==='lease'&&s.previousOwner==='missing'&&!m?.s?.localRetired;
     const problem=['conflict','recoverable'].includes(s.lease);
     const noAdmin=s.managed===true||s.owner==='managed';
+    const hints=migrationPanel(s.migration,live&&s.port===7897);
     time.textContent=clock(s.checkedAt);
     if(linked&&!problem&&!noAdmin&&!auto){
       summary('wait','branches','星轨与另一代理端口有连接',
@@ -173,6 +225,10 @@ window.PrismIndependence=({root,post,icon,make,model,action,schedule})=>{
       else summary('wait','pulse','部分连接仍在使用其他端口',same?
         'Windows 已指向星轨。对照端口新发现 '+s.previousNew+' 条连接，建议核对相关应用的代理设置。':
         'Windows 已指向星轨。稍后点「重新检查」，看看是否出现了新连接。');
+    }else if(certain&&(hints?.port||hints?.startup)){
+      summary('wait','branches','系统代理已由星轨接管',hints.port?
+        '仍有设置指向本机 7897。退出旧代理前请先核对。':
+        '旧客户端可能再次自动启动。请核对下方的启动项。');
     }else if(certain){
       summary('good','tick','系统代理已由星轨接管',prior&&s.previousCount===0?
         '星轨端口正在监听，对照端口暂未发现本机 TCP 连接。':
@@ -216,7 +272,7 @@ window.PrismIndependence=({root,post,icon,make,model,action,schedule})=>{
     row('others','stack','其他进程','Verge '+run(s.vergeRunning)+' · Mihomo '+run(s.mihomoRunning),'');
     if(ticket>0)offerApps(s,ticket,certain);
     notes.textContent=(same?'与 '+clock(s.comparedAt)+' 对比。':'')+
-      '仅核对本机 TCP 和 IPv4 出口网卡 DNS，无法据此确认原代理参与转发。';
+      '本机 TCP 连接、IPv4 出口网卡 DNS 和配置只能提供线索，无法确认原代理是否参与转发。';
     if(!m?.has&&!m?.locked&&!m?.parallel)next('subs','管理配置');
     else if(!live||problem)next('home','回到概览');
     else if(originMissing)next('migration','迁移助手');
@@ -239,18 +295,18 @@ window.PrismIndependence=({root,post,icon,make,model,action,schedule})=>{
   }
   function request(){
     if(!box.open||!capable||!visible||expected||appTicket)return;
-    clearApps();scroll.scrollTop=0;
+    clearApps();clearMigration();scroll.scrollTop=0;
     clearTimeout(delayed);const delay=unlock-performance.now();
     time.textContent='';list.replaceChildren();notes.textContent='';next();
-    summary('info','repeat','正在检查本机状态','核对 Windows 系统代理、端口连接、网卡 DNS 和登录启动项。');
+    summary('info','repeat','正在检查本机状态','只读核对系统代理、端口、DNS、启动项、Git 和代理环境变量。');
     again.disabled=true;box.setAttribute('aria-busy','true');
     if(delay>0){delayed=setTimeout(request,delay+10);return}
     expected=++sequence;frameKey=current();unlock=performance.now()+1350;
     fallback=setTimeout(()=>{if(expected){complete();unavailable('本次检查没有响应','请确认星轨在前台，然后重新检查。')}},7000);
-    post({type:'independence',action:'inspect',ticket:expected});
+    post({type:'independence',action:'inspectMigration',ticket:expected});
   }
   function dismiss(restore=true){
-    clearApps();
+    clearApps();clearMigration();
     clearTimeout(delayed);clearTimeout(fallback);clearTimeout(releaseTimer);expected=0;frameKey='';
     if(box.open)box.close();box.removeAttribute('aria-busy');list.replaceChildren();title.textContent='';detail.textContent='';notes.textContent='';time.textContent='';
     if(restore&&focus?.isConnected)focus.focus({preventScroll:true});focus=null;schedule('independence');

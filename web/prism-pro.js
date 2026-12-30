@@ -22,7 +22,7 @@ window.PrismProfessional=function({art,icon,chart,map,read,openOverview,toggleTh
   const version=brand.querySelector('span').textContent.replace(/^星轨\s*/,'');
   const word=make('strong','pp-word'),edition=make('small','pp-edition'),heading=make('div','pp-caption');
   word.textContent='星轨';edition.textContent=version;heading.textContent='专业视图';
-  brand.append(word,edition);brand.title='星轨 '+version+' · 澄境';
+  brand.append(word,edition);brand.title='星轨 '+version+' · 澄境 3.0';
   brand.setAttribute('aria-label',brand.title);rail.id='ppRail';rail.setAttribute('aria-label','专业视图侧栏');
   nav.setAttribute('aria-label','专业视图导航');toggle.setAttribute('aria-controls','ppRail');toggle.innerHTML=icon('side',21);
   shade.hidden=true;shade.tabIndex=-1;
@@ -32,12 +32,16 @@ window.PrismProfessional=function({art,icon,chart,map,read,openOverview,toggleTh
   glyph(back,'chevron','返回澄境',15);
   main.onclick=()=>openOverview();nav.prepend(main);
   const tabs=[
-    [main,'home','专业概览'],[id('profilesNav'),'stack','代理','代理与订阅'],
-    [id('atlasNav'),'globe','地图','全球节点地图'],[id('nodesNav'),'plane','节点','查看与切换节点'],
-    [id('connectionsNav'),'link','连接','实时连接'],[id('analyticsNav'),'pulse','分析','网络分析'],
-    [id('logNav'),'clock','记录','监控记录']
+    [main,'home','专业概览','概览'],[id('profilesNav'),'stack','代理与订阅','代理'],
+    [id('atlasNav'),'globe','节点地图','地图'],[id('nodesNav'),'plane','节点列表','节点','查看与切换节点'],
+    [id('connectionsNav'),'link','实时连接','连接'],[id('analyticsNav'),'pulse','网络分析','分析'],
+    [id('logNav'),'clock','监控记录','记录']
   ];
-  for(const [b,g,t,title] of tabs)glyph(b,g,t,21,title);
+  for(const [b,g,t,short,title] of tabs){
+    glyph(b,g,t,21,title);
+    const compact=make('span','pp-short');compact.textContent=short;
+    compact.setAttribute('aria-hidden','true');b.append(compact);
+  }
   main.classList.add('active');main.setAttribute('aria-current','page');
   const win=kind=>header.querySelector('[data-win="'+kind+'"]');
   controls.setAttribute('role','group');controls.setAttribute('aria-label','窗口控制');
@@ -52,7 +56,33 @@ window.PrismProfessional=function({art,icon,chart,map,read,openOverview,toggleTh
   glyph(handoff,'shield','接管与诊断',19);handoff.onclick=()=>openCenter('transfer');
   const hub=key('ppHub','pp-round','控制中心');hub.hidden=true;
   glyph(hub,'hub','控制中心',19);hub.onclick=()=>openHub();
-  bar.replaceChildren(search,hub,handoff,night);header.replaceChildren(shade,rail,controls,toggle,back,heading,bar);
+  const tools=make('div','pp-tools');
+  tools.setAttribute('role','group');tools.setAttribute('aria-label','专业工具与外观');
+  tools.append(hub,handoff,night);
+  bar.replaceChildren(search,tools);header.replaceChildren(shade,rail,controls,toggle,back,heading,bar);
+  const filter=id('quickFilter'),findHint=make('kbd','pp-find');
+  findHint.textContent='/';findHint.setAttribute('aria-hidden','true');filter.after(findHint);
+  filter.setAttribute('aria-keyshortcuts','Control+f /');
+  filter.title='搜索节点、地区或协议　/ 或 Ctrl+F · ↑ ↓ 浏览结果';
+  toggle.setAttribute('aria-keyshortcuts','Control+b');
+  // The shortcut guide is created lazily and rebuilt when read-only mode
+  // changes. Observe the section list only, not the key rows we add.
+  const guide=id('shortcutList');
+  function describeShortcuts(){
+    const group=guide.querySelector('dl');
+    if(!group||group.querySelector('.pp-shortcut'))return;
+    const entries=[['展开或收起侧栏','Ctrl','B']];
+    if(!body.hasAttribute('data-parallel')){
+      entries.push(['搜索代理节点或实时连接','/'],['在累计和速率间移动焦点','←','→']);
+    }
+    for(const [title,...keys] of entries){
+      const dt=make('dt','pp-shortcut'),dd=make('dd','pp-shortcut');dt.textContent=title;
+      for(const key of keys){const kbd=make('kbd','');kbd.textContent=key;dd.append(kbd)}
+      group.append(dt,dd);
+    }
+  }
+  new MutationObserver(describeShortcuts).observe(guide,{childList:true});
+  describeShortcuts();
   for(const [panel,g] of [['traffic','pulse'],['regions','globe']]){
     const label=id('dataPanels').querySelector('.'+panel+' .panel-title h2');
     if(label)label.insertAdjacentHTML('afterbegin',icon(g,20));
@@ -81,7 +111,8 @@ window.PrismProfessional=function({art,icon,chart,map,read,openOverview,toggleTh
     const open=mode==='wide'||mode==='popup'||mode==='float';
     if(mode)body.dataset.proRail=mode;else delete body.dataset.proRail;
     shade.hidden=!(mode==='popup'||mode==='float');
-    name(toggle,open?'收起侧栏':'展开侧栏');
+    const label=open?'收起侧栏':'展开侧栏';
+    name(toggle,label,label+'　Ctrl+B');
     toggle.setAttribute('aria-expanded',String(open));
     if(enabled)nav.querySelector('.active')?.scrollIntoView({block:'nearest',inline:'nearest'});
   }
@@ -105,17 +136,38 @@ window.PrismProfessional=function({art,icon,chart,map,read,openOverview,toggleTh
     // Keep the target in place until the pointer/click sequence can complete.
     setTimeout(()=>{if(expanded&&!header.contains(document.activeElement))collapse()},0);
   });
+  // A folded rail may scroll on a short display. Include Home, End and
+  // horizontal keyboard moves handled by the shared motion controller.
+  nav.addEventListener('focusin',e=>{
+    if(enabled)e.target.scrollIntoView({block:'nearest',inline:'nearest'});
+  });
   document.addEventListener('keydown',e=>{
-    if(!enabled||e.defaultPrevented||e.isComposing)return;
-    if(expanded&&e.key==='Escape'){
+    if(!enabled||e.defaultPrevented||e.isComposing||e.keyCode===229)return;
+    if(expanded&&e.key==='Escape'&&!document.querySelector('dialog[open]')){
       e.preventDefault();e.stopImmediatePropagation();collapse(true);return;
     }
-    if(!nav.contains(e.target)||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;
-    if(e.key!=='ArrowDown'&&e.key!=='ArrowUp')return;
-    const rows=Array.from(nav.querySelectorAll('button:enabled:not([hidden])')).filter(x=>x.getClientRects().length);
+    if(e.altKey||e.metaKey||e.shiftKey)return;
+    const side=e.ctrlKey&&e.code==='KeyB',find=!e.ctrlKey&&e.key==='/'&&body.dataset.proPage==='profiles';
+    if(side||find){
+      if(document.hidden||read().shellHidden||e.target.closest?.('input,textarea,select,[contenteditable]')||
+        document.querySelector('dialog[open]')||!toggle.getClientRects().length)return;
+      if(find&&(filter.disabled||!filter.getClientRects().length))return;
+      e.preventDefault();
+      if(e.repeat)return;
+      if(side){toggle.click();if(!expanded)toggle.focus({preventScroll:true})}
+      else {collapse();filter.focus();filter.select()}
+      return;
+    }
+    if(e.ctrlKey)return;
+    const group=nav.contains(e.target)?nav:e.target.closest?.('#connectionsPage .cn-view');
+    if(!group)return;
+    const keys=group===nav?['ArrowUp','ArrowDown']:['ArrowLeft','ArrowRight','Home','End'];
+    if(!keys.includes(e.key))return;
+    const rows=Array.from(group.querySelectorAll('button:enabled:not([hidden])')).filter(x=>x.getClientRects().length);
     const at=rows.indexOf(e.target);if(at<0)return;
-    e.preventDefault();const dest=rows[(at+rows.length+(e.key==='ArrowDown'?1:-1))%rows.length];
-    dest.focus({preventScroll:true});dest.scrollIntoView({block:'nearest',inline:'nearest'});
+    e.preventDefault();
+    const next=e.key==='Home'?0:e.key==='End'?rows.length-1:(at+rows.length+(e.key===keys[1]?1:-1))%rows.length;
+    rows[next].focus({preventScroll:true});
   },true);
   window.addEventListener('resize',()=>{
     if(!enabled)return;

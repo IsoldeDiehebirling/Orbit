@@ -164,10 +164,10 @@ namespace Orbit
 
         // Invoke only for a visible, writable, non-test window on a background
         // worker. No periodic polling and no exceptions or raw OS data to JS.
-        internal object InspectIndependence(int ticket=0)
+        internal object InspectIndependence(int ticket=0,bool includeMigration=false)
         {
             if(test||ended||exiting||!ready)return null;
-            try{return independenceProbe.Capture(ReadIndependenceSnapshot,ticket);}
+            try{return independenceProbe.Capture(ReadIndependenceSnapshot,ticket,includeMigration);}
             catch{return null;}
         }
         internal bool CanInspectIndependenceApps(int ticket)

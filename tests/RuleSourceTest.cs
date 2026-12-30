@@ -356,6 +356,71 @@ namespace Orbit
                 "generated label exposed a private field");
         }
 
+        private static void ProviderFilters()
+        {
+            const string source="proxy-providers:\n  fleet:\n    type: inline\n"+
+                "    payload:\n"+
+                "      - {name: '日本 01', type: http, server: a.example.org, port: 80}\n"+
+                "      - {name: '香港 02', type: http, server: b.example.org, port: 80}\n"+
+                "      - {name: '香港 03', type: http, server: c.example.org, port: 80}\n"+
+                "      - {name: '英国 04', type: http, server: d.example.org, port: 80}\n"+
+                "      - {name: '日本 05', type: http, server: e.example.org, port: 80}\n"+
+                "      - {name: '香港 06', type: socks5, server: f.example.org, port: 80}\n"+
+                "      - {name: '日本 07', type: http, server: g.example.org, port: 80}\n";
+            const string filters="    filter: '^香港`^日本`^香港|英国'\n"+
+                "    exclude-filter: '05$`^英国'\n    exclude-type: SOCKS5\n";
+            const string names="    override:\n      additional-prefix: '优选 '\n      additional-suffix: ' 站'\n"+
+                "      proxy-name:\n        - {pattern: '^香港 (.+)$', target: 'HK $1'}\n"+
+                "        - {pattern: '^HK ', target: '香港线路 '}\n";
+            const string groups="proxy-groups:\n  - {name: '线路', type: select, use: [fleet]}\n"+
+                "  - {name: '地区策略', type: fallback, use: [fleet], filter: '^优选 香港线路'}\n"+
+                "  - {name: '备用选择', type: select, proxies: ['线路', '缺失项']}\n"+
+                "  - {name: '空策略', type: select, use: [fleet], filter: '^不存在'}\n";
+            var catalog=Parse(source+filters+names+groups);
+            var merged=catalog.ComposeAsync(null,null,false,None).GetAwaiter().GetResult();
+            string[] expected={"优选 香港线路 02 站","优选 香港线路 03 站","优选 日本 01 站","优选 日本 07 站"};
+            Check(merged.Sources.SequenceEqual(expected),"tier order, overlaps, protocol and multi-exclusion");
+            Check(merged.Graph.Items[0].Members.SequenceEqual(expected) &&
+                merged.Graph.Items[1].Members.SequenceEqual(expected.Take(2)),"groups consume renamed labels in source priority order");
+            string summary=catalog.PolicyReport(merged.Graph);
+            Check(summary.Contains("3 / 4") && summary.Contains("其中 1") && summary.Contains("跳过 1"),
+                "preview counts skipped and partial groups separately");
+            Check(merged.Warnings.Single().Contains("筛除 3") && merged.Warnings.Single().Contains("改名 4") &&
+                merged.Warnings.Single().Contains("3 段") && !merged.Warnings.Single().Contains("香港"),
+                "filter summary reports counts only");
+            var profile=new OrbitProfile();
+            var copy=new NodeList(profile,merged).CleanCopy(profile);
+            Check(copy.Names.SequenceEqual(expected) && !profile.Content.Contains("override") &&
+                !profile.Content.Contains("filter") && !profile.Content.Contains("proxy-name"),"only final names persist");
+            var file=Parse("proxy-providers:\n  fleet:\n    type: file\n"+filters+names+groups);
+            var manual=file.ComposeAsync(null,Select(FileRow("1",source.Substring(source.IndexOf("payload:")).Replace("payload:","proxies:"))),
+                false,None).GetAwaiter().GetResult();
+            Check(manual.Sources.SequenceEqual(expected),"same semantics for manually selected providers");
+            var secrets=Parse("secret: '"+Private+"'\n"+source+filters+names.Replace("HK $1",Private)+groups)
+                .ComposeAsync(null,null,false,None).GetAwaiter().GetResult();
+            Check(secrets.Reasons.Count==2 && secrets.Sources.SequenceEqual(expected.Skip(2)),"sensitive renames stay private");
+            Redacted(Json.Serialize(new object[]{secrets.Warnings,secrets.Reasons,secrets.Graph.Clean}));
+            var later=Parse(source+filters+names.Replace("HK $1",Private)+
+                "  second: {type: file, filter: '^不存在'}\n"+groups);
+            Reject(()=>later.ComposeAsync(null,Select(FileRow("2",First.Replace("port: 81","port: 81, password: '"+Private+"'"))),
+                false,None).GetAwaiter().GetResult(),"rename exposed credential from a later, filtered source");
+            foreach (string invalid in new[]{"    filter: '香港``日本'\n","    exclude-filter: '日本`["+Private+"'\n",
+                "    filter: 'a`b`c`d`e`f`g`h`i'\n","    filter: [a, b]\n",
+                names.Replace("HK $1","[").Replace("^HK ","["),
+                names.Replace("target: 'HK $1'","target: [x]"),
+                names.Replace("^香港 (.+)$","(.)").Replace("HK $1",new string('x',92))}) {
+                Reject(()=>Parse(source+invalid+groups).ComposeAsync(null,null,false,None).GetAwaiter().GetResult(),
+                    "bad filters and renames cannot widen source membership");
+            }
+            foreach (string item in new[]{"dialer-proxy: "+Private,"override: {dialer-proxy: "+Private+"}",
+                "override-expr: "+Private,"script: "+Private}) {
+                var blocked=Parse(Remote.Replace("type: http",item+", type: http"));
+                var row=Rows(blocked).Single();
+                Check((string)row["kind"]=="blocked" && (string)row["host"]=="" && ((string)row["reason"]).Length>0,
+                    "no direct fallback for chained or scripted providers");
+            }
+        }
+
         private static void Selection()
         {
             using (var f=new Fixture()) {
@@ -513,6 +578,7 @@ namespace Orbit
         {
             try {
                 Inventory();
+                ProviderFilters();
                 SubRules();
                 LogicalSources();
                 Selection();

@@ -122,6 +122,10 @@ namespace Orbit
             lock(standbySync){
                 Verify(standby!=null&&standby.Cooldown>0,"cooldown in effect");
                 standby.Cooldown=StandbyClock()-1;
+                if(standby.Smart){
+                    standby.Next=standby.Cooldown;
+                    Interlocked.Exchange(ref smartAfter,standby.Cooldown);
+                }
             }
             CheckStandby(active);
             Verify(standbyPhase=="armed"&&standby.Cooldown==0,"cooldown releases to armed");
@@ -456,6 +460,123 @@ namespace Orbit
                 standby==null&&standbyDetail.Contains("备用 1"),"first valid candidate consumes authorization");
         }
 
+        private void SmartSessionChecks()
+        {
+            var a=Fake("Session","Primary","Backup");
+            a.Content=a.Content.Replace("proxy-groups:",
+                "  - {name: Other, type: http, server: 127.0.0.1, port: 10525}\n"+
+                "  - {name: Unapproved, type: http, server: 127.0.0.1, port: 10526}\nproxy-groups:");
+            var other=Fake("Unrelated","Primary","Other");
+            store.Save(a);store.Save(other);
+            options=new PlanOptions{Mode="rule",Dns="alidns"};
+            Interlocked.Exchange(ref smartAfter,0);
+            Start(store.Get(a.Id),false,active).GetAwaiter().GetResult();
+            var s=active;
+            Func<Map> arm=delegate{var m=Arm(a,a);m.Add("smart","session");return m;};
+            var log=new List<string>();
+            StandbyFixture=(engine,node,ct)=>{log.Add(node);return Task.FromResult(0);};
+            int prompts=0;
+            Func<string,bool> accept=text=>{prompts++;return true;};
+            var bad=Arm(a,other);bad["smart"]="session";Send(bad,accept);
+            bad=arm();bad["continuous"]=true;Send(bad,accept);
+            bad=arm();bad["secondRevision"]=a.Revision+1;Send(bad,accept);
+            bad=arm();bad["smart"]="SESSION";Send(bad,accept);
+            bad=arm();bad["firstNode"]="Other";Send(bad,accept);
+            Verify(prompts==0&&standby==null&&log.Count==0,"session rejects foreign or ambiguous grants");
+            string question="";
+            Send(arm(),text=>{question=text;return false;});
+            Verify(standby==null&&question.Contains("持续")&&question.Contains("最多切换 3 次")&&
+                question.Contains("冷却 2 分钟")&&question.Contains("回退")&&question.Contains("Primary")&&
+                question.Contains("Backup")&&question.Contains("Other")&&!question.Contains("Unapproved"),
+                "bounded session reviewed before consent");
+            Send(arm(),accept);
+            Verify(standby.Smart&&standby.Continuous&&standby.Transfers==0&&log.Count==0,"explicit smart session opt in");
+            TryStandby();TryStandby();
+            Verify(standby.Attempts==1&&log.Count==4,"manual retries cannot bypass session debounce");
+            for(int i=0;i<2;i++){standby.Next=0;TryStandby();}
+            Verify(standby==null&&log.Count==12&&standbyDetail.Contains("三次")&&s.Selected=="Primary",
+                "three failed rounds exhaust the grant");
+            log.Clear();Send(arm(),accept);
+            StandbyFixture=(engine,node,ct)=>{log.Add(node);return Task.FromResult(node=="Other"?2:0);};
+            long stamp=standby.Stamp;
+            var ours=new NativeTrace.Attempt{Rule="Match",Protocol="socks5",DefaultRevision=stamp};
+            standby.Since=Now()-1;
+            s.Native.Trace.Record(false,ours,new TimeoutException());
+            s.Native.Trace.Record(false,ours,new IOException());
+            CheckStandby(s);WaitStandby();
+            Verify(log.SequenceEqual(new[]{"Primary","Primary","Backup","Other","Other"})&&
+                standby!=null&&standby.Owner==s&&standby.Primary.Node=="Other"&&standby.Transfers==1&&
+                standby.Stamp>stamp&&standbyPhase=="cooldown"&&standby.Choices[0].Node=="Backup"&&
+                standby.Choices[1].Node=="Primary"&&SmartRemaining()>0,"automatic second backup verified and rotated");
+            string json=new JavaScriptSerializer().Serialize(StandbySnapshot(s));
+            Verify(json.Contains("\"continuous\":true")&&json.Contains("\"smart\":true")&&
+                json.Contains("\"transfers\":1")&&json.Contains("\"cooling\":true"),"smart session snapshot");
+            log.Clear();TryStandby();CheckStandby(s);
+            StandbyFixtureNetwork++;CheckStandby(s);TryStandby();
+            Verify(log.Count==0&&standbyPhase=="cooldown","cooldown survives network change and manual retry");
+            EndCooling();
+            standby.Since=Now()-1;
+            s.Native.Trace.Record(false,ours,new TimeoutException());
+            s.Native.Trace.Record(false,ours,new IOException());
+            CheckStandby(s);WaitStandby();
+            Verify(log.Count==0,"previous selector failures cannot trigger a second switch");
+            StandbyFixture=(engine,node,ct)=>{log.Add(node);return Task.FromResult(node=="Backup"?2:0);};
+            ours.DefaultRevision=standby.Stamp;
+            s.Native.Trace.Record(false,ours,new TimeoutException());
+            s.Native.Trace.Record(false,ours,new IOException());
+            CheckStandby(s);WaitStandby();
+            Verify(standby!=null&&standby.Transfers==2&&standby.Primary.Node=="Backup"&&
+                standby.Choices[0].Node=="Primary"&&standby.Choices[1].Node=="Other"&&
+                log.SequenceEqual(new[]{"Other","Other","Backup","Backup"}),"new faults after cooldown use rotated grant");
+            EndCooling();log.Clear();
+            StandbyFixture=(engine,node,ct)=>{log.Add(node);return Task.FromResult(node=="Primary"?2:0);};
+            TryStandby();TryStandby();
+            Verify(standby==null&&standbyPhase=="switched"&&standbyDetail.Contains("3 次")&&
+                log.SequenceEqual(new[]{"Backup","Backup","Primary","Primary"})&&s.Selected=="Primary"&&
+                SmartRemaining()>0&&store.Get(a.Id).Revision==a.Revision&&store.Get(a.Id).Selected=="Primary",
+                "third success ends grant, no fourth transfer or stored changes");
+            Interlocked.Exchange(ref smartAfter,0);
+            log.Clear();Send(arm(),accept);
+            StandbyFixture=(engine,node,ct)=>{log.Add(node);return Task.FromResult(log.Count==3||log.Count==5?2:0);};
+            TryStandby();
+            Verify(log.SequenceEqual(new[]{"Primary","Primary","Backup","Backup","Primary"})&&s.Selected=="Primary"&&
+                standby==null&&standbyDetail.Contains("回退")&&SmartRemaining()>0,"safe rollback ends continuous guard");
+            Interlocked.Exchange(ref smartAfter,0);
+            var one=Arm(a,null);one.Add("smart","session");
+            log.Clear();Send(one,accept);
+            StandbyFixture=(engine,node,ct)=>{log.Add(node);return Task.FromResult(node=="Backup"?2:0);};
+            TryStandby();
+            Verify(standby!=null&&standby.Choices.Length==1&&standby.Choices[0].Node=="Primary"&&
+                standby.Primary.Node=="Backup","one backup session rotation");
+            StandbyBeforeCommand("pick");
+            Verify(standby==null&&SmartRemaining()>0&&s.Selected=="Backup","manual preemption retains cooldown");
+            one["firstNode"]="Primary";Send(one,accept);
+            Verify(standby==null,"new session cannot bypass cooldown");
+            Interlocked.Exchange(ref smartAfter,0);
+            log.Clear();Send(one,accept);
+            StandbyFixture=(engine,node,ct)=>{log.Add(node);return Task.FromResult(log.Count==3?2:log.Count==4?1:0);};
+            TryStandby();
+            Verify(standby==null&&s.Selected=="Primary"&&standbyDetail.Contains("停止")&&log.Count==4,
+                "partial postcheck stops without a blind rollback");
+            Interlocked.Exchange(ref smartAfter,0);
+            Send(arm(),accept);Send(Op("stop"));Verify(standby==null,"explicit session stop");
+            Send(arm(),accept);StandbyBeforeCommand("network");Verify(standby==null,"network settings cancel session");
+            Send(arm(),accept);Verify(standby!=null,"grant before revision change");
+            a.Name="Changed";store.Save(a);CheckStandby(s);
+            Verify(standby==null,"revision change cancels session");
+            var primary=new string('主',148);var first=new string('备',148);var second=new string('次',148);
+            var wide=Fake(new string('甲',64),primary,first);
+            wide.Content=wide.Content.Replace("proxy-groups:",
+                "  - {name: "+second+", type: http, server: 127.0.0.1, port: 10526}\nproxy-groups:");
+            store.Save(wide);Start(store.Get(wide.Id),false,active).GetAwaiter().GetResult();
+            var request=Arm(wide,wide);request.Add("smart","session");
+            request["firstNode"]=first;request["secondNode"]=second;question="";
+            Send(request,message=>{question=message;return false;});
+            Verify(standby==null&&question.Length<=1000&&question.Contains(primary)&&question.Contains(first)&&
+                question.Contains(second)&&question.Contains(wide.Name)&&question.Contains("最多切换 3 次"),
+                "maximum smart session labels shown in full");
+        }
+
         private void Exercise(Func<string> lastList)
         {
             watch.Dispose();
@@ -647,6 +768,7 @@ namespace Orbit
             ContinuousChecks();
             SmartChecks();
             DualSmartChecks();
+            SmartSessionChecks();
         }
         internal static int Main()
         {

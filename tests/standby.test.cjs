@@ -218,6 +218,11 @@ async function run(browser,theme,width,height,full=false){
     assert.equal(await page.locator('#sbArm,#sbSlot0,#sbTry,#sbContinuous').count(),0);
     assert.ok(await id('sbStop').isEnabled());
     await fits();
+    await patch({mode:'rule',standby:{...smart,continuous:true,transfers:1,cooling:true,phase:'cooldown'}});
+    assert.match(await id('standbyDialog').innerText(),/智能守护 · 持续/);
+    assert.match(await id('standbyDialog').innerText(),/最多切换 3 次/);
+    assert.equal(await page.locator('#sbArm,#sbSlot0,#sbTry,#sbContinuous').count(),0);
+    await fits();
     await patch({mode:'rule',busy:true,selected:rows[2].name,standby:{...smart,phase:'verifying',smartReason:'busy',detail:'复核中'}});
     assert.equal(await id('sbStop').innerText(),'停止复核');
     assert.match(await id('standbyDialog').innerText(),/保留新线路/);

@@ -1,22 +1,33 @@
 'use strict';
-// 澄境 2.5. Animations never delay a command or change its destination.
+// 澄境 3.0. Animations never delay a command or change its destination.
 // Keep real values in the DOM, including during digit transitions.
 window.PrismMotion=function({root,read,view,blocked}){
   const $=selector=>root.querySelector(selector),tabs=$('.pm-tabs');
   const ease='cubic-bezier(.17,.83,.24,1)',spring='cubic-bezier(.2,.84,.31,1.12)';
-  const active=new Set(),slots=new WeakMap();
-  let live=false,prior='',theme='',first=true;
+  const active=new Set(),slots=new WeakMap(),digits=new Set();
+  let live=false,prior='',theme='',first=true,blurred=false,glideFrame=0;
   function allowed(){
-    return !document.hidden&&root.dataset.visible!=='0'&&root.dataset.steady!=='1'&&!document.body.hasAttribute('data-prism-still');
+    return !blurred&&!document.hidden&&root.dataset.visible!=='0'&&root.dataset.steady!=='1'&&
+      !document.body.hasAttribute('data-prism-still')&&!document.body.classList.contains('compact');
   }
   function stop(){
+    if(glideFrame)cancelAnimationFrame(glideFrame);
+    glideFrame=0;
     for(const a of active)a.cancel();
     active.clear();
+    // CSS fill:both would replay old traffic deltas after a compact/restore.
+    for(const digit of digits)digit.classList.remove('pc-d-up','pc-d-down');
+    digits.clear();
   }
+  root.addEventListener('animationend',event=>{
+    if(event.animationName==='pcDigit'&&digits.delete(event.target))
+      event.target.classList.remove('pc-d-up','pc-d-down');
+  });
   function tween(el,frames,duration=260,easing=ease,extra={}){
     if(!el?.animate||!allowed())return;
     const last=slots.get(el);if(last)last.cancel();
-    const a=el.animate(frames,{duration,easing,...extra});
+    let a;
+    try{a=el.animate(frames,{duration,easing,...extra})}catch{return}
     slots.set(el,a);active.add(a);
     a.oncancel=a.onfinish=()=>{active.delete(a);if(slots.get(el)===a)slots.delete(el)};
     return a;
@@ -43,14 +54,21 @@ window.PrismMotion=function({root,read,view,blocked}){
     if(!to||!allowed()||to.disabled||to.matches(chosen)||matchMedia('(forced-colors: active)').matches)return;
     const from=to.parentElement.querySelector(':scope > button'+chosen);
     if(!from||!from.matches(segment))return;
-    requestAnimationFrame(()=>{
+    if(glideFrame)cancelAnimationFrame(glideFrame);
+    glideFrame=requestAnimationFrame(()=>{
+      glideFrame=0;
       if(!allowed()||!to.isConnected||!to.matches(chosen)||!to.closest('dialog[open],.pa-scopes'))return;
       // Measure both buttons after the dialog recenters. Animate within the shared track.
       const track=to.parentElement;
       if(!from.offsetWidth||!to.offsetWidth||from.offsetParent!==track||to.offsetParent!==track||
          Math.abs(from.offsetTop-to.offsetTop)>to.offsetHeight/2)return;
-      const frame=b=>({transform:'translate('+b.offsetLeft+'px,'+b.offsetTop+'px)',
-        width:b.offsetWidth+'px',height:b.offsetHeight+'px',borderRadius:getComputedStyle(b).borderRadius});
+      // Intrinsic dialog width may change while the indicator is in flight.
+      // Keep its geometry relative to the track so a shrink cannot push the
+      // highlight, hit region or scrollbar beyond the last real tab.
+      const extent=track.clientWidth;
+      if(!extent)return;
+      const frame=b=>({left:(100*b.offsetLeft/extent)+'%',top:b.offsetTop+'px',
+        width:(100*Math.min(extent-b.offsetLeft,b.offsetWidth)/extent)+'%',height:b.offsetHeight+'px',borderRadius:getComputedStyle(b).borderRadius});
       const frames=[frame(from),frame(to)];
       track.classList.add('pc-glide');
       const anim=tween(track,frames,245,ease,{pseudoElement:'::before'});
@@ -85,7 +103,7 @@ window.PrismMotion=function({root,read,view,blocked}){
     live=visible;
     const next=model?.hero||'',nextTheme=root.dataset.dark;
     if(!visible||!allowed()){
-      if(active.size)stop();
+      if(active.size||glideFrame||digits.size)stop();
       prior='';theme=nextTheme;return;
     }
     if(!blocked()&&view()==='home'){
@@ -104,7 +122,8 @@ window.PrismMotion=function({root,read,view,blocked}){
   function value(el,next,unit,lastUnit){
     const text=String(next),before=el.textContent;
     if(before===text)return;
-    if(!live||!allowed()||before==='—'||text==='—'||blocked()||unit!==lastUnit||
+    for(const digit of el.children)digits.delete(digit);
+    if(!live||!allowed()||view()!=='home'||before==='—'||text==='—'||blocked()||unit!==lastUnit||
        !/^[0-9.]{1,9}$/.test(text)||!/^[0-9.]{1,9}$/.test(before)){
       el.textContent=text;return;
     }
@@ -114,11 +133,14 @@ window.PrismMotion=function({root,read,view,blocked}){
       digit.textContent=text[j];
       if(old!==text[j]&&text[j]!=='.'){
         digit.className=up?'pc-d-up':'pc-d-down';
+        digits.add(digit);
       }
       fragment.append(digit);
     }
     el.replaceChildren(fragment);
   }
   document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
+  window.addEventListener('blur',()=>{blurred=true;stop()});
+  window.addEventListener('focus',()=>{blurred=false});
   return {sync,page,value};
 };

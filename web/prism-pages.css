@@ -521,3 +521,36 @@
     & .pm-scopes .pm-scope[aria-pressed=true]{outline:2px solid Highlight}
   }
 }
+
+/* 6.8.2 · Shared selection preferences. Keep the native picker and keyboard navigation. */
+#o5prism.prism5 dialog.pm-smart .sm-preferences{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:13px;
+  & .sm-choices{margin:0}
+  & .sm-range{display:flex;align-items:center;gap:10px;min-width:0;color:var(--pm-ui-quiet);font-size:13px}
+  & .sm-scope{
+    min-width:0;max-width:178px;min-height:36px;padding:5px 9px;font:inherit;font-weight:560;
+    border:0;border-radius:12px;color:var(--pm-ui-ink);background-color:var(--sm-fill);box-shadow:var(--sm-glass);
+    cursor:pointer;color-scheme:inherit;
+  }
+  & .sm-scope:is(:hover,:focus-visible){color:var(--pm-ui-tint)}
+  & .sm-scope:focus-visible{outline:2px solid var(--pm-ui-tint);outline-offset:2px}
+  & :is(option,optgroup){background:Canvas;color:CanvasText}
+  @media(max-width:540px){
+    & .sm-choices,& .sm-range{width:100%;justify-content:space-between}
+    & .sm-mode{flex:1}
+    & .sm-scope{min-height:44px}
+  }
+}
+#o5prism.prism5 dialog.pm-smart p.sm-scopehint{
+  color:var(--pm-ui-quiet);font-size:13px;line-height:1.55;margin:-3px 1px 12px;
+}
+#o5prism .pm-window[data-page="routes"] .pm-screen .pm-rank-settings{
+  flex:none;gap:7px;max-width:32%;height:44px;padding:0 14px;border-radius:14px;
+  color:var(--pg-accent);background:var(--pg-sky);font-size:13px;font-weight:570;
+  & svg{flex:none}
+  &:hover{box-shadow:inset 0 0 0 1px var(--pg-accent)}
+  @container pm-content (max-width:510px){
+    width:44px;padding:0;justify-content:center;
+    & span{display:none}
+  }
+}

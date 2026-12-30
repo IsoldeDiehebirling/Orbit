@@ -1,22 +1,23 @@
-/* 星轨 · 澄境专业视图。与同窗的概览共享外观，单独保留专业地图的材质和色调。 */
+/* 星轨 · 澄境 3.0 专业视图。与同窗的概览共享外观，单独保留专业地图的材质和色调。 */
+.pp-short,.pp-find { display:none }
 body.prism-ready {
   --pp-font:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI Variable Text","Segoe UI","PingFang SC","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
-  --pp-ink:light-dark(#172131,#f4f7ff);
-  --pp-sub:light-dark(#516078,#afbdd2);
-  --pp-blue:light-dark(#0066da,#78baff);
+  --pp-ink:light-dark(#15223a,#f3f6ff);
+  --pp-sub:light-dark(#51627a,#b1bfd8);
+  --pp-blue:light-dark(#065fc5,#82c1ff);
   --pp-green:light-dark(#057951,#66e5a4);
   --pp-amber:light-dark(#985500,#ffca77);
   --pp-red:light-dark(#bd2b34,#ff918e);
-  --pp-stroke:light-dark(#2541701a,#bfd5ff23);
-  --pp-line:light-dark(#24396112,#adc8ff1c);
-  --pp-panel:light-dark(#ffffffef,#1a2639ef);
-  --pp-card:light-dark(#fffffff5,#26344bf0);
-  --pp-field:light-dark(#62789c10,#c7daff12);
+  --pp-stroke:light-dark(#233f691d,#b7ccff24);
+  --pp-line:light-dark(#24396115,#adc8ff19);
+  --pp-panel:light-dark(#fffffff0,#19243ceb);
+  --pp-card:light-dark(#fffffff6,#25324dea);
+  --pp-field:light-dark(#405b8810,#c7daff13);
   --pp-hover:light-dark(#44699612,#e4edff18);
-  --pp-selected:light-dark(#047aff1a,#3497ff30);
-  --pp-edge:light-dark(#ffffffef,#c7dcff20);
-  --pp-shadow:0 1px 3px light-dark(#1e41610a,#03080f30),0 9px 28px light-dark(#223e6808,#040b171d);
-  --pp-lift:0 1px 2px light-dark(#1e43660f,#0002),0 3px 10px light-dark(#153e710c,#01030c1c),inset 0 0 0 1px var(--pp-edge);
+  --pp-selected:light-dark(#0078f916,#3998ff2c);
+  --pp-edge:light-dark(#294c8012,#c7dcff1e);
+  --pp-shadow:0 1px 2px light-dark(#1e416106,#03080f27),0 8px 26px -7px light-dark(#223e6811,#030b201f);
+  --pp-lift:0 1px 2px light-dark(#1e43660b,#0002),0 3px 9px -2px light-dark(#153e710c,#01030c1c),inset 0 0 0 1px var(--pp-edge);
   --pp-gap:clamp(16px,1.64vw,28px);
   --pp-round:clamp(20px,1.7vw,26px);
   --pp-rail:0px;
@@ -50,9 +51,9 @@ body[data-pro-ui="1"]:not(.fullscreen):not(.compact) #shell {
   grid-template-columns:minmax(0,1fr);grid-template-rows:var(--bar) minmax(0,1fr) var(--foot);
   padding-inline-start:var(--pp-rail);
   background:
-    radial-gradient(58% 76% at 2% -8%,light-dark(#c9e7ffce,#1c497789),transparent 74%),
-    radial-gradient(64% 70% at 94% 104%,light-dark(#ddeaffb8,#102d5085),transparent 78%),
-    linear-gradient(118deg,light-dark(#eff5fd,#101b30),light-dark(#f6f8fd,#0e1626) 68%,light-dark(#f0f5fe,#111b30))!important;
+    radial-gradient(70% 66% at 22% -8%,light-dark(#d8eaffce,#18386889),transparent 74%),
+    radial-gradient(64% 70% at 94% 104%,light-dark(#e1eeffb8,#212e5d75),transparent 78%),
+    linear-gradient(118deg,light-dark(#f5f9fe,#101b31),light-dark(#f6f8fc,#0d1427) 68%,light-dark(#f2f6fd,#101932))!important;
   font-family:var(--pp-font);color:var(--pp-ink);font-variant-numeric:tabular-nums;
 }
 body[data-pro-ui="1"] #shell #top {
@@ -67,8 +68,8 @@ body[data-pro-ui="1"] #shell #top {
   & .pp-rail {
     position:fixed;z-index:2;inset:0 auto 0 0;width:var(--pp-rail);min-height:0;box-sizing:border-box;
     padding:var(--pp-rail-head) 14px var(--pp-rail-foot);overflow:hidden;display:flex;flex-direction:column;
-    background:radial-gradient(ellipse 150% 40% at 3% 6%,light-dark(#b7e6ff66,#1557a031),transparent),
-      linear-gradient(160deg,light-dark(#e6f1fff0,#17263af7),light-dark(#eff5fff5,#151f31f7) 53%,light-dark(#e8f0fdef,#111c2ff9));
+    background:radial-gradient(ellipse 150% 40% at 3% 6%,light-dark(#ceeaff66,#1d5ead26),transparent),
+      linear-gradient(160deg,light-dark(#f4f9ffbd,#1a2a4691),light-dark(#f5f8fecc,#141f36db) 53%,light-dark(#edf4ffdc,#111b33c9));
     border-right:1px solid light-dark(#15385d15,#e1edff19);box-shadow:inset -1px 0 light-dark(#ffffff70,#ffffff03);
     app-region:no-drag;-webkit-app-region:no-drag;
   }
@@ -79,7 +80,7 @@ body[data-pro-ui="1"] #shell #top {
   & .brand .pp-word{font-size:24px;font-weight:660;letter-spacing:-.6px;color:light-dark(#111e33,#f5f8ff)}
   & .brand .pp-edition{font-size:12px;line-height:20px;font-weight:550;color:light-dark(#52637b,#acbbd2);
     margin:3px 0 0 -3px;background:light-dark(#c9dbf278,#c3deff15);padding:0 7px;border-radius:7px}
-  & .pp-caption{font-size:16px;font-weight:625;color:var(--pp-ink);padding-left:18px;border-left:1px solid var(--pp-stroke)}
+  & .pp-caption{font-size:15px;font-weight:580;color:var(--pp-sub);padding-left:18px;border-left:1px solid var(--pp-stroke)}
   & nav{
     display:flex;position:static;align-items:stretch;justify-content:flex-start;flex-flow:column;
     transform:none;inset:auto;min-width:0;max-width:none;width:100%;min-height:0;height:auto;
@@ -93,16 +94,22 @@ body[data-pro-ui="1"] #shell #top {
   }
   & nav button:enabled:hover,& .pp-bottom button:enabled:hover,& .pp-back:enabled:hover,
   & #ppSidebar:enabled:hover{background:var(--pp-hover);color:var(--pp-ink)}
-  & nav button svg.pm-icon{width:21px;height:21px;color:light-dark(#006edc,#69b4ff)}
-  & nav button.active,& nav button.active:enabled:hover{
-    color:white;font-weight:620;background:#0673ed linear-gradient(173deg,light-dark(#087bf4,#1986ff),light-dark(#056aec,#096ee7));
-    box-shadow:0 2px 5px #0571ed1c,0 6px 16px -6px #0b69ee55,inset 0 1px #ffffff36;
+  & nav button svg.pm-icon{width:20px;height:20px;color:light-dark(#276ac4,#8dbfff)}
+  /* The shared motion controller animates the active surface, never the text. */
+  & #ppRail nav button.active {
+    color:light-dark(#074fbb,#d7ecff);font-weight:630;
+    background:light-dark(#137afe07,#287df80c);box-shadow:none;
+    &::before {
+      content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit;scale:1;
+      background:linear-gradient(115deg,light-dark(#1979f51c,#287df848),light-dark(#2b91ff14,#439dfe30));
+      box-shadow:inset 0 0 0 1px light-dark(#0873df16,#79bcff2e),inset 0 1px light-dark(#fff8,#ffffff0b);
+    }
+    &:enabled:hover{background:light-dark(#006fea10,#4699f926)}
   }
   & nav button.active svg.pm-icon{color:inherit}
   & nav button.active .pm-i-home{fill:currentColor;stroke-width:1.1}
-  & nav button.active:enabled:hover{background:#0065d9}
   & nav button:focus-visible{outline-offset:-3px}
-  & nav button.active:focus-visible{outline-color:#fff}
+  & nav button.active:focus-visible{outline-color:var(--pp-blue)}
   & nav .nav-line,& nav button::after{display:none!important}
   & .pp-bottom{display:flex;align-items:center;gap:5px;margin-top:auto;padding-top:6px;border-top:1px solid var(--pp-stroke)}
   & .pp-bottom #options{flex:1;min-width:0}
@@ -130,13 +137,20 @@ body[data-pro-ui="1"] #shell #top {
   & .pp-controls:is(:hover,:focus-within) button svg{opacity:1}
   & .pp-controls button:active::before{filter:brightness(.87)}
   & .title-buttons{display:flex;gap:10px;padding:0;min-width:0;align-items:center;margin-left:auto}
-  & .title-buttons :is(#openCommands,#ppTheme,#ppHub,#ppCenter){
-    background:var(--pp-card);width:36px;height:36px;color:var(--pp-ink);
-    border-radius:50%;box-shadow:var(--pp-lift);padding:0;gap:7px;
+  & .title-buttons :is(#openCommands,.pp-tools){
+    display:flex;align-items:center;gap:2px;padding:2px;height:36px;
+    background:light-dark(#ffffffd9,#d9e3ff11);border-radius:24px;box-shadow:var(--pp-lift)
   }
-  & .title-buttons :is(#openCommands,#ppTheme,#ppHub,#ppCenter):enabled:hover{color:var(--pp-blue);background:var(--pp-card);filter:brightness(.98)}
+  & .title-buttons .pp-round {
+    position:relative;color:var(--pp-ink);height:32px;width:32px;
+    border-radius:22px;background:none;box-shadow:none;padding:0;gap:6px
+  }
+  & .title-buttons .pp-round:not([hidden])~.pp-round::before{
+    content:"";position:absolute;left:-1px;height:15px;width:1px;background:var(--pp-stroke)
+  }
+  & .title-buttons :is(#openCommands,.pp-round):enabled:hover{color:var(--pp-blue);background:var(--pp-card)}
   & .title-buttons :is(#openCommands,#ppHub,#ppCenter) svg.pm-icon{width:18px;height:18px}
-  & .title-buttons #openCommands{font-size:13px;width:auto;min-width:35px;justify-content:center;
+  & .title-buttons #openCommands{font-size:13px;width:auto;min-width:35px;justify-content:center;gap:7px;
     color:var(--pp-sub);border-radius:30px;padding:0 11px 0 13px}
   & .title-buttons #openCommands .pp-hotkey{font:500 11px/1.35 var(--pp-font);color:inherit;padding:2px 6px;
     background:var(--pp-field);border-radius:6px;border:0;box-shadow:none;margin-left:7px}
@@ -155,12 +169,20 @@ body:is([data-pro-rail="wide"],[data-pro-rail="popup"],[data-pro-rail="float"]) 
   & .pp-controls{position:fixed;left:21px;top:var(--pp-dot-top)}
   & #ppSidebar{position:fixed;top:calc(var(--pp-rail-head) / 2 - 17px);left:calc(var(--pp-rail-full) - 50px)}
 }
+/* Separate routing from observation without inserting decorative menu items. */
+@media(min-height:575px){
+  body[data-pro-rail]:not([data-pro-rail="bar"]):not([data-parallel]) #shell #top #connectionsNav {
+    margin-top:clamp(11px,2.2vh,24px);position:relative;
+    &::after {content:"";position:absolute;display:block!important;inset:clamp(-14px,-1.1vh,-7px) 12px auto;width:auto;height:1px;background:var(--pp-stroke);box-shadow:none}
+  }
+}
 body[data-pro-rail="icons"] #shell #top {
   & .pp-rail{padding:12px 6px 8px;align-items:center}
   & .brand{justify-content:center;padding:0;margin:0 0 clamp(14px,2.5vh,22px)}
   & .brand img.prism-pro-logo{width:33px;height:33px}
   & :is(.pp-word,.pp-edition),& :is(nav,.pp-bottom) .pp-label{display:none}
   & nav button,& .pp-bottom button{padding:0;justify-content:center}
+  & nav button{margin-inline:5px}
   & .pp-bottom{flex-direction:column;width:100%;padding-top:7px}
   & .pp-bottom #options{flex:none;width:100%}
 }
@@ -175,13 +197,30 @@ body[data-pro-rail="bar"] #shell #top {
   & .pp-controls{order:0}
   & #ppSidebar{order:1}
   & .pp-back{order:2;width:31px;padding:0;justify-content:center}
-  & nav{order:3;flex:1;min-width:0;height:38px;flex-flow:row;gap:3px;justify-content:center;align-items:center;overflow:visible}
-  & nav button,& .pp-bottom button{width:clamp(36px,5.4vw,47px);height:34px;justify-content:center;padding:0;flex:none}
+  & nav{order:3;flex:1;min-width:0;height:40px;flex-flow:row;gap:2px;justify-content:center;align-items:center;overflow:visible}
+  & nav button,& .pp-bottom button{width:clamp(40px,5.95vw,58px);height:38px;justify-content:center;padding:0;flex:none}
+  & #ppRail nav button{flex-direction:column;gap:1px;border-radius:10px}
+  & nav button svg.pm-icon{height:17px;width:17px}
+  & nav .pp-short{display:block;font-size:11px;line-height:13px}
   & .title-buttons{order:4;gap:6px}
   & .pp-bottom{order:5;gap:1px;margin:0;padding:0;flex:none;border:0}
   & .pp-bottom #options{width:32px;flex:none}
   & .pp-bottom [data-win=minimize]{width:30px}
   & .title-buttons #openCommands{width:34px;height:34px;padding:0}
+}
+@media(max-width:725px){
+  body[data-pro-rail="bar"] #shell #top {
+    & nav{justify-content:safe center;overflow:auto hidden;scrollbar-width:none}
+    & nav button{flex:1 0 34px;max-width:44px}
+  }
+}
+@media(min-height:570px){
+  body[data-pro-rail="bar"] #shell #top {
+    & nav {height:46px}
+    & #ppRail nav button {height:44px;gap:3px}
+    & nav button svg.pm-icon{width:18px;height:18px}
+    & nav .pp-short{font-size:12px;line-height:14px}
+  }
 }
 body[data-pro-ui="1"].fullscreen #shell #top{overflow:hidden;display:none!important}
 body[data-pro-ui="1"].fullscreen #shell #atlasPage{grid-row:2}
@@ -223,7 +262,7 @@ body[data-pro-ui="1"] #shell :is(#overviewBody,#bottom) {
 }
 body[data-pro-ui="1"][data-prism-theme="dark"] #shell :is(#overviewBody,#bottom) {
   --cyan:#70baff;--blue:#68b6ff;--purple:#54dcc8;--muted:#acbcd2;
-  --pp-sky:#1a2639;--pp-gel:#23344de0;--pp-accent:#0673ed;--pp-accent-h:#0065d9;
+  --pp-sky:#17223b;--pp-gel:#20304bd9;--pp-accent:#0969d9;--pp-accent-h:#065fc5;
 }
 body[data-pro-ui="1"] #shell #overviewBody{
   --pp-pad:clamp(19px,2.45vw,43px);
@@ -238,7 +277,7 @@ body[data-pro-ui="1"] #shell #overviewBody{
     box-shadow:var(--pp-shadow);background:var(--pp-panel);
   }
   & #hero{
-    --pp-view:27%;--pp-gauge:clamp(307px,calc(var(--pp-body)*.46),640px);
+    --pp-view:26%;--pp-gauge:clamp(307px,calc(var(--pp-body)*.46),640px);
     background:var(--pp-sky);min-width:0;
   }
   & #sky{background:var(--pp-sky)}
@@ -246,8 +285,8 @@ body[data-pro-ui="1"] #shell #overviewBody{
   & #sky:after{background:
     linear-gradient(90deg,var(--pp-sky) var(--pp-view),
       color-mix(in srgb,var(--pp-sky) 94%,transparent) 38%,
-      color-mix(in srgb,var(--pp-sky) 76%,transparent) 45%,
-      color-mix(in srgb,var(--pp-sky) 34%,transparent) 52%,transparent 61%),
+      color-mix(in srgb,var(--pp-sky) 82%,transparent) 45%,
+      color-mix(in srgb,var(--pp-sky) 30%,transparent) 54%,transparent 65%),
     linear-gradient(170deg,transparent 45%,light-dark(#0057bc0d,#0a122014))}
   & #sky .pin{--mark:#007aff}
   & #sky .pin.end-mark{--mark:#ff513f}
@@ -292,13 +331,14 @@ body[data-pro-ui="1"] #shell #overviewBody{
   & #hero .hero-actions{margin-block:0}
   & #hero :is(.hero-actions,.launch-actions) button{
     border:1px solid var(--pp-stroke);border-radius:clamp(11px,.96vw,14px);
-    box-shadow:0 2px 5px light-dark(#254b8007,#050a1817);
+    box-shadow:0 1px 2px light-dark(#254b8008,#050a1817);
     height:clamp(34px,5.08vh,48px);color:var(--pp-ink);
     background:var(--pp-gel);font-weight:550;
   }
   & #hero :is(.hero-actions,.launch-actions) button:enabled:hover{background:var(--pp-card);color:var(--pp-blue);box-shadow:var(--pp-lift)}
   & #hero :is(.hero-actions,.launch-actions) .primary{
-    color:var(--pp-on);background:var(--pp-accent);border:0;box-shadow:inset 0 1px 1px #ffffff24,0 3px 8px #007aff24;
+    color:var(--pp-on);background:linear-gradient(165deg,#0975e9,#035fd4);
+    border:0;box-shadow:inset 0 1px 1px #ffffff24,0 3px 8px #007aff24;
   }
   & #hero :is(.hero-actions,.launch-actions) .primary:enabled:hover{background:var(--pp-accent-h);color:#fff}
   & #hero :is(.hero-actions,.launch-actions) button:disabled{opacity:.65;box-shadow:none}
@@ -398,8 +438,8 @@ body[data-pro-ui="1"] #shell #overviewBody {
   & #regionRows .region-row :is(.ratio,.ms.na,.right-hint){color:var(--pp-sub)}
   & #regionRows .region-row .ms{font-size:clamp(12px,1.04vw,16px);color:var(--pp-ink)}
   & #regionRows .region-row .ms.na{font-size:clamp(12px,.95vw,14px)}
-  & #regionRows .region-row .track{background:var(--pp-stroke);height:clamp(4px,.6vh,7px)}
-  & #regionRows .region-row .track i{background:linear-gradient(90deg,light-dark(#55bbff,#6ddcff),light-dark(#007aff,#4b9cff))}
+  & #regionRows .region-row .track{background:var(--pp-line);height:clamp(4px,.56vh,6px)}
+  & #regionRows .region-row .track i{background:linear-gradient(90deg,light-dark(#64b9ff,#60ceff),light-dark(#147bed,#4b9cff))}
   & #regionRows .region-row:hover .right-hint{color:var(--pp-blue)}
   & #launchStatusBar{margin:0;padding-block:clamp(10px,1.8vh,25px)}
   & #launchStatusBar button{color:var(--pp-ink);padding-inline:var(--pp-pad);gap:clamp(9px,1.1vw,24px);border-color:var(--pp-stroke)}
@@ -413,6 +453,19 @@ body[data-pro-ui="1"] #shell #overviewBody {
   & #launchHero p{color:var(--pp-sub)}
   & #launchHero .launch-location{color:var(--pp-blue);font-weight:500}
   & #launchHero .launch-location:hover{text-decoration:underline}
+}
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  html:not([data-suspended]) body[data-pro-ui="1"]:not([data-prism-still]) #shell {
+    & #top :is(nav button,.pp-round,.pp-back,#openCommands,#ppSidebar),
+    & #overviewBody :is(.region-row,.measure,.map-actions button) {
+      transition:color var(--pp-transition),background-color var(--pp-transition),box-shadow var(--pp-transition)
+    }
+    & #top nav button svg.pm-icon,& #regionRows .region-row .right-hint {
+      transition:translate var(--pp-transition),scale var(--pp-transition)
+    }
+    & #top nav button:enabled:active svg.pm-icon {scale:.9}
+    & #regionRows .region-row:enabled:is(:hover,:focus-visible) .right-hint {translate:2px 0}
+  }
 }
 body[data-pro-ui="1"] #shell #bottom{
   padding:0 2px;margin:0 var(--pp-gap);background:none;border:none;box-shadow:none;
@@ -465,10 +518,21 @@ body[data-pro-ui="1"] #shell #bottom{
 @media(forced-colors:active){
   body[data-pro-ui="1"] #shell #top .pp-controls [data-win] svg{opacity:1;color:ButtonText}
   body[data-pro-ui="1"] #shell #top .pp-controls [data-win]:before{border:1px solid ButtonText}
-  body[data-pro-ui="1"] #shell #top nav button.active{outline:2px solid Highlight;outline-offset:-2px;forced-color-adjust:none;background:Highlight;color:HighlightText}
+  body[data-pro-ui="1"] #shell #top #ppRail nav button.active{outline:2px solid Highlight;outline-offset:-2px;forced-color-adjust:none;background:Highlight;color:HighlightText}
+  body[data-pro-ui="1"] #shell #top #ppRail nav button.active::before{display:none}
   body[data-pro-ui="1"] #shell #overviewBody #sky:after{background:none}
   body[data-pro-ui="1"] #shell #overviewBody #hero :is(.hero-info,#launchHero){background:Canvas}
   body[data-pro-ui="1"] #shell #overviewBody #hero .map-actions{background:Canvas}
+  body[data-pro-ui="1"] #shell #overviewBody #hero :is(.hero-actions,.launch-actions) .primary{
+    border:1px solid ButtonText;background:ButtonFace;color:ButtonText
+  }
+  body[data-pro-ui="1"] #shell #overviewBody #regionRows .region-row .track{
+    forced-color-adjust:none;background:Canvas;outline:1px solid GrayText;
+    & i{background:Highlight}
+  }
+  body[data-pro-ui="1"] #shell #overviewBody #regionRows .region-row.current:not(:focus-visible){
+    outline:1px solid Highlight;outline-offset:-2px
+  }
 }
 @media(max-height:585px){
   body[data-pro-ui="1"] #shell #overviewBody #hero #launchHero.previewing{top:calc(50% + 16px)}

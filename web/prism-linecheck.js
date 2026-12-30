@@ -41,7 +41,7 @@ window.PrismLineCheck=({root,post,model,make,art,nice,icon,search,action,schedul
   const retryLabel=make('span','','再测一次');
   again.append(glyph('repeat',15),retryLabel);foot.append(note,edit,again,primary);
   box.append(head,sub,draft,score,foot);root.append(box);
-  let supported=false,foreground=false,visible=false,restore=null,stamp='',site='both',phase='',choice=[],seq=0,pending=null,
+  let supported=false,foreground=false,visible=false,restore=null,stamp='',site='both',phase='',choice=[],seq=0,pending=null,range=null,byPreference=false,
     timeout=0,expiry=0,results=[],winner=-1,picked=-1,at=0,displayed=[],limit=48,rounds=1,capacity=4,canExpand=false;
   const errors={busy:'请等当前操作结束，再试一次。',window:'请回到星轨主窗口再试。',
     network:'还没找到可用的网络出口，请检查连接。',changed:'网络或配置有变化，请重新检测。',
@@ -60,7 +60,7 @@ window.PrismLineCheck=({root,post,model,make,art,nice,icon,search,action,schedul
     return '';
   };
   const clean=(s,n)=>typeof s==='string'&&s.length>0&&s.length<=n&&s===s.trim()&&!/[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/u.test(s);
-  const eligible=r=>r?.available&&clean(r.name,160)&&clean(r.source,80)&&!['DIRECT','REJECT','REJECT-DROP','PASS','GLOBAL','COMPATIBLE'].includes(r.name)&&
+  const eligible=r=>r?.available&&(!range||ranker.includes(r))&&clean(r.name,160)&&clean(r.source,80)&&!['DIRECT','REJECT','REJECT-DROP','PASS','GLOBAL','COMPATIBLE'].includes(r.name)&&
     Number.isSafeInteger(r.revision)&&r.revision>0;
   function snapshot(){
     const {s,profiles}=model();
@@ -68,7 +68,7 @@ window.PrismLineCheck=({root,post,model,make,art,nice,icon,search,action,schedul
       profiles.map(p=>[p.id,p.revision,p.selected,p.updated,p.count])]);
   }
   function valid(){
-    if(!visible||blocker()||stamp!==snapshot())return false;
+    if(!visible||blocker()||stamp!==snapshot()||range&&range.scope!==ranker.preferences().scope)return false;
     const {rows}=model();
     return choice.every(c=>rows.some(r=>eligible(r)&&r.key===c.key&&r.name===c.name&&r.id===c.id&&r.revision===c.revision));
   }
@@ -95,8 +95,8 @@ window.PrismLineCheck=({root,post,model,make,art,nice,icon,search,action,schedul
     for(const b of targets.children)b.setAttribute('aria-pressed',String(b.dataset.pcSite===site));
     for(const b of cycles.children)b.setAttribute('aria-pressed',String(+b.dataset.rounds===rounds));
     const target=site==='both'?'Google 和 Cloudflare':sites[site];
-    sub.textContent=rounds===1?'通过所选线路访问 '+target+'，每站一次。当前连接保持不变。':
-      '连续 3 轮访问 '+target+'，比较成功率、延迟中位数与波动。';
+    sub.textContent=(range?range.scopeLabel+' · ':'')+(rounds===1?'通过所选线路访问 '+target+'，每站一次。当前连接保持不变。':
+      '连续 3 轮访问 '+target+'，比较成功率、延迟中位数与波动。');
     estimate();
   }
   function estimate(){
@@ -147,7 +147,8 @@ window.PrismLineCheck=({root,post,model,make,art,nice,icon,search,action,schedul
     const matcher=search(input.value);
     displayed=model().rows.filter(r=>eligible(r)&&matcher.accepts(r));
     list.replaceChildren();limit=48;list.scrollTop=0;
-    if(!displayed.length)list.append(element('p','empty',matcher.hint||(input.value?'没有匹配的线路，试试地区或订阅名。':'暂无可单独检测的线路，请先检查订阅。')));
+    if(!displayed.length)list.append(element('p','empty',matcher.hint||(input.value?'没有匹配的线路，试试地区或订阅名。':
+      range?'当前选线范围内没有可测线路，可到「线路推荐」调整范围。':'暂无可单独检测的线路，请先检查订阅。')));
     addOptions(0);
   }
   input.oninput=filter;
@@ -336,23 +337,34 @@ window.PrismLineCheck=({root,post,model,make,art,nice,icon,search,action,schedul
       m.s.mode==='rule'&&m.s.applied?.useProvider?'只切换默认代理，订阅策略仍按原选择分流。':'确认切换后，新连接按当前模式分流。';
     if(rounds===3&&grade(results[i]).volatile)note.textContent='本线波动较大。'+note.textContent;
   }
-  function draw(){
+  function draw(captured=false){
     const done=phase==='done',names=keys(),waiting=phase==='confirm',multi=rounds===3;
     const top=phase==='running'?board.scrollTop:0;
     box.dataset.phase=phase;board.replaceChildren();summary.replaceChildren();
     const total=attempts(),num=results.reduce((n,r)=>n+received(r),0);
     const grades=results.map((r,i)=>({...grade(r),slot:i}));
+    let recommended=null;
     if(done){
+      // The native winner is independently validated in receive(). Only
+      // preference-driven comparisons use the matching batch's graded order.
+      if(byPreference&&multi&&captured){
+        const ranked=ranker.rank();
+        if(ranked.rows.length===choice.length&&ranked.rows.every(x=>x.at===at&&isSelected(x.row))){
+          recommended=ranked;
+          winner=choice.findIndex(r=>r.key===ranked.best?.row.key);
+        }
+      }
       const n=grades.filter(g=>g.passed).length,single=choice.length===1;
       const name=winner>=0?label(choice[winner]):'';
       const badge=element('span','status');badge.append(glyph(winner>=0?'tick':'info',18));
       summary.dataset.tone=winner>=0?'good':'wait';
       const title=element('strong','summary-title',winner<0?(n?'波动较大，建议再测':single?'未全部通过':'暂无推荐线路'):
-        single?'线路检测通过':'本次推荐 · '+name);
+        single?'线路检测通过':(recommended?recommended.modeLabel:'本次')+'推荐 · '+name);
       if(winner>=0)title.title=full(choice[winner]);
       summary.append(badge,title,element('span','pass',n+' / '+choice.length+' 条通过'));
       if(ranker&&multi)summary.append(button('ranking','看评分',()=>{dismiss(false);action('smart')}));
-      const copy=multi?(single?'本次仅测 3 轮。延迟取成功请求的中位数，展开可查看每轮结果。':
+      const copy=recommended&&!single?'按「'+recommended.modeLabel+'」偏好综合比较延迟、成功率和波动。仅推荐三轮全部通过且波动较小的线路。':
+        multi?(single?'本次仅测 3 轮。延迟取成功请求的中位数，展开可查看每轮结果。':
         '本次仅测 3 轮。全部通过且波动小的线路，按'+(names.length===2?'较慢一站的':'')+'延迟中位数从低到高推荐。'):
         winner<0?'单轮快测未全部通过，请查看各站点的失败原因。':single?'每个站点仅检测一次，三轮对比可查看延迟波动。':
         names.length===2?'单轮快测只推荐两站都通过的线路，优先看哪条线路的最高延迟更低。':'每条线路仅检测一次，优先推荐延迟更低的线路。';
@@ -367,7 +379,10 @@ window.PrismLineCheck=({root,post,model,make,art,nice,icon,search,action,schedul
     if(multi)titles.append(make('span','',done?'成功率':'进度'));
     for(const k of names)titles.append(make('span','',sites[k]));
     board.dataset.sites=site;board.dataset.rounds=String(rounds);board.append(titles);
-    if(done&&multi)grades.sort(order);
+    if(recommended){
+      const positions=new Map(recommended.rows.map((x,i)=>[x.row.key,i]));
+      grades.sort((a,b)=>positions.get(choice[a.slot].key)-positions.get(choice[b.slot].key));
+    }else if(done&&multi)grades.sort(order);
     for(const g of grades){
       const i=g.slot,r=choice[i],row=results[i],selectable=done&&g.passed;
       const line=selectable?button('result','',()=>pick(i)):element('div','result');
@@ -407,7 +422,8 @@ window.PrismLineCheck=({root,post,model,make,art,nice,icon,search,action,schedul
         choose(errors.invalid);return true;
       }
       if(!fresh(m.at)){choose(errors.expired);return true}
-      stop(false);phase='done';at=m.at;results=m.rows;winner=m.best;ranker?.capture({choice,results,site,rounds,at});draw();focus(h);
+      stop(false);phase='done';at=m.at;results=m.rows;winner=m.best;
+      draw(ranker?.capture({choice,results,site,rounds,at}));focus(h);
       expiry=setTimeout(()=>choose(errors.expired),Math.max(1,300000-Date.now()+at));
     }
     return true;
@@ -415,17 +431,37 @@ window.PrismLineCheck=({root,post,model,make,art,nice,icon,search,action,schedul
   function dismiss(back=true){
     stop(true);if(box.open)box.close();
     list.replaceChildren();board.replaceChildren();picks.replaceChildren();summary.replaceChildren();
-    input.value=note.textContent=stamp=phase='';choice=[];results=[];displayed=[];at=0;winner=picked=-1;
+    input.value=note.textContent=stamp=phase='';choice=[];results=[];displayed=[];at=0;winner=picked=-1;range=null;
     if(back&&restore?.isConnected)focus(restore);restore=null;schedule('lineCheck');
   }
-  function open(smart=false){
+  // Prepare an editable draft, not a ranking. The active subscription and
+  // range are hard boundaries even if that leaves fewer than three lines.
+  function starter(rows,profile,current){
+    if(!profile)return [];
+    const same=rows.filter(r=>r.id===profile.id&&r.revision===profile.revision&&eligible(r));
+    const selected=same.find(r=>r.key===current?.key);
+    const draft=selected?[selected]:[],codes=new Set(draft.map(r=>r.code));
+    for(const r of same){
+      if(draft.length===3)return draft;
+      if(!codes.has(r.code)&&Object.hasOwn(OrbitRegions,r.code)){draft.push(r);codes.add(r.code)}
+    }
+    for(const r of same){
+      if(draft.length===3)break;
+      if(!draft.includes(r))draft.push(r);
+    }
+    return draft;
+  }
+  function open(smart=false,scoped=smart,suggest=false){
     if(!visible||!foreground||!available()||document.querySelector('dialog[open]'))return;
     const why=blocker();if(why){notify(why,'warn');return}
+    const pref=scoped&&ranker?.preferences();
+    byPreference=!!(smart&&pref);
+    range=pref&&pref.scope!=='all'?pref:null;
     stamp=snapshot();restore=document.activeElement;site='both';rounds=1;capacity=4;
-    const {rows,current}=model(),r=rows.find(x=>current?.key===x.key&&eligible(x));
+    const {rows,current,profile}=model(),r=rows.find(x=>current?.key===x.key&&eligible(x));
     let eligibleCount=0;
     canExpand=rows.some(value=>eligible(value)&&++eligibleCount>4);
-    choice=r?[r]:[];input.value=root.querySelector('.pm-searchbox input')?.value||'';
+    choice=suggest?starter(rows,profile,current):r?[r]:[];input.value=root.querySelector('.pm-searchbox input')?.value||'';
     if(smart){rounds=3;input.value=''}
     box.showModal();choose();schedule('lineCheck');
   }

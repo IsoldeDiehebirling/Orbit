@@ -284,6 +284,91 @@ async function insights(b){
   assert.equal(await p.evaluate(()=>qa.calls.filter(m=>m.type==='localDns').length),0);
   await p.keyboard.press('Escape');await noNames(p);assert.deepEqual(p.errors,[]);await p.close();
 }
+async function appCheck(b){
+  const p=await open(b,{state:'live',width:1100,height:800,traffic:false,timeout:7000,mode:'rule'});
+  await p.clock.install();await enabled(p,{center:true});await click(p,'activity');await click(p,api);
+  const pane=view(p),at=q=>pane.locator(q);
+  let req=await waitRead(p);
+  const dials={opened:2,successMs:152,last:1200,dns:0,tls:0,timeout:3,unreachable:0,other:0};
+  const browser=row(2,'WorkFile.exe',{proxyTcp:1,directUdp:2,proxyDown:MiB,directUp:12,dials});
+  const rows=[browser,row(3,'聊天工具.exe',{directUp:3*MiB}),row(0,'',{directTcp:2})];
+  await reply(p,req,rows,1800);
+  assert.equal(await at('.at-switch').innerText(),'应用体检');await at('.at-switch').click();
+  await at('[data-id="2"]').click();
+  assert.match(await at('.at-path-title').innerText(),/代理 1 条.*直连 2 条/);
+  assert.match(await at('.at-path-note').innerText(),/TCP 1 条.*UDP 2 条/);
+  assert.match(await at('.at-follow').innerText(),/当前线路/);
+  const start=await p.evaluate(()=>qa.calls.length);
+  await at('.at-recheck').focus();await p.keyboard.press('Enter');
+  assert.match(await at('.at-result').innerText(),/重试/);
+  assert.equal(await at('.at-recheck').getAttribute('aria-expanded'),'true');
+  req=await tick(p,req);await reply(p,req,rows,6500);
+  assert.match(await at('.at-result').innerText(),/暂未观察到/);
+  req=await tick(p,req);browser.directUp+=1024;await reply(p,req,rows,8500);
+  assert.match(await at('.at-result').innerText(),/新流量/);
+  assert.match(await at('.at-delta').innerText(),/直连 1 KiB/);
+  assert.doesNotMatch(await at('.at-delta').innerText(),/代理/);
+  // Switching back from the other app can include several seconds without
+  // polls. Compare cumulative totals only, never infer an instantaneous rate.
+  await p.evaluate(()=>window.dispatchEvent(new Event('blur')));
+  await p.clock.fastForward(7400);await p.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  req=await waitRead(p,req.requestId);
+  browser.proxyDown+=MiB*2;dials.opened++;dials.successMs+=50;dials.last=15000;
+  await reply(p,req,rows,16000);
+  assert.match(await at('.at-result').innerText(),/均成功/);
+  assert.match(await at('.at-attempts').innerText(),/成功 1 次.*失败 0 次/);
+  assert.match(await at('.at-delta').innerText(),/代理 2 MiB.*直连 1 KiB/);
+  assert.equal(await at('.at-recent').isVisible(),false);
+  req=await tick(p,req);dials.dns++;dials.last=17000;await reply(p,req,rows,18000);
+  assert.match(await at('.at-tip').innerText(),/DNS 解析 1 次/);
+  assert.doesNotMatch(await at('.at-tip').innerText(),/超时/);
+  assert.match(await at('.at-checklink').innerText(),/DNS/);
+  assert(!await at('.at-follow').isVisible(),'historical timeout action hidden during DNS retest');
+  assert.match(await at('.at-attempts').innerText(),/成功 1 次.*失败 1 次/);
+  if(process.env.ORBIT_APP_SHOT)await pane.screenshot({path:process.env.ORBIT_APP_SHOT.replace('.png','-retest.png')});
+  for(const [width,height] of [[1100,800],[710,550],[390,844],[320,530]]){
+    await p.setViewportSize({width,height});
+    assert.deepEqual(await pane.evaluate(el=>['.at-main','.at-card','.at-path','.at-pathline','#at-observation','.at-insight'].filter(q=>{
+      const t=el.querySelector(q);return t.scrollWidth>t.clientWidth+1;
+    })),[],width+' checkup overflow');
+  }
+  await p.setViewportSize({width:1100,height:800});
+  await at('.at-recheck').click();
+  assert(!await at('#at-observation').isVisible());assert(await at('.at-recent').isVisible());
+  await at('.at-recheck').click();await at('[data-id="3"]').click();
+  assert.match(await at('.at-path-title').innerText(),/暂无活动连接/);
+  assert.match(await at('.at-path-note').innerText(),/本次会话.*直连 3 MiB/);
+  assert(!await at('#at-observation').isVisible());assert.equal(await at('.at-tip').textContent(),'');
+  await at('[data-id="0"]').click();assert(!await at('.at-recheck').isVisible());
+  await at('[data-id="2"]').click();await at('.at-recheck').click();
+  await at('.at-mask').click();await noNames(p);
+  assert(!await at('.at-recheck').isVisible());assert(!await at('#at-observation').isVisible());
+  await at('input').fill('应用 999');assert(!await at('.at-guide').isVisible());
+  await at('.at-mask').click();await at('.at-recheck').click();await at('.at-pause').click();
+  assert(await at('.at-recheck').isDisabled());assert(!await at('#at-observation').isVisible());
+  await at('.at-pause').click();req=await waitRead(p,req.requestId);await reply(p,req,rows,20500);
+  await at('.at-recheck').click();
+  await p.evaluate(()=>{qa.s.epoch++;qa.s.startedAt+=150;qa.update()});
+  await p.clock.fastForward(550);req=await waitRead(p,req.requestId);
+  await reply(p,req,rows,21000);
+  assert(!await at('#at-observation').isVisible(),'a new session does not reuse a baseline for the same id');
+  assert.equal(await at('.at-delta').textContent(),'');
+  await at('.at-active').click();await at('input').fill('unknown');
+  assert(!await at('.at-guide').isVisible());await at('.at-active').click();
+  assert(await at('.at-guide').isVisible());assert.match(await at('.at-pick p').innerText(),/独立设置/);
+  await p.evaluate(()=>{qa.s.lease='external';qa.update()});
+  await p.waitForFunction(()=>document.querySelector('.at-pick p').innerText.includes('其他代理'));
+  // The normal profile list reads 'nodes' after an epoch change.
+  assert.deepEqual(await p.evaluate(start=>qa.calls.slice(start).filter(m=>m.type==='client'&&m.action!=='nodes'||m.type==='localDns'||m.type==='independence'),start),[]);
+  await at('.at-guide').click();await p.locator('#pmCenter[open] .xh-evidence').waitFor();
+  assert.equal(await p.locator('[data-key="health-proxy"]').getAttribute('aria-expanded'),'true');
+  await p.keyboard.press('Escape');await noNames(p);
+  await click(p,api);req=await waitRead(p,req.requestId);await reply(p,req,rows,23000);
+  await at('.at-switch').click();await at('[data-id="2"]').click();await at('.at-follow').click();
+  await p.locator('#pmCenter[open] .xh-evidence').waitFor();
+  assert.equal(await p.locator('[data-key="health-https"]').getAttribute('aria-expanded'),'true');
+  await p.keyboard.press('Escape');await noNames(p);assert.deepEqual(p.errors,[]);await p.close();
+}
 async function layout(b){
   const p=await open(b,{state:'live',width:1463,height:914,traffic:false,dark:true});
   await p.clock.install();await enabled(p);await click(p,'activity');await click(p,api);
@@ -345,19 +430,36 @@ async function idle(b){
 }
 async function external(b){
   const p=await open(b,{state:'live',traffic:false,lease:'external'});
-  await enabled(p,{center:true});await click(p,'activity');await click(p,api);
+  await enabled(p,{center:true,localCheck:true});await click(p,'activity');await click(p,api);
   const req=await waitRead(p);
   await reply(p,req,[]);
   assert.match(await view(p).locator('.at-empty p').textContent(),/其他代理/);
+  await view(p).locator('.at-switch').click();
+  assert.match(await view(p).locator('.at-empty p').textContent(),/其他代理.*无法判断/);
+  const old=view(p).locator('.at-empty .at-old');
+  assert(await old.isVisible());await view(p).locator('.at-mask').click();assert(!await old.isVisible());
+  await view(p).locator('.at-mask').click();
+  await p.evaluate(()=>{qa.s.lease='off';qa.update()});
+  await p.waitForFunction(()=>document.querySelector('.at-empty p').innerText.includes('系统代理已关闭'));
+  await p.evaluate(()=>{qa.s.tun.active=true;qa.update()});
+  await p.waitForFunction(()=>document.querySelector('.at-empty p').innerText.includes('TUN 已开启'));
+  assert.doesNotMatch(await view(p).locator('.at-empty p').innerText(),/系统代理已关闭/);
+  await p.evaluate(()=>{qa.s.tun.active=false;qa.s.lease='external';qa.update()});
+  await view(p).locator('.at-switch').click();
   await view(p).locator('.at-next').click();
   assert(!await view(p).isVisible());assert(await p.locator('dialog.pm-center').isVisible());
+  await p.keyboard.press('Escape');await click(p,api);
+  await reply(p,await waitRead(p,req.requestId),[]);await view(p).locator('.at-switch').click();
+  assert.equal(await p.evaluate(()=>qa.calls.some(c=>c.action==='inspectMigration')),false);
+  await old.click();await p.locator('dialog.pm-inspector[open]').waitFor();
+  assert.equal(await p.evaluate(()=>qa.calls.filter(c=>c.action==='inspectMigration').length),1);
   assert.equal(await p.evaluate(()=>qa.calls.some(c=>c.type==='client'&&c.action==='takeover')),false);
   assert.deepEqual(p.errors,[]);await p.close();
 }
 (async()=>{
   const b=await launch();
   try{
-    await insights(b);await processPreview(b);await dialQuality(b);await transitions(b);await layout(b);await idle(b);await external(b);
-    console.log('PASS application traffic · session, privacy, insights, measured deltas, rules, 130 entries, keyboard and responsive layout');
+    await appCheck(b);await insights(b);await processPreview(b);await dialQuality(b);await transitions(b);await layout(b);await idle(b);await external(b);
+    console.log('PASS application traffic · path, passive retest, health links, session, privacy, insights, measured deltas, rules, 130 entries, keyboard and responsive layout');
   }finally{await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

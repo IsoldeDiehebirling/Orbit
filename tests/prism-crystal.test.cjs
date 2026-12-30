@@ -1,0 +1,54 @@
+'use strict';
+// Synthetic first-use bridge. Do not access real applications or profiles.
+const {launch,open,assert,shot}=require('./prism-host.cjs');
+const enable=p=>p.evaluate(()=>{qa.send({type:'windowState',lineCheck:true,center:true,localCheck:true,hidden:false,compact:false});qa.update()});
+const changes=p=>p.evaluate(()=>qa.calls.filter(c=>c.type==='lineCheck'||c.type==='standby'||['start','stop','takeover','checkRuleHttps','checkGlobalHttps','pick'].includes(c.action)));
+(async()=>{
+ const b=await launch();
+ try{
+   const p=await open(b,{state:'empty',first:true,lease:'off',mode:'rule',freeze:true,write:true,width:1152,height:712,timeout:7500});
+   await enable(p);
+   const current=p.locator('.pc-guide li[aria-current=step] span');
+   await current.waitFor();
+   assert.equal(await current.innerText(),'添加配置');
+   await p.evaluate(()=>{qa.s.profiles=qa.profiles;qa.update()});
+   await p.waitForFunction(()=>document.querySelector('.pc-guide').dataset.step==='1');
+   await p.locator('.pc-suggest',{hasText:'帮我选线路'}).click();
+   assert.equal(await p.locator('.pc-pill').count(),3);
+   await p.keyboard.press('Escape');
+   assert.deepEqual(await changes(p),[]);
+   await p.locator('.pm-connect').click();
+   await p.locator('#clQuestion:visible').waitFor();
+   await p.locator('#clCancel').click();
+   await p.waitForFunction(()=>document.querySelector('.pc-guide').dataset.step==='2');
+   assert.equal(await current.innerText(),'确认连接');
+   assert.deepEqual((await changes(p)).map(m=>m.action),['start']);
+   assert.deepEqual(p.errors,[]);await p.close();
+   console.log('PASS first use, preview only, no takeover without confirmation');
+   const z=await open(b,{lease:'owned',mode:'rule',freeze:true,dark:true,width:1160,height:720,timeout:7500});
+   await enable(z);
+   await z.evaluate(()=>{qa.s.networkRecovery={generation:2,phase:'watching',available:true};qa.s.readiness={generation:2,revision:1,webMode:'rule',ruleReady:true,webAt:Date.now()};qa.update()});
+   const h=z.locator('.pc-health');
+   await z.locator('.pc-health',{hasText:'刚刚验证'}).waitFor();
+   assert.match(await h.getAttribute('title'),/可能直连/);
+   await z.evaluate(()=>{qa.tick(120000);qa.update()});
+   await z.locator('.pc-health',{hasText:'2 分钟前验证'}).waitFor();
+   await z.evaluate(()=>{qa.s.networkRecovery.generation++;qa.update()});
+   await z.locator('.pc-health',{hasText:'网络健康'}).waitFor();
+   await z.evaluate(()=>{qa.feed();qa.update()});
+   const spark=z.locator('.pm-meter .pm-spark').first(),peek=z.locator('.pc-peek').first();
+   await spark.hover();await peek.waitFor();
+   assert.match(await peek.innerText(),/\d\d:\d\d:\d\d/);
+   const first=await peek.innerText();
+   const box=await spark.boundingBox();
+   await z.mouse.move(box.x+box.width*.9,box.y+9);
+   await z.waitForFunction(text=>document.querySelector('.pc-peek').innerText!==text,first);
+   await shot(z,'crystal689-peek',120);
+   await z.mouse.move(3,200);await peek.waitFor({state:'hidden'});
+   await z.locator('.pm-meter').first().focus();await z.keyboard.press('ArrowLeft');await peek.waitFor();
+   await z.keyboard.press('Escape');await peek.waitFor({state:'hidden'});
+   await z.keyboard.press('Enter');await z.locator('.pm-window[data-page=activity]').waitFor();
+   assert.deepEqual(await changes(z),[]);assert.deepEqual(z.errors,[]);
+   console.log('PASS fresh and stale evidence, exact samples, pointer and keyboard, activity navigation');
+ }finally{await b.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

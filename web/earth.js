@@ -11,7 +11,7 @@ class OrbitEarth{
     this.animate=true;this.flight=null;this.paused=false;this.inertia=null;
     this.atlas=false;this.theme='midnight';this.surface='night';this.quality='balanced';
     this.aim=false;
-    this.cloudOffset=0;this.lastFrame=0;this.textureTimer=0;this.pendingTap=0;
+    this.cloudOffset=0;this.lastFrame=0;this.textureTimer=0;this.retireTimer=0;this.pendingTap=0;
     this.explorer=null;this.awakeUntil=0;this.nextStep=0;this.unfocused=false;
     this.showPlaces=true;
     const priority='北京 上海 广州 成都 东京 香港 新加坡 首尔 台北 西雅图 洛杉矶 纽约 旧金山 檀香山 悉尼 奥克兰 伦敦 巴黎 开罗 孟买 圣保罗 温哥华 迪拜 莫斯科 约翰内斯堡 拉萨 墨西哥城 阿皮亚 布宜诺斯艾利斯';
@@ -40,7 +40,7 @@ class OrbitEarth{
     this.observer=new ResizeObserver(()=>this.resize());
     this.observer.observe(root);
     this.attach();
-    document.addEventListener('visibilitychange',()=>document.hidden?this.stopDrawing():this.invalidate());
+    document.addEventListener('visibilitychange',()=>document.hidden?this.stopDrawing():this.resumeDrawing());
     // An uncovered but inactive window may keep receiving live snapshots.
     // Draw their final state and retire any decorative motion until focus returns.
     window.addEventListener('blur',()=>{
@@ -138,8 +138,24 @@ class OrbitEarth{
   }
   setPaused(value){
     this.paused=!!value;
-    if(this.paused)this.stopDrawing();
+    if(this.paused){
+      this.stopDrawing();
+      this.checkOffstage();
+    }
     else this.resumeDrawing();
+  }
+  // The professional map shares a document with the lightweight home globe.
+  // A covered map must retain the last frame under a translucent dialog.
+  // An absent map needs no GPU or labels except during a quick tab round trip.
+  checkOffstage(){
+    if(!this.paused||this.lowMemory||this.root.clientWidth&&this.root.clientHeight)return;
+    if(!this.root.dataset.ready||document.body.classList.contains('compact')){
+      this.retireSurface();return;
+    }
+    if(!this.retireTimer)this.retireTimer=setTimeout(()=>{
+      this.retireTimer=0;
+      if(this.paused&&(!this.root.clientWidth||!this.root.clientHeight))this.retireSurface();
+    },2400);
   }
   endGesture(){
     const a=this.pointer;
@@ -163,12 +179,13 @@ class OrbitEarth{
     this.queued=0;this.queuedLayer='';this.nextStep=0;
   }
   resumeDrawing(){
-    if(this.lowMemory||this.paused)return;
+    if(this.lowMemory||this.paused||document.hidden)return;
+    clearTimeout(this.retireTimer);this.retireTimer=0;
     this.resize();
     this.ensureTexture();
   }
   ensureTexture(){
-    if(this.suspended)return;
+    if(this.suspended||document.hidden)return;
     if(this.failed)this.fallback.hidden=false;
     else if(!this.gpu&&!this.loading)this.load();
     this.invalidate();
@@ -180,6 +197,10 @@ class OrbitEarth{
     this.lowMemory=!!value;
     if(!this.lowMemory){this.resumeDrawing();return}
     this.stopDrawing();
+    this.retireSurface();
+  }
+  retireSurface(){
+    clearTimeout(this.retireTimer);this.retireTimer=0;
     this.releaseRenderer();
     delete this.root.dataset.ready;
     this.places.width=this.places.height=1;
@@ -211,6 +232,9 @@ class OrbitEarth{
       // Finish construction of the owning UI before a possible fallback.
       await Promise.resolve();
       if(this.loading!==task)return;
+      // The home screen can pause us in the very same turn as construction.
+      // Delay even creating a context until the first genuine map visit.
+      if(this.suspended||document.hidden){this.loading=null;return}
       this.canvas.addEventListener('webglcontextlost',this.contextLost);
       task.renderer=new EarthRenderer(this.canvas);
       for(const name of ['night','day','clouds']){
@@ -332,6 +356,7 @@ class OrbitEarth{
     // Keep the current lens and route but stop both RAF and the texture timer.
     if(w<1||h<1){
       if(this.duet&&!this.duet.folded){this.duet.folded=true;this.stopDrawing()}
+      if(this.paused)this.checkOffstage();
       return;
     }
     if(this.duet?.folded){this.duet.folded=false;this.duet.labelsKey='';this.ensureTexture()}

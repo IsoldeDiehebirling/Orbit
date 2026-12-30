@@ -54,6 +54,27 @@
 #tun4Dialog[data-tone=warn] h3{color:var(--yellow)}
 #tun4Dialog[data-integrated=true]{width:min(534px,calc(100vw - 30px))}
 #tun4Dialog .t4-checklist{margin:14px 0 0;border:1px solid var(--stroke);border-radius:13px;padding:0 14px;background:var(--field)}
+#tun4Dialog .t4-service{
+  margin-top:10px;background:var(--field);border:1px solid var(--stroke);border-radius:13px;
+  font-size:.95em;line-height:1.6;color:var(--sub);overflow-wrap:anywhere
+}
+#tun4Dialog .t4-service[hidden]{display:none}
+#tun4Dialog .t4-service summary{
+  display:flex;align-items:center;gap:9px;min-height:42px;padding:8px 15px;cursor:pointer;list-style:none;
+  color:var(--cyan);border-radius:12px
+}
+#tun4Dialog .t4-service summary strong{font-weight:550;color:var(--ink);margin-right:auto}
+#tun4Dialog .t4-service summary span{flex:none}
+#tun4Dialog .t4-service summary:hover{background:var(--hover)}
+#tun4Dialog .t4-service summary:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
+#tun4Dialog .t4-service summary::after{
+  content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;
+  transform:translateY(-2px) rotate(45deg);flex:none
+}
+#tun4Dialog .t4-service[open] summary::after{transform:translateY(2px) rotate(225deg)}
+#tun4Dialog .t4-service p{padding:0 15px;margin:0;color:var(--ink)}
+#tun4Dialog .t4-service ol{margin:6px 0 0;padding:0 15px 13px 33px;list-style-type:decimal;user-select:text}
+#tun4Dialog .t4-service li+li{margin-top:5px}
 #tun4Dialog .t4-check-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:39px}
 #tun4Dialog .t4-check-head b{font-size:.96em;font-weight:560}
 #tun4Dialog .t4-row{display:flex;gap:9px;align-items:center;min-height:34px;border-top:1px solid var(--stroke);font-size:.94em}

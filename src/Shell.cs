@@ -281,7 +281,7 @@ namespace Orbit
                 applied=(object)null,route=new string[0],choices=new object[0],pinsSupported=false,
                 qualityScoped=false,runtimeMissing=true,testing=false,libraryClosed=false,busy=false,
                 operation="",profileId="",preferred="",selected="",port=0,pending=false,uncertain=false,
-                automatic=false,changedProfile=false,balanced=false,version="6.7.10",canImportOrbit4=false,
+                automatic=false,changedProfile=false,balanced=false,version="6.8.9",canImportOrbit4=false,
                 fault="另一版本的星轨正在运行。当前窗口仅供查看。要使用配置或连接，请先从托盘退出另一版本，再重新打开星轨 6。"
             }};
         }
@@ -700,7 +700,7 @@ namespace Orbit
 
     internal sealed partial class OrbitWindow : Form
     {
-        internal const string Caption = "ORBIT 6 · 星轨 6.7.10";
+        internal const string Caption = "ORBIT 6 · 星轨 6.8.9";
         private const string Host = "orbit.local";
         // A fresh entry point per release, with the same origin for stored preferences.
         private static readonly string Page = "https://orbit.local/index.html?v=" +
@@ -872,7 +872,7 @@ namespace Orbit
                 // The viewer never offers engine, clipboard or proxy actions.
                 foreach (ToolStripItem item in menu.Items)
                     if (item!=trayStatus && item.Text!="显示星轨" && item.Text!="退出") item.Available=false;
-                trayStatus.Text="星轨 6.7.10 · 并行只读";
+                trayStatus.Text="星轨 6.8.9 · 并行只读";
             }
             menu.Opening += delegate { RefreshTray(); };
             // Native menus can outlive a parked WebView. Release expanded
@@ -977,7 +977,7 @@ namespace Orbit
         private void RefreshTray()
         {
             if (parallel) {
-                trayStatus.Text=parked ? "星轨 6.7.10 · 休眠中" : "星轨 6.7.10 · 并行只读";
+                trayStatus.Text=parked ? "星轨 6.8.9 · 休眠中" : "星轨 6.8.9 · 并行只读";
                 return;
             }
             bool ready = (isReady || parked) && !closing && controller != null;
@@ -1665,10 +1665,11 @@ namespace Orbit
             object ticket,source=null;
             string action=ShellBridge.Text(data,"action");
             bool applications=action=="applications";
+            bool migration=action=="inspectMigration";
             if(!data.TryGetValue("ticket",out ticket)||!(ticket is int)||(int)ticket<1)return;
             if(applications){
                 if(data.Count!=4||!data.TryGetValue("sourceTicket",out source)||!(source is int)||(int)source<1)return;
-            }else if(data.Count!=3||action!="inspect")return;
+            }else if(data.Count!=3||(!migration&&action!="inspect"))return;
             string type=applications?"independenceAppsResult":"independenceResult";
             var page=view;
             int generation=updateDocument;
@@ -1692,7 +1693,7 @@ namespace Orbit
                             return;
                         }
                         result=await Task.Run(()=>original.InspectIndependenceApps((int)source));
-                    }else result=await Task.Run(()=>original.InspectIndependence((int)ticket));
+                    }else result=await Task.Run(()=>original.InspectIndependence((int)ticket,migration));
                 }
                 catch {result=null;}
                 finally{inspectingIndependence=false;}

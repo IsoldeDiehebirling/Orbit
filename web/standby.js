@@ -238,7 +238,7 @@ window.OrbitStandby=(()=>{
       v.body.replaceChildren();v.foot.replaceChildren();v.body.scrollTop=0;
       const info=el('div','sb-caption');
       const stamp=time(x.checkedAt);
-      const mode=on?span('',isSmart?'智能守护 · 仅一次':repeat?'本次持续守护':'单次切换'):
+      const mode=on?span('',isSmart?(repeat?'智能守护 · 持续':'智能守护 · 仅一次'):repeat?'本次持续守护':'单次切换'):
         !masked()&&s.running?modePicker(!!guard||!!pending):span('','切换顺序');
       info.append(mode,span('',stamp?'上次检查 '+stamp:'仅本次会话'));
       if(!on&&list.length===2&&!guard&&!pending){
@@ -282,7 +282,8 @@ window.OrbitStandby=(()=>{
       }
       const cross=!masked()&&list.some(r=>r?.profileId!==s.profileId);
       const text=verifying?'已切换，正在复核新线路。此时停止复核将保留新线路。':
-        isSmart?'主线连续两轮均无法访问两个检测站点，且同一订阅的备用线路通过双站验证后，才会切换默认出口。其他分流规则保持不变，已有 TCP 连接尽量保留，相关 UDP 连接需重建。':
+        isSmart?'主线连续两轮均无法访问两个检测站点，且同一订阅的备用线路通过双站验证后，才会切换默认出口。其他分流规则保持不变，已有 TCP 连接尽量保留，相关 UDP 连接需重建。'+
+          (repeat?'本次最多切换 3 次。每次冷却 2 分钟，原主线排到末尾。':''):
         on&&repeat&&transfers?'再次出现故障时，仍按上方顺序验证备用线路。原主线移到末尾，不主动切回。':
         'TCP 连接连续失败或手动检查时，星轨会验证两个 HTTPS 目标。仅在两轮检查均无目标可达时，才切到首条验证通过的备用线路。'+
         (repeat?'每次切换后冷却 2 分钟，原主线排到末尾。仅在本次会话内生效。':'切换一次后自动停止。');

@@ -32,14 +32,13 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
   let quickStart=0,lineStart=0,returnFilter=null;
   // Keep batch medians separate from the live baseline used in other views.
   let evidence=new Map(),source='',expires=0;
-  const rankFast=()=>getRanker().rank('fast');
   const proof=item=>JSON.stringify([item.row.revision,item.at,item.score,item.delay,item.reason]);
   function clearEvidence(){
     evidence.clear();source='';clearTimeout(expires);expires=0;
   }
   function recommendations(){
     clearEvidence();
-    const data=rankFast();
+    const data=getRanker().rank();
     source=data.source;
     const now=Date.now();let deadline=Infinity;
     for(const item of data.rows)if(item.eligible){
@@ -361,6 +360,7 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
   function listStart(target,seed){
     clearEvidence();lineStart=0;returnFilter=null;query=seed||'';mode='all';sort='default';prevList='';
     target.innerHTML='<div class="pm-find-tools"><label class="pm-searchbox">'+icon('search',20)+'<input type="search" autocomplete="off" spellcheck="false" placeholder="搜索线路" aria-label="筛选线路" aria-keyshortcuts="Control+f" maxlength="96"><kbd aria-hidden="true">Ctrl F</kbd><button class="pm-xinput" aria-label="清空搜索" hidden>'+icon('close',12)+'</button></label>'+
+      '<button class="pm-rank-settings" data-act="smart" aria-haspopup="dialog" hidden>'+icon('switches',17)+'<span class="pm-ell"></span></button>'+
       '<button class="pm-line-entry" data-act="lineCheck" aria-haspopup="dialog" hidden>'+icon('pulse',18)+'<span>线路测速</span></button></div>'+
       '<div class="pm-filterbar"><div class="pm-scopes"></div><button class="pm-sort"></button><button class="pm-link" data-act="profiles">高级管理 '+icon('popout',14)+'</button></div>'+
       '<div class="pm-listtop"><div class="pm-listcount"><span aria-live="polite"></span><button type="button" class="pm-locate" hidden></button></div><em>配置来源</em><em class="pm-meta-kind">协议</em><em class="pm-meta-delay">延迟</em><em>固定</em></div>'+
@@ -399,7 +399,7 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
     };
     for(const [id,title] of [['all','全部'],['best','推荐'],['saved','已固定'],['profile','当前配置'],['available','可用']]){
       const b=make('button','pm-scope',title);b.dataset.scope=id;
-      if(id==='best')b.title='根据实测成功率、延迟和波动推荐，优先低延迟';
+      if(id==='best')b.title='按选线范围和评分偏好，比较实测成功率、延迟和波动';
       b.onclick=()=>{if(mode!==id){if(id==='best')sort='default';mode=id;changed()}};scopes.append(b);
     }
     $('.pm-sort').onclick=()=>{sort=sort==='default'?'ms':sort==='ms'?'name':'default';changed()};
@@ -453,6 +453,16 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
     if(!best)clearEvidence();
     const compare=best&&canCompare()&&!client.private&&!m.s?.private;
     const check=$('.pm-line-entry');
+    const settings=$('.pm-rank-settings'),show=best&&!client.private&&!m.s?.private&&!m.s?.readOnly&&!!m.s?.profiles?.length;
+    if(settings.hidden===show)settings.hidden=!show;
+    if(show){
+      const text=data.modeLabel+' · '+data.scopeLabel;
+      label(settings.querySelector('span'),text);
+      if(settings.title!=='推荐偏好 · '+text){
+        settings.title='推荐偏好 · '+text;settings.setAttribute('aria-label',settings.title);
+      }
+    }
+    check.disabled=!!(compare&&(data.paused||!data.scopeCount));
     label(check.querySelector('span'),compare?'三轮测速':'线路测速');
     const testHint=compare?'先选线路，再开始三轮对比。检测期间保持当前连接。':'先选线路，再开始测速。可快速检测或对比三轮。';
     if(check.title!==testHint)check.title=testHint;
@@ -502,9 +512,9 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
       symbol.innerHTML=icon(m.loading?'clock':pinsOnly?'star':filter.active?'search':'globe',24);
       block.append(symbol,make('h3','',m.loading?'正在读取线路':m.s?.libraryClosed?'代理库尚未打开':!m.rows.length?'还没有线路':needData?'暂无可靠推荐':query?'没有匹配的线路':pinsOnly?'还没有固定线路':'没有符合条件的线路'));
       if(!m.loading){
-        const hint=needData?(compare&&!data.rows.length&&!m.busy&&!m.s?.changedProfile&&!m.s?.uncertain&&!['waiting','checking'].includes(m.s?.networkRecovery?.phase)?'选择常用线路测三轮，按延迟、成功率和波动排序。':data.note||'需要近期实测结果。'):filter.hint||(pinsOnly?'点按线路右侧的星标，即可在这里快速找到它。':query?'试试地区、协议或订阅名，多个条件用空格分隔。':'');
+        const hint=needData?data.note||'需要近期实测结果。':filter.hint||(pinsOnly?'点按线路右侧的星标，即可在这里快速找到它。':query?'试试地区、协议或订阅名，多个条件用空格分隔。':'');
         if(hint&&m.rows.length)block.append(make('p','',hint));
-        if(needData&&compare){
+        if(needData&&compare&&!data.paused&&data.scopeCount){
           const test=btn('pm-link','compareRecommended','选择线路并对比三轮');
           test.textContent='选择线路并对比三轮';test.setAttribute('aria-haspopup','dialog');block.append(test);
         }
@@ -545,7 +555,7 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
         const key=b?.dataset.key;if(!key)return true;
         const row=model().rows.find(r=>r.key===key);
         if(b.dataset.proof){
-          const latest=rankFast(),item=latest.rows.find(v=>v.eligible&&v.row.key===key);
+          const latest=getRanker().rank(),item=latest.rows.find(v=>v.eligible&&v.row.key===key);
           if(mode!=='best'||!item||proof(item)!==b.dataset.proof||source!==latest.source){
             updateList();notify('实测结果已变化，请重新选择线路。','warn');break;
           }

@@ -80,19 +80,81 @@ window.PrismNetwork=function({chart,client,read,root,make,btn,icon,label,format,
     b.innerHTML='<span class="pm-metric"><span class="pm-meter-label"><i>'+icon(glyphs[i],15)+'</i>'+name+'</span><span class="pm-val"><b>—</b><span></span></span></span><svg viewBox="0 0 108 48" class="pm-spark" preserveAspectRatio="none" aria-hidden="true"></svg>';
     $('.pm-stats').append(b);return {b,value:b.querySelector('b'),unit:b.querySelector('.pm-val span'),spark:b.querySelector('svg.pm-spark'),last:''};
   });
+  // Point inspection uses the exact bucket drawn in the miniature chart,
+  // independent of the live value. A missing observation is never a zero.
+  const canPeek=matchMedia('(min-width:990px) and (min-height:600px)');
+  for(const [i,m] of metrics.entries()){
+    const peek=make('span','pc-peek'),clock=make('span'),reading=make('strong');
+    peek.hidden=true;peek.setAttribute('aria-hidden','true');
+    peek.append(clock,reading);m.b.append(peek);
+    let at=null,pointer=null;
+    const close=()=>{
+      at=pointer=null;peek.hidden=true;
+      m.spark.querySelector('.pc-cursor')?.remove();
+      if(m.hint&&m.b.title!==m.hint)m.b.title=m.hint;
+      m.b.removeAttribute('aria-description');
+    };
+    function draw(){
+      const plot=m.plot;
+      if(!plot||!canPeek.matches||view()!=='home'||document.hidden||!plot.list.length||
+         plot.id!==stamp||!client.state?.running||document.querySelector('dialog[open]'))return close();
+      const {list,now,seconds,peak,lone}=plot;
+      if(pointer!=null){
+        const pos=m.spark.getBoundingClientRect();
+        if(!pos.width||pointer<pos.left-1||pointer>pos.right+1)return close();
+        at=now+((pointer-pos.left)*108/pos.width/106-1)*seconds*1000;
+      }
+      const sample=list[nearest(list,at)],value=sample?.values[i];
+      if(value==null||!Number.isFinite(value))return close();
+      const x=round(106*(1-(now-sample.time)/(seconds*1000)));
+      const y=lone?31:round(43-Math.min(1,value/peak)*38);
+      const stampText=time(sample.time),unit=fmt(value,i).join(' ');
+      label(clock,stampText);label(reading,unit);
+      if(peek.hidden)peek.hidden=false;
+      if(m.b.hasAttribute('title'))m.b.removeAttribute('title');
+      const desc=stampText+' · '+unit;
+      if(m.b.getAttribute('aria-description')!==desc)m.b.setAttribute('aria-description',desc);
+      let cursor=m.spark.querySelector('.pc-cursor');
+      if(!cursor){
+        cursor=document.createElementNS('http://www.w3.org/2000/svg','g');cursor.classList.add('pc-cursor');
+        cursor.innerHTML='<path d="M0 1V46" stroke="currentColor" stroke-opacity=".58" stroke-dasharray="2 2"/><circle r="3.25" fill="currentColor" stroke="var(--pm-surface)" stroke-width="1.2"/>';
+        m.spark.append(cursor);
+      }
+      cursor.setAttribute('transform','translate('+(lone?Math.max(5,Math.min(103,x)):x)+' 0)');
+      cursor.lastChild.setAttribute('cy',y);
+    }
+    m.spark.addEventListener('pointermove',e=>{
+      if(e.pointerType==='touch'||!canPeek.matches)return;
+      pointer=e.clientX;draw();
+    });
+    m.spark.addEventListener('pointerleave',close);
+    m.b.addEventListener('blur',close);m.b.addEventListener('click',close);
+    m.b.addEventListener('keydown',e=>{
+      if(e.key==='Escape'&&!peek.hidden){e.stopPropagation();close();return}
+      if(e.ctrlKey||e.metaKey||e.altKey||!canPeek.matches||!['ArrowLeft','ArrowRight'].includes(e.key))return;
+      const list=m.plot?.list;if(!list?.length||!m.spark.clientWidth)return;
+      const step=e.key==='ArrowLeft'?-1:1;
+      let index=at==null?(step<0?list.length-1:0):nearest(list,at)+step;
+      while(list[index]&&list[index].values[i]==null)index+=step;
+      if(!list[index])return;
+      e.stopPropagation();e.preventDefault();pointer=null;at=list[index].time;draw();
+    });
+    m.refresh=()=>{if(!peek.hidden)draw()};m.clear=()=>{m.plot=null;m.last='';if(!peek.hidden)close()};
+  }
   function sample(){
     const {snapshot:s,serial:seq,shellHidden,mini}=read(),state=client.state;
     const cutoff=since(state);
     const id=[state?.epoch,state?.profileId,!!state?.running,state?.mode,state?.selected,s.Node].join('|');
-    if(id!==stamp){history=[];stamp=id;cursor=pinnedAt=null;signature='';serial=-1;archive=plotted=null}
+    if(id!==stamp){for(const m of metrics)m.clear();history=[];stamp=id;cursor=pinnedAt=null;signature='';serial=-1;archive=plotted=null}
     const net=[state?.networkRecovery?.generation,cutoff].join('|');
     if(net!==latencyStamp){
-      latencyStamp=net;history=[];serial=-1;metrics[2].last='';
+      metrics[2].clear();latencyStamp=net;history=[];serial=-1;metrics[2].last='';
       if(kind){cursor=pinnedAt=null;signature='';plotted=null}
     }
     // The canonical raw log stays with TrafficChart. Drop this view's extra
     // buckets and hover references in the tray, miniature and expert views.
-    if((plotted||archive)&&(shellHidden||mini||document.hidden||root.hidden)){
+    if(shellHidden||mini||document.hidden||root.hidden){
+      for(const m of metrics)if(m.plot)m.clear();
       archive=plotted=null;cursor=pinnedAt=null;signature='';
     }
     if(serial===seq||!state?.running)return;
@@ -170,13 +232,14 @@ window.PrismNetwork=function({chart,client,read,root,make,btn,icon,label,format,
     for(const [i,m] of metrics.entries()){
       const [v,u]=fmt(values[i],i);if(motion)motion.value(m.value,v,u,m.unit.textContent);else label(m.value,v);label(m.unit,u);
       const hint=values[i]==null?(!state?.running?'内核已停止':i===2?(since(state)?'等待当前网络的延迟样本':'暂无节点延迟样本'):'正在等待本机流量样本'):i===2?'最近一次节点延迟  ·  '+time(history.at(-1).time):'星轨内核实时速率';
-      if(m.b.title!==hint)m.b.title=hint;
+      if(m.hint!==hint){m.hint=hint;if(!m.b.hasAttribute('aria-description'))m.b.title=hint}
       const accessible=titles[i]+'  '+v+' '+u+'，打开网络活动';
       if(m.b.getAttribute('aria-label')!==accessible)m.b.setAttribute('aria-label',accessible);
       const seconds=i===2?300:45,list=(i===2?lag:rows).filter(p=>p.time>=now-seconds*1000),peak=Math.max(1,...list.map(p=>p.values[i]||0));
       const key=[stamp,list.length,list.at(-1)?.time,values[i],peak,list.length?Math.floor(now/(i===2?4000:1000)):0].join('|');
       if(m.last===key)continue;m.last=key;
       const lone=i===2&&list.filter(point=>point.values[i]!=null).length===1;
+      m.plot={list,now,seconds,peak,lone,id:stamp};
       const guide='<path d="M3 31H104" stroke="currentColor" stroke-linecap="round" stroke-dasharray="2 5" stroke-width="1.6" opacity=".42" fill="none"/>';
       if(lone){
         // A single reading has a time, but there is no trend to interpolate.
@@ -185,6 +248,7 @@ window.PrismNetwork=function({chart,client,read,root,make,btn,icon,label,format,
       }else{
         m.spark.innerHTML=lines(list,i,now,seconds,106,46,peak,i===2?ttl:3200,'currentColor','pmSP'+i,1.65)||guide;
       }
+      m.refresh();
     }
   }
   function nearest(points,t){

@@ -44,7 +44,7 @@ window.PrismUpdates=({root,post,icon,make,art,dark,notify,schedule})=>{
     downloading:'正在下载',verifying:'正在验证安装包',installing:'正在安装',installed:'新版已就绪',
     restarting:'正在重新打开',error:'更新未完成'};
   const stateBusy=phase=>['checking','downloading','verifying','installing','restarting'].includes(phase);
-  let state={current:'6.7.10',phase:'idle'},capable=false,eligible=false,home=false,visited=false,requested=false;
+  let state={current:'6.8.9',phase:'idle'},capable=false,eligible=false,home=false,visited=false,requested=false;
   let row=null,sub=null,manual=false,editing=false,saving=false,waiting=false,seen='',notice='',operation='';
   let lastNotes='',frame=0,day='',ackFrame=0;
   const localDate=()=>new Date().toDateString();

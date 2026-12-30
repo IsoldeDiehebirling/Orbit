@@ -221,6 +221,71 @@ async function pagesAndData(p){
   await checkPage(p,'connectionsPage','connectionsNav');await home(p);
 }
 
+async function clarity(p){
+  await enter(p);
+  const focused=selector=>p.locator(selector).first().evaluate(n=>n===document.activeElement);
+  const query='#quickFilter',side='#ppSidebar';
+  eq(await attr(p,side,'aria-keyshortcuts'),'Control+b');
+  await key(p,'Control+b');await active(p,'body[data-pro-rail=icons]');
+  ok(await focused(side),'collapsed rail retains keyboard focus');
+  await key(p,'Control+b');await active(p,'body[data-pro-rail=wide]');
+  await tap(p,'#profilesNav');await active(p,'#clNodeList .cl-node');
+  await active(p,'.cl-search .pp-find');
+  await key(p,'/');ok(await focused(query),'same search key as the connections page');
+  await gone(p,'.cl-search .pp-find');
+  await p.fill(query,'美国');await key(p,'/');eq(await p.inputValue(query),'美国/','slash remains text while editing');
+  await key(p,'Control+b');eq(await attr(p,side,'aria-expanded'),'true','text editing keeps the rail still');
+  await key(p,'Escape');eq(await p.inputValue(query),'');
+  await p.selectOption('#quickRegion','JP');
+  await p.waitForFunction(()=>document.getElementById('clNodeList').innerText.includes('日本'));
+  await capture(p,'proxy-filter');
+  await p.selectOption('#quickRegion','');
+  await p.locator('#profilesNav').focus();
+  const untouched=await p.evaluate(()=>['/','b'].every(key=>document.activeElement.dispatchEvent(
+    new KeyboardEvent('keydown',{key,code:key==='/'?'Slash':'KeyB',ctrlKey:key==='b',isComposing:true,bubbles:true,cancelable:true}))));
+  ok(untouched&&await focused('#profilesNav'),'composing shortcuts leave focus and layout untouched');
+  await key(p,'Control+k');await active(p,'#commandsDialog');
+  await key(p,'Control+b');eq(await attr(p,side,'aria-expanded'),'true','dialog owns keyboard input');
+  await dismiss(p,'#commandsDialog');
+  for(let attempt=0;attempt<2;attempt++){
+    await key(p,'Control+/');await active(p,'#keysPage .pp-shortcut');
+    eq(await p.locator('#shortcutList dt.pp-shortcut').count(),3,'the shortcut guide lists each professional gesture once');
+    await dismiss(p);
+  }
+  await tap(p,'#connectionsNav');await response(p);
+  await tap(p,'.cn-pause');
+  const total='.cn-view button:first-child',rate='.cn-view button:last-child';
+  await p.locator(total).focus();await key(p,'ArrowRight');
+  ok(await focused(rate),'navigate cumulative and rate controls');
+  eq(await attr(p,total,'aria-pressed'),'true','focus alone does not change the view');
+  await key(p,'Enter');eq(await attr(p,rate,'aria-pressed'),'true');
+  await key(p,'Home');ok(await focused(total),'Home reaches the first segment');
+  await key(p,'End');ok(await focused(rate),'End reaches the last segment');
+  await key(p,'ArrowRight');ok(await focused(total),'ArrowRight wraps at the end');
+  await key(p,'Enter');
+  await p.setViewportSize({width:760,height:510});await active(p,'body[data-pro-rail=bar]');
+  eq(await p.locator('#ppRail nav .pp-short:visible').allInnerTexts(),['概览','代理','地图','节点','连接','分析','记录']);
+  await controls(p,[...toolbar,...navButtons,'.cn-search input','.cn-view button:first-child','.cn-pause','.cn-reload'],'compact data tools');
+  await tap(p,'#ppTheme');await active(p,'body[data-prism-theme=dark]');
+  const hostWidth=()=>p.locator('#cnResults th.cn-col-host').evaluate(n=>n.clientWidth);
+  const masked=await hostWidth();
+  ok(await p.locator('#cnResults tbody tr:first-child .cn-col-app .cn-text').evaluate(n=>n.scrollWidth<=n.clientWidth+1),'compact rows preserve the sample app name');
+  ok(!(await p.locator('#cnResults').innerText()).includes('.orbit.invalid'),'compact layout respects domain masking');
+  await capture(p,'compact-connections-dark');
+  await tap(p,'.cn-show');
+  ok(await hostWidth()>masked,'revealing domains expands the dedicated column');
+  ok((await p.locator('#cnResults').innerText()).includes('.orbit.invalid'),'synthetic domain visible on demand');
+  await tap(p,'.cn-show');eq(await hostWidth(),masked,'concealing domains restores space for the route');
+  ok(!(await p.locator('#cnResults').innerText()).includes('.orbit.invalid'),'re-masked domain is gone from the table');
+  await key(p,'Control+b');await active(p,'body[data-pro-rail=popup]');
+  ok(await focused('#connectionsNav'),'opening a narrow rail focuses the current destination');
+  await key(p,'Escape');ok(await focused(side),'dismissal returns focus to the sidebar control');
+  await tap(p,'#profilesNav');await active(p,'#clNodeList .cl-node');
+  await key(p,'Control+b');await key(p,'/');ok(await focused(query),'search closes a temporarily expanded rail');
+  await active(p,'body[data-pro-rail=bar]');await capture(p,'compact-proxy-dark');
+  await home(p);
+}
+
 async function responsive(p){
   await enter(p);
   for(const [width,height] of [[760,510],[888,592],[939,560],[940,592],[1024,684],[1119,720],
@@ -444,4 +509,5 @@ run({
   switcher:[{lease:'external',mode:'rule'},switcher],
   dialogs:[{},dialogs],
   pages:[{},pagesAndData],
+  clarity:[{},clarity],
 }).catch(error=>{console.error(error);process.exitCode=1});

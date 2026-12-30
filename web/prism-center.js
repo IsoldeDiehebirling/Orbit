@@ -65,6 +65,86 @@ window.PrismCenter=({root,client,post,make,btn,icon,label,model,action,notify,sc
   const fresh=s=>local&&stamp===scope(s)&&alive(local.checkedAt)&&!local.stale&&!local.desktopOnly&&
     local.running===s.running&&local.port===(s.running?s.port:0)&&!!local.tun===!!s.tun?.active?local:null;
   const active=t=>!!t&&(t.active||t.phase==='review');
+  // Keep a single set of native-backed controls. This view never simulates a
+  // switch or starts the adapter. The host rechecks each operation on demand.
+  let ways=null;
+  function mountWays(box){
+    if(ways)return;
+    const system=box.querySelector('.pm-system'),engine=box.querySelector('.pm-engine');
+    const toggle=system.querySelector('.pm-switch'),proxy=system.querySelector('.pm-system-label');
+    const card=(id,g,name,control,frame=make('div'))=>{
+      frame.classList.add('xc-way');frame.dataset.way=id;
+      const copy=make('div','xc-way-copy'),heading=make('div','xc-way-heading'),state=make('span','xc-way-state');
+      const title=typeof name==='string'?make('strong','',name):name,detail=make('small');
+      detail.id='xcWay-'+id;control.setAttribute('aria-describedby',detail.id);
+      heading.append(title,state);copy.append(heading,detail);
+      frame.replaceChildren(glyph(g,19),copy,control);
+      return {frame,control,state,title,detail};
+    };
+    const sys=card('system','globe',proxy,toggle,system);
+    proxy.setAttribute('aria-describedby',sys.detail.id);
+    const start=btn('xc-way-action','connect','启动内核并确认系统代理');
+    start.textContent='启动并确认';start.hidden=true;start.setAttribute('aria-describedby',sys.detail.id);system.append(start);
+    const manage=btn('xc-way-action','tunOptions','查看增强模式（TUN）');
+    manage.setAttribute('aria-haspopup','dialog');manage.textContent='查看';
+    const tun=card('tun','shield','增强模式 · TUN',manage);
+    const core=card('core','power','仅启动内核',engine);
+    const setup=btn('xc-way-action','profiles');
+    setup.setAttribute('aria-describedby',core.detail.id);core.frame.append(setup);
+    box.classList.add('xc-ways');box.prepend(system,tun.frame,core.frame);
+    ways={sys,start,tun,core,setup};
+  }
+  function syncWays(s){
+    if(!ways||!s)return;
+    const {sys,start,tun,core,setup}=ways,t=s.tun||{},main=root.querySelector('.pm-connect');
+    const owned=s.lease==='owned',external=s.lease==='external',trial=active(s.trial);
+    const busy=!!(s.busy||s.operation||s.parallel||s.testing||client.inFlight);
+    const set=(item,text,badge='',tone='')=>{
+      label(item.detail,text);label(item.state,badge);
+      if(item.frame.dataset.tone!==tone)item.frame.dataset.tone=tone;
+    };
+    const blocked=s.libraryClosed?'请先打开配置库。':s.fault||s.runtimeMissing?'请先核对配置和内核组件。':'';
+    const canStart=!s.running&&!busy&&!blocked&&!t.active&&main?.dataset.command==='start'&&!main.disabled;
+    start.toggleAttribute('hidden',!canStart);sys.control.toggleAttribute('hidden',canStart);
+    const issue={conflict:'请核对代理设置和上次恢复记录。',recoverable:'上次退出时未完成恢复，请先核对。',unsupported:'请检查自动配置或系统管理策略。'}[s.lease];
+    set(sys,issue||(t.trialBusy?'正在自检虚拟网卡，请等待本次检查完成。':
+      t.active?'请先关闭本次 TUN，再使用系统代理。':
+      canStart?'先启动内核，再确认接管系统代理。':
+      !s.running?'启动内核后，可接管 Windows 系统代理。':
+      trial?'可结束试运行，或确认继续使用星轨。':
+      external?'确认后从当前代理切换到星轨，原设置会保留。':
+      '适合浏览器和遵循 Windows 代理设置的应用。'),
+      issue?'待核对':trial?'试运行':owned?'使用中':!t.active?'日常推荐':'',issue?'warn':owned?'on':'');
+    const missing=s.engine==='native'&&t.integrated===false;
+    const review=t.phase==='attention',checking=t.trialBusy||['starting','stopping','closing'].includes(t.phase);
+    const ready=t.active&&t.phase==='on'&&!checking;
+    const tunHelp=s.lease!=='off'?'持续开启前需关闭系统代理。':t.admin?'会临时修改路由和网卡 DNS。':
+      t.broker?t.service?'可用按需服务。':'需按次授权。':'需管理员权限。';
+    set(tun,!s.tun||!client.tun?'此窗口没有可用的虚拟网卡控制。':
+      review?'请核对网卡、路由和 DNS 的恢复状态。':
+      checking?'正在核对网卡和路由，请稍候。':
+      ready?'本次接入'+(s.applied?.ipv6?' IPv4 和 IPv6':' IPv4')+'，停止内核时关闭。':
+      t.active?'请在网卡面板核实当前状态。':
+      blocked||(missing?'缺少网卡组件，请检查完整安装目录。':'适合不走系统代理的应用。'+tunHelp),
+      review?'待恢复':checking?'核对中':ready?'使用中':missing?'缺少组件':'',review||missing?'warn':ready?'on':'');
+    const tunAction=t.active?'管理':'查看';
+    if(tun.control.textContent!==tunAction){
+      label(tun.control,tunAction);tun.control.setAttribute('aria-label',tunAction+'增强模式（TUN）');
+    }
+    const disabled=!s.tun||busy||!client.tun||!!blocked;
+    if(tun.control.disabled!==disabled)tun.control.disabled=disabled;
+    const local=s.running&&['off','external'].includes(s.lease)&&!t.active;
+    setup.toggleAttribute('hidden',!core.control.hidden);
+    if(setup.disabled!==busy)setup.disabled=busy;
+    label(setup,s.libraryClosed?'打开配置库':blocked?'查看详情':'管理配置');
+    label(core.title,s.running?'本机内核':'仅启动内核');
+    set(core,!s.running?s.libraryClosed?'只开放本机端口，配置保存在本机。':
+      blocked||(!model()?.profile?'添加订阅或本地配置后即可启动。':'只开放本机端口，保留 Windows 代理设置。'):
+      t.active?'停止内核会同时关闭本次 TUN。':
+      owned?'只保留本机端口时，请关闭上方系统代理。':
+      '可在应用中手动填写本机端口，停止后连接会中断。',
+      local?'仅本机':s.running?'运行中':'',local?'on':'');
+  }
   const hold=()=>!!(waiting||dnsJob||client.inFlight||status().busy||status().operation);
   const working=()=>capable&&visible&&foreground&&sheet.open&&!document.hidden&&!status().parallel&&!status().testing;
   const softBusy=s=>!!s.uncertain||!!s.pending||!!s.changedProfile||!!s.tun?.trialBusy||s.tun?.phase==='attention';
@@ -186,7 +266,7 @@ window.PrismCenter=({root,client,post,make,btn,icon,label,model,action,notify,sc
     trackedTrial=active(s.trial)?s.trial.ticket||'':'';
     const showReport=id==='report';if(showReport)id='diagnostics';
     lastSession=route(s);sheet.showModal();switchTab(id,true);
-    if(id==='health'&&['dns','network'].includes(evidence)){
+    if(id==='health'&&['dns','network','proxy','https'].includes(evidence)){
       health.select(evidence);bodyKey='';draw();
       content.querySelector('.xh-evidence')?.scrollIntoView({block:'nearest'});
     }
@@ -785,5 +865,5 @@ window.PrismCenter=({root,client,post,make,btn,icon,label,model,action,notify,sc
     k=e.key==='Home'?0:e.key==='End'?ids.length-1:(k+(e.key==='ArrowRight'?1:-1)+ids.length)%ids.length;
     switchTab(ids[k],true);
   });
-  return {open,sync,receive,healthEntry,available:()=>capable};
+  return {open,sync,receive,healthEntry,mountWays,syncWays,available:()=>capable};
 };

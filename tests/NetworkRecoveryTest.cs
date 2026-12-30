@@ -454,6 +454,51 @@ namespace Orbit
             Check(blocked==""&&total==11400,"foreground work during progress cancels backoff");
         }
 
+        private static async Task InterruptedTransition()
+        {
+            foreach(bool pending in new[]{false,true}){
+                Check(NetworkRecoveryRun.MayWait("start",false,pending)==pending&&
+                    NetworkRecoveryRun.ObserveOnly("start",pending,"a","b")&&
+                    !NetworkRecoveryRun.MayWait("retry",true,pending)&&
+                    !NetworkRecoveryRun.MayWait("network",false,pending)&&
+                    NetworkRecoveryRun.MayWait("resume",true,pending),
+                    "a login extends only local startup observation, not manual or revoked probes");
+            }
+            Check(!NetworkRecoveryRun.LostBaseline("wifi","wifi")&&!NetworkRecoveryRun.LostBaseline("wifi",null)&&
+                !NetworkRecoveryRun.LostBaseline(null,"first"),"duplicates, tunnel and initial baseline are not an outage");
+            foreach(var interim in new[]{"","wired"}){
+                using(var queue=new NetworkRecoveryQueue<string>((item,version,ct)=>Task.FromResult(0))){
+                    queue.Signal("leaving wifi");
+                    long interrupted=queue.Generation;
+                    Check(NetworkRecoveryRun.LostBaseline("wifi",interim)&&queue.RecordGap(interrupted),
+                        "observed departure survives a later address event");
+                    queue.Signal("back on wifi");
+                    long returned=queue.Generation;
+                    Check(!queue.MayProbe(interrupted)&&queue.NeedsWake(returned)&&
+                        !NetworkRecoveryRun.ObserveOnly("network",queue.NeedsWake(returned),"wifi","wifi"),
+                        "wifi to another link and back requires a fresh check");
+                    Check(queue.Acknowledge(returned)&&!queue.NeedsWake(returned),"link change consumed once");
+                    await Await(queue.Drain);
+                }
+            }
+            foreach(string[] samples in new[]{
+                new[]{"","","","wired","wifi","wired","wired"},
+                new[]{"","","","","","wifi","","wired","wired"},
+                new[]{"","","","wifi","","","wired","wired"},
+                new[]{"","","","","","wifi","",null}}){
+                int index=0,elapsed=0,rounds=0;
+                string settled=await NetworkRecoveryRun.SettleTransition(()=>samples[index++],
+                    (ms,ct)=>{elapsed+=ms;return Task.FromResult(0);},()=>true,()=>rounds++,CancellationToken.None);
+                Check(index==samples.Length&&settled==samples[index-1]&&rounds==(index==7?0:1)&&elapsed<=17500,
+                    "a provisional address may vanish before DHCP stabilizes; conflicts still stop sampling");
+            }
+            int n=0,extra=0;
+            var changing=new[]{"wifi","","wired","","wifi",""};
+            string absent=await NetworkRecoveryRun.SettleTransition(()=>changing[n++],(ms,ct)=>Task.FromResult(0),
+                ()=>true,()=>extra++,CancellationToken.None);
+            Check(absent==""&&n==6&&extra==0,"rapid flapping without a sustained outage stays bounded");
+        }
+
         private static async Task Progress()
         {
             for(int revoke=0;revoke<=3;revoke++){
@@ -575,6 +620,7 @@ namespace Orbit
                 Settle().GetAwaiter().GetResult();
                 SlowReconnect().GetAwaiter().GetResult();
                 SameGatewayReturn().GetAwaiter().GetResult();
+                InterruptedTransition().GetAwaiter().GetResult();
                 Progress().GetAwaiter().GetResult();
                 LocalCache();
                 LateDnsAnswer().GetAwaiter().GetResult();

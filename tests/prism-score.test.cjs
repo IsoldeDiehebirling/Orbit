@@ -156,5 +156,40 @@ try{
     f.client.private=false;f.s.running=false;assert.equal(f.ranker.rank().ready,0);
     assert.ok(f.capture());assert.equal(f.ranker.rank().ready,2);
   });
+  check('fixed region stays strict with missing regions, equal names, and stale guard choices',()=>{
+    const f=fixture(),[a,b]=f.rows;
+    a.code='HK';b.code='JP';assert.ok(f.capture());
+    const r=f.ranker;
+    assert.equal(r.rank().best.row,b);
+    r.setPreferences({mode:'fast',scope:'HK'});
+    const result=r.rank();
+    assert.equal(result.mode,'fast');assert.equal(result.scopeCount,1);
+    assert.equal(result.best.row,a);assert.equal(result.total,1);
+    assert.deepEqual(PrismScore.plan(result,[{...a,code:'US'},b]),[]);
+    assert.equal(r.rank('stable').mode,'stable');assert.equal(r.preferences().mode,'fast');
+    for(const scope of ['XX','ZZ','UN','__proto__','HK ','jp',{},['HK']]){
+      assert.equal(r.setPreferences({scope}),false);assert.equal(r.preferences().scope,'HK');
+    }
+    a.code='ZZ';
+    const missing=r.rank();assert.equal(missing.best,null);assert.equal(missing.scopeCount,0);
+    assert.match(missing.note,/不会跨区/);
+    assert.equal(r.options().find(row=>row.value==='HK').count,0);
+    assert.equal(r.options().some(row=>row.value==='ZZ'),false);
+    f.client.private=true;assert.equal(r.setPreferences({scope:'all'}),false);
+    assert.equal(r.preferences().scope,'HK');assert.equal(r.rank().ready,0);
+  });
+  check('favorites include only live pins, ignoring similarly named unpinned rows and missed samples',()=>{
+    const f=fixture(),[a,b]=f.rows,r=f.ranker;
+    f.identity('a');f.add(50,t-100);f.add(60,t-50);f.add(70,t-20);
+    r.setPreferences({scope:'favorites'});
+    assert.equal(r.rank().best,null);assert.equal(f.reads(),0);
+    a.pinned=true;
+    assert.equal(r.rank().best.row,a);assert.equal(f.reads(),1);
+    assert.ok(f.capture({results:[sample(0,[55,0,55],[55,55,55]),one]}));
+    assert.equal(r.rank().best,null);
+    b.pinned=true;assert.equal(r.rank().best.row,b);
+    b.pinned=false;assert.equal(r.rank().best,null);
+    r.setPreferences({scope:'all'});assert.equal(r.rank().best.row,b);
+  });
 }finally{Date.now=original}
 console.log('PrismScore passed '+cases+' scenarios (pure portable core, history, batch, scope and privacy)');

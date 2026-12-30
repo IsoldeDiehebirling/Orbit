@@ -193,7 +193,7 @@ namespace OrbitSetup
             return SetFileInformationByHandle(stream.SafeFileHandle,4,ref remove,1);
         }
 
-        private const string Predecessor="6.7.9";
+        private const string Predecessor="6.7.10";
 
         private static string BackupRoot(string directory)
         {
@@ -347,7 +347,7 @@ namespace OrbitSetup
         internal static bool Remove(string desktop,string directory)
         {
             bool restored;
-            return Remove(desktop,directory,Package.VerifyPrevious679,out restored);
+            return Remove(desktop,directory,Package.VerifyPreviousRelease,out restored);
         }
 
         internal static bool Remove(string desktop,string directory,Action<string> verify,out bool restored)

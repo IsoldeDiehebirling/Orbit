@@ -1,6 +1,6 @@
 'use strict';
 // The host owns cumulative counters. Keep at most one minute of measured
-// intervals in this sheet, and never persist application identities or rates.
+// intervals plus an optional comparison baseline. Nothing is persisted.
 window.PrismAppTraffic=({root,client,make,icon,label,post,schedule,action,canDiagnose})=>{
   const pane=make('dialog','pm-apptraffic');
   pane.setAttribute('aria-labelledby','at-title');
@@ -8,12 +8,13 @@ window.PrismAppTraffic=({root,client,make,icon,label,post,schedule,action,canDia
   const eye=glyph('M2 12Q12-3 22 12Q12 27 2 12ZM15 12a3 3 0 1 0-6 0 3 3 0 1 0 6 0');
   const covered=glyph('M3 3l18 18M9 5.2C14 3 19 7 22 12l-3 3.5M5 7.7 2 12q6 10 14.5 5.7M9 9a4 4 0 0 0 6 6');
   const pause=glyph('M8.75 5v14H6.5V5zM17.5 5v14h-2.25V5z'),play=glyph('M6.5 4.5v15l12-7.5z');
+  const inspectOld='<button type="button" class="at-old" hidden title="打开独立运行检查，只读核对本机启动项、Git 和代理环境变量">排查旧代理设置</button>';
   pane.innerHTML=`
     <header class="at-head">
       <h2 id="at-title" tabindex="-1" autofocus>应用流量</h2>
       <span class="at-status" role="status"></span>
       <div class="at-controls">
-        <button type="button" class="at-switch" aria-controls="at-detail">连接质量</button>
+        <button type="button" class="at-switch" aria-controls="at-detail">应用体检</button>
         <button type="button" class="at-mask" title="隐藏应用名" aria-label="隐藏应用名" aria-pressed="false">${eye}</button>
         <button type="button" class="at-pause">${pause}<span>暂停刷新</span></button>
         <button type="button" class="at-close" aria-label="关闭应用流量">${icon('close',16)}</button>
@@ -70,6 +71,23 @@ window.PrismAppTraffic=({root,client,make,icon,label,post,schedule,action,canDia
             <button class="at-edit" type="button">在规则编辑器中核对 ${icon('arrow',15)}</button>
           </section>
           <section class="at-quality" aria-label="应用 TCP 建连质量" hidden>
+            <div class="at-path">
+              <div class="at-pathline">
+                <div>
+                  <strong class="at-path-title"></strong>
+                  <span class="at-path-note"></span>
+                </div>
+                <button class="at-recheck" type="button" aria-controls="at-observation" aria-expanded="false" title="只对比星轨收到的新数据，不发起联网请求"></button>
+              </div>
+              <section id="at-observation" hidden aria-label="本次复测">
+                <strong class="at-result" role="status"></strong>
+                <span class="at-attempts"></span>
+                <span class="at-delta"></span>
+                <p class="at-tip"></p>
+                <button class="at-checklink" type="button" hidden></button>
+              </section>
+            </div>
+            <span class="at-window" hidden>本次会话累计</span>
             <div class="at-qstats"><span>成功次数<strong></strong></span><span>建连失败<strong></strong></span><span>成功平均耗时<strong></strong></span></div>
             <div class="at-reasons"></div>
             <section class="at-insight" aria-label="本次会话建连分析">
@@ -108,13 +126,14 @@ window.PrismAppTraffic=({root,client,make,icon,label,post,schedule,action,canDia
           </table>
           <p class="at-detail-note"></p>
         </section>
-        <div class="at-pick" hidden>${icon('pulse',28)}<p>选择应用查看速率和链路</p></div>
+        <div class="at-pick" hidden>${icon('pulse',28)}<strong hidden>应用没有出现？</strong><p>选择应用查看速率和链路</p>
+          <button class="at-guide" type="button" hidden>检查系统代理 ${icon('arrow',15)}</button>${inspectOld}</div>
       </div>
     </div>
     <div class="at-empty">
       <div class="at-orb">${icon('pulse',34)}</div>
       <strong role="status" aria-describedby="at-empty-note"></strong><p id="at-empty-note"></p>
-      <button class="at-next" type="button" hidden><span></span>${icon('arrow',16)}</button>
+      <button class="at-next" type="button" hidden><span></span>${icon('arrow',16)}</button>${inspectOld}
     </div>
     <footer class="at-footer">
       <div>${icon('shield',15)}<span>仅统计经过星轨的流量，同名程序合并。</span>
@@ -133,9 +152,9 @@ window.PrismAppTraffic=({root,client,make,icon,label,post,schedule,action,canDia
   const qNumbers=pane.querySelectorAll('.at-qstats strong'),qTotals=pane.querySelectorAll('.at-qtotal strong');
   const explanation=scope.textContent,baseNote=$('.at-footer span').textContent;
   const causes=[
-    ['timeout','连接超时','在「智能连接」对比线路，再用同一应用重试并核对新增失败。'],
+    ['timeout','连接超时','先复测同一操作。若仍超时，核对分流和当前线路，历史失败无法定位到某个节点。'],
     ['unreachable','无法连接','在「网络健康」核对本地网络，再检查分流规则是否匹配预期出口。'],
-    ['dns','DNS 解析','在「网络健康」查看「DNS 解析」，核对当前网络后按需检测解析。'],
+    ['dns','DNS 解析','核对当前网络，再到「网络健康」检测 DNS 解析。'],
     ['tls','TLS 握手','核对系统时间、服务域名和证书有效期，再重试原操作。'],
     ['other','其他失败','现有分类无法细分。请重试后核对相应时间的连接记录。']
   ];
@@ -148,11 +167,11 @@ window.PrismAppTraffic=({root,client,make,icon,label,post,schedule,action,canDia
   }
   function setQuality(on){
     quality=on;pane.dataset.quality=on?'1':'0';filters.hidden=!on;selectGroup('all');
-    label($('#at-title'),on?'连接质量':'应用流量');label(change,on?'应用流量':'连接质量');
-    $('.at-close').setAttribute('aria-label',on?'关闭连接质量':'关闭应用流量');
-    label($('.at-footer span'),on?'仅统计星轨 TCP 建连，同名程序合并。':baseNote);
-    label(scope,on?'按内核会话累计直连与代理的出站尝试，重启内核后清零。排除选路前失败、规则拒绝、主动取消和 UDP。平均耗时只含成功建连，包含拨号阶段的解析与握手。常用按至少 3 次尝试取前 5 名。需关注指至少 3 次尝试、2 次失败且失败占比不低于 20%。两组只含已识别应用。每 2 秒采样，新增计数仅覆盖最多 60 秒的连续采样，暂停后重新计算。建连记录不能反映页面加载或丢包。':explanation);
-    label($('.at-pick p'),on?'选择应用查看建连详情':'选择应用查看速率和链路');
+    label($('#at-title'),on?'应用体检':'应用流量');label(change,on?'应用流量':'应用体检');
+    $('.at-close').setAttribute('aria-label',on?'关闭应用体检':'关闭应用流量');
+    label($('.at-footer span'),on?'仅统计经过星轨的连接，同名程序合并。':baseNote);
+    label(scope,on?'实际路径按采样时的 TCP 连接和 UDP 映射统计。建连质量只计本次内核会话的 TCP 出站尝试，排除选路前失败、规则拒绝和主动取消。平均耗时含成功建连的解析和握手。常用按至少 3 次尝试取前 5 名。需关注指至少 3 次尝试、2 次失败且失败占比不低于 20%。两组只含已识别应用。每 2 秒采样，最近记录取连续的 60 秒以内。复测以点击前最后一次采样为起点，包含切回应用期间的累计增量。建连记录无法说明页面加载或丢包。':explanation);
+    resetObservation();
     main.setAttribute('aria-label',on?'TCP 建连总览和应用详情':'流量总览和应用详情');
     list.setAttribute('aria-label',on?'应用建连列表':'应用流量列表');
     trafficTotals.hidden=on;dialTotals.hidden=!on;dialPanel.hidden=!on;
@@ -204,7 +223,7 @@ window.PrismAppTraffic=({root,client,make,icon,label,post,schedule,action,canDia
     if(!uint(down+up)||!uint(live))return null;
     return {elapsed:m.elapsed,rows,down,up,live,total:down+up,attempts,opened,successMs};
   }
-  let enabled=false,canCenter=false,front=false,visible=false,restore=null,epoch=0,started=0,mode='',
+  let enabled=false,canCenter=false,canInspect=false,front=false,visible=false,restore=null,epoch=0,started=0,mode='',
     serial=0,pending=0,timer=0,masked=false,paused=false,liveOnly=false,selected=null,
     snapshot=null,intervals=[],options=[],elements=new Map(),background=false,resuming=false,nextRead=0;
   const available=()=>enabled&&front&&!!client.state&&!client.state.testing&&!client.state.parallel&&
@@ -308,10 +327,12 @@ window.PrismAppTraffic=({root,client,make,icon,label,post,schedule,action,canDia
   const attention=r=>r.id>=2&&r.attempts>=3&&r.failed>=2&&r.failed/r.attempts>=.2;
   function diagnosis(row,hits){
     if(row.id<2)return ['plain','合并统计','此处汇总了无法单独归属的连接。请从列表选择已识别的应用，分别核对。'];
-    if(!row.attempts)return ['plain','暂无 TCP 样本','可能仅有 UDP 流量。打开该应用的常用服务，再查看是否新增 TCP 尝试。'];
+    if(!row.attempts)return ['plain','暂无 TCP 样本',row.directUdp+row.proxyUdp?
+      '已看到 UDP 活动，暂时无法判断 TCP 建连质量。可在应用中打开新页面后复测。':
+      '请在应用中打开新页面。已有连接可能被复用，暂时无法判断 TCP 建连质量。'];
     const top=hits[0],low=row.attempts<3;
     if(!top)return low?['plain','样本较少','目前只有 '+row.attempts+' 次尝试，暂不判断连接稳定性。']:
-      ['good','本次建连均成功','若仍然加载缓慢，可在应用流量中核对实际链路和上下行速率。'];
+      ['good','本次建连均成功','若加载仍然缓慢，可在「应用流量」查看上下行速率。'];
     const n=row.dials[top[0]],tied=hits.filter(([key])=>row.dials[key]===n);
     const tone=attention(row)?'watch':'plain';
     if(low)return [tone,'样本较少 · '+row.failed+' 次失败','请重试常用操作，再对照新增尝试和失败次数。暂不判断连接稳定性。'];
@@ -330,17 +351,90 @@ window.PrismAppTraffic=({root,client,make,icon,label,post,schedule,action,canDia
       attempts+=point.attempts;failed+=point.failed;start=step.start;
     }
     const recent=$('.at-recent'),seconds=Number(((snapshot.elapsed-start)/1000).toFixed(1));
-    recent.hidden=!seconds||row.id<2;
+    recent.hidden=!!baseline||!seconds||row.id<2;
     label(recent,recent.hidden?'':(paused||background?'采样末段 ':'最近 ')+seconds+' 秒 · '+
       (attempts?'新增 '+attempts+' 次尝试，失败 '+failed+' 次':'无新增尝试'));
   }
+  // This comparison is passive. Keep only a counter baseline for the selected
+  // id, never a process name or a list of destinations. Unlike rate samples,
+  // cumulative counters remain comparable when focus moves to the target app.
+  const recheck=$('.at-recheck'),observation=$('#at-observation'),checkLink=$('.at-checklink');
+  const evidenceFor=key=>key==='dns'?'dns':key==='unreachable'?'network':key==='timeout'?'https':'';
+  const links={dns:'查看 DNS 排查依据',network:'查看本地网络依据',https:'核对当前线路',proxy:'检查系统代理'};
+  function healthLink(button,id,target){
+    button.hidden=!target||masked||id<2||!canDiagnose?.();
+    label(button,button.hidden?'':links[target]+' ›');
+    button.onclick=button.hidden?null:()=>{
+      if(!quality||!canDiagnose?.()||liveTarget()?.id!==id)return;
+      dismiss(false);action('health',{evidence:target});
+    };
+  }
+  let baseline=null;
+  function resetObservation(){
+    baseline=null;observation.hidden=true;$('.at-window').hidden=true;
+    $('.at-insight').hidden=false;checkLink.hidden=true;checkLink.onclick=null;
+    recheck.setAttribute('aria-expanded','false');label(recheck,'复测');
+    for(const item of observation.children)label(item,'');
+  }
+  function pathCounts(proxy,direct,format){
+    return [proxy?'代理 '+format(proxy):'',direct?'直连 '+format(direct):''].filter(Boolean).join(' · ');
+  }
+  function drawPath(row){
+    if(baseline&&(baseline.id!==row.id||masked||paused))resetObservation();
+    const activePath=pathCounts(row.proxyTcp+row.proxyUdp,row.directTcp+row.directUdp,n=>n+' 条');
+    const history=pathCounts(row.proxyDown+row.proxyUp,row.directDown+row.directUp,amount);
+    label($('.at-path-title'),activePath||'暂无活动连接');
+    label($('.at-path-note'),activePath?'经过星轨 · TCP '+(row.proxyTcp+row.directTcp)+' 条 · UDP '+(row.proxyUdp+row.directUdp)+' 条':
+      history?'本次会话 · '+history:'未观测到传输流量，无法确认路径');
+    recheck.hidden=row.id<2||masked;
+    recheck.disabled=paused||resuming;
+    if(!baseline)return;
+    const q=row.dials,base=baseline.dials,success=q.opened-base.opened;
+    const failed=causes.filter(([key])=>q[key]>base[key]);
+    const reasons=failed.map(([key,name])=>name+' '+(q[key]-base[key])+' 次').join('、');
+    const delta=pathCounts(row.proxyDown+row.proxyUp-baseline.proxy,row.directDown+row.directUp-baseline.direct,amount);
+    const seconds=Math.floor((snapshot.elapsed-baseline.elapsed)/1000);
+    let title='请切到应用，重试刚才的操作',tip='回到星轨即可查看新增流量和建连结果。复测不会主动联网。',target='';
+    if(reasons||success){
+      title=reasons?'复测中出现建连失败':'本段新增建连均成功';
+      tip=reasons?reasons+'。无法据此判断是哪条线路失败。':'若页面仍未加载，请检查应用或目标服务。';
+      if(failed.length===1){
+        target=evidenceFor(failed[0][0]);
+        if(!target)tip=reasons+'。'+failed[0][2];
+      }
+    }else if(delta){
+      title='已观察到新流量';tip='没有新增 TCP 尝试，可能复用了已有连接或使用了 UDP。';
+    }else if(seconds>=4){
+      title='暂未观察到新流量或 TCP 尝试';
+      tip='尝试刷新未缓存的内容，并核对应用自己的代理设置。没有新增记录也可能是应用空闲。';
+      if(!row.live)target='proxy';
+    }
+    healthLink(checkLink,row.id,target);
+    label($('.at-result'),title);
+    label($('.at-attempts'),reasons||success?'新增 TCP 成功 '+success+' 次 · 失败 '+(row.failed-baseline.failed)+' 次':'');
+    label($('.at-delta'),snapshot.elapsed>baseline.elapsed?'已观察 '+seconds+' 秒 · '+(delta||'暂无新增流量'):'从上次采样开始对比');
+    label($('.at-tip'),tip);
+    observation.dataset.tone=reasons?'watch':success?'good':'plain';
+  }
+  recheck.onclick=()=>{
+    const row=liveTarget();
+    if(!quality||!row||paused||resuming)return;
+    if(baseline){resetObservation();recentDials(row);return}
+    baseline={id:row.id,elapsed:snapshot.elapsed,failed:row.failed,dials:row.dials,
+      proxy:row.proxyDown+row.proxyUp,direct:row.directDown+row.directUp};
+    observation.hidden=false;$('.at-window').hidden=false;$('.at-insight').hidden=true;
+    label(recheck,'结束复测');recheck.setAttribute('aria-expanded','true');
+    drawPath(row);observation.scrollIntoView({block:'nearest'});
+  };
   function drawQuality(row){
     const q=row.dials,reasons=$('.at-reasons'),ratio=row.attempts?q.opened/row.attempts:null;
     const ring=$('.at-share');
+    ring.dataset.watch=attention(row)?'1':'0';
     label($('.at-volume'),freshness(row));
     ring.title='TCP 建连成功率 '+share(ratio);ring.setAttribute('aria-label',ring.title);
     label(ring.firstElementChild,share(ratio));ring.style.setProperty('--at-arc',(ratio||0)*360+'deg');
     [q.opened,row.failed,mean(q)].forEach((v,i)=>label(qNumbers[i],v));
+    drawPath(row);
     const hits=causes.filter(([k])=>q[k]>0).sort(([a],[b])=>q[b]-q[a]);
     reasons.replaceChildren();
     for(const [key,title] of hits){
@@ -351,14 +445,9 @@ window.PrismAppTraffic=({root,client,make,icon,label,post,schedule,action,canDia
     const [tone,summary,advice]=diagnosis(row,hits);
     $('.at-insight').dataset.tone=tone;label($('.at-summary'),summary);
     label($('.at-advice'),advice);recentDials(row);
-    const follow=$('.at-follow'),top=hits[0]?.[0],second=hits[1]?.[0];
-    const target=top==='dns'?'dns':top==='unreachable'?'network':'';
-    follow.hidden=!target||masked||row.id<2||row.attempts<3||!canDiagnose?.()||!!second&&q[top]===q[second];
-    label(follow,follow.hidden?'':target==='dns'?'查看 DNS 排查依据 ›':'查看本地网络依据 ›');
-    follow.onclick=follow.hidden?null:()=>{
-      if(!quality||!canDiagnose?.()||liveTarget()?.id!==row.id)return;
-      dismiss(false);action('health',{evidence:target});
-    };
+    const top=hits[0]?.[0],second=hits[1]?.[0];
+    const clearLead=row.attempts>=3&&(!second||q[top]!==q[second]);
+    healthLink($('.at-follow'),row.id,clearLead?evidenceFor(top):!row.attempts&&!row.live?'proxy':'');
     label($('.at-detail-note'),(row.id===0?'归属未核实。':row.id===1?'超过 128 个程序名，已合并。':'')+
       '仅衡量 TCP 建连，不代表服务响应或页面加载成功。');
   }
@@ -401,6 +490,7 @@ window.PrismAppTraffic=({root,client,make,icon,label,post,schedule,action,canDia
     refreshPlan(row);
     pick.hidden=!!row;card.hidden=!row;
     if(!row){
+      resetObservation();label($('.at-path-title'),'');label($('.at-path-note'),'');
       label($('#at-name'),'');$('#at-name').removeAttribute('title');
       $('.at-follow').onclick=null;$('.at-follow').hidden=true;
       $('.at-reasons').replaceChildren();label($('.at-advice'),'');label($('.at-summary'),'');label($('.at-recent'),'');
@@ -461,6 +551,32 @@ window.PrismAppTraffic=({root,client,make,icon,label,post,schedule,action,canDia
     }
     return el;
   }
+  function missingAdvice(){
+    const s=client.state;
+    if(['starting','closing','stopping','attention'].includes(s.tun?.phase))return '请先核对 TUN 状态，待网络稳定后在应用中打开新页面。';
+    if(s.tun?.active)return '星轨 TUN 已开启。请在应用里刷新页面，核对应用的独立代理设置和实际进程名。';
+    if(s.lease==='external')return '系统正使用其他代理。请核对系统代理以及应用自己的代理设置，再打开新页面。';
+    if(s.lease==='off')return '系统代理已关闭。请核对该应用是否单独指向星轨，再打开新页面。';
+    if(s.lease==='owned')return '星轨已接管系统代理，部分应用会使用独立设置。请在应用中打开新页面，并核对实际进程名。';
+    return '请核对系统代理和应用自己的代理设置，再打开新页面，按实际进程名查找。';
+  }
+  const guide=$('.at-guide');
+  function drawPick(){
+    const help=quality&&!masked&&!liveOnly&&group==='all'&&!!search.value.trim()&&!options.length;
+    pick.dataset.guide=help?'1':'0';$('.at-pick strong').hidden=!help;
+    guide.hidden=!help||!canDiagnose?.();
+    $('.at-pick .at-old').hidden=!help||!canInspect;
+    label($('.at-pick p'),help?(paused?'请先继续刷新。':missingAdvice())+' 未匹配的流量也可能归入「未识别应用」或「其他应用」。':
+      quality?'选择应用查看建连详情':'选择应用查看速率和链路');
+  }
+  guide.onclick=()=>{
+    if(!quality||!inSession()||masked||guide.hidden||pick.hidden||!canDiagnose?.())return;
+    dismiss(false);action('health',{evidence:'proxy'});
+  };
+  for(const button of pane.querySelectorAll('.at-old'))button.onclick=()=>{
+    if(!inSession()||!quality||masked||!canInspect||button.hidden||button.closest('[hidden]'))return;
+    dismiss(false);action('independence');
+  };
   function drawList(reset=false){
     if(!snapshot)return;
     const key=order.value,query=search.value.trim().toLowerCase();
@@ -486,8 +602,9 @@ window.PrismAppTraffic=({root,client,make,icon,label,post,schedule,action,canDia
     }
     noMatch.hidden=!!options.length;list.hidden=!options.length;
     if(!options.length)label(noMatch.firstElementChild,group==='common'&&!pool.length?'尚无尝试达到 3 次的已识别应用。':
-      group==='watch'&&!pool.length?'暂无已识别应用达到关注条件。可在统计说明中查看标准。':query?'没有匹配的应用':'当前没有活动连接');
-    drawDetail(snapshot.rows.get(selected));
+      group==='watch'&&!pool.length?'暂无已识别应用达到关注条件。可在统计说明中查看标准。':
+      query&&(liveOnly||group!=='all')?'当前筛选范围内没有匹配的应用':query?'没有匹配的应用':'当前没有活动连接');
+    drawPick();drawDetail(snapshot.rows.get(selected));
     if(reset)list.scrollTop=0;
     if(focused)(elements.get(selected)||search).focus({preventScroll:true});
   }
@@ -506,12 +623,23 @@ window.PrismAppTraffic=({root,client,make,icon,label,post,schedule,action,canDia
   }
   function showEmpty(title,note,target=''){
     main.hidden=true;empty.hidden=false;
+    $('.at-empty .at-old').hidden=true;
     label(empty.querySelector('strong'),title);label(empty.querySelector('p'),note);
     next.hidden=!target;next.dataset.target=target;
-    if(target)label(next.firstElementChild,target==='home'?'回到概览':'查看接管状态');
+    if(target)label(next.firstElementChild,target==='home'?'回到概览':target==='proxy'?'检查系统代理':'查看接管状态');
   }
   function statusText(text,state){
     status.dataset.state=state;label(status,text);
+  }
+  function drawNoRows(){
+    if(quality){
+      showEmpty('暂无建连记录',missingAdvice()+' 暂未看到经过星轨的应用流量，无法判断应用是否联网。',canDiagnose?.()?'proxy':'');
+      $('.at-empty .at-old').hidden=masked||!canInspect;
+      return;
+    }
+    const external=client.state?.lease==='external',off=client.state?.lease==='off';
+    showEmpty('暂无应用流量',external?'系统正在使用其他代理。经过星轨的连接会显示在这里。':'应用通过星轨建立连接后，这里会自动更新。',
+      canCenter&&(external||off)?'center':'');
   }
   function draw(){
     const any=!!snapshot?.rows.size;
@@ -520,9 +648,7 @@ window.PrismAppTraffic=({root,client,make,icon,label,post,schedule,action,canDia
     if(!any){
       for(const b of segments)label(b.firstElementChild,'');
       elements.clear();options=[];list.replaceChildren();drawDetail(null);selected=null;
-      const external=client.state?.lease==='external',off=client.state?.lease==='off';
-      showEmpty(quality?'暂无建连记录':'暂无应用流量',external?'系统正在使用其他代理。经过星轨的连接会显示在这里。':'应用通过星轨建立连接后，这里会自动更新。',
-        canCenter&&(external||off)?'center':'');
+      drawNoRows();
       return;
     }
     main.hidden=false;empty.hidden=true;
@@ -596,7 +722,11 @@ window.PrismAppTraffic=({root,client,make,icon,label,post,schedule,action,canDia
     if(!shown()){dismiss(false);return}
     const s=client.state,state=currentMode(s);
     if(mode===state&&(mode!=='live'||s.epoch===epoch&&s.startedAt===started)){
-      if(snapshot)refreshPlan(snapshot.rows.get(selected));
+      if(snapshot&&!snapshot.rows.size)drawNoRows();
+      else if(snapshot){
+        refreshPlan(snapshot.rows.get(selected));
+        if(!options.length)drawPick();
+      }
       return;
     }
     reset();mode=state;
@@ -614,7 +744,7 @@ window.PrismAppTraffic=({root,client,make,icon,label,post,schedule,action,canDia
   }
   function receive(m){
     if(m?.type==='windowState'){
-      enabled=m.appTraffic===true;canCenter=m.center===true;front=!m.hidden&&!m.compact&&!m.fullscreen;
+      enabled=m.appTraffic===true;canCenter=m.center===true;canInspect=m.localCheck===true;front=!m.hidden&&!m.compact&&!m.fullscreen;
       if(pane.open&&!shown())dismiss(false);
       return false;
     }
@@ -677,6 +807,9 @@ window.PrismAppTraffic=({root,client,make,icon,label,post,schedule,action,canDia
   next.onclick=()=>{
     if(!pane.open||!shown()||empty.hidden||next.hidden)return;
     const target=next.dataset.target;
+    if(target==='proxy'&&quality&&canDiagnose?.()&&inSession()){
+      dismiss(false);action('health',{evidence:'proxy'});return;
+    }
     if(target==='home'&&mode==='idle'||target==='center'&&canCenter&&inSession()){
       dismiss();action(target);
     }
@@ -686,7 +819,7 @@ window.PrismAppTraffic=({root,client,make,icon,label,post,schedule,action,canDia
     setQuality(!quality);card.scrollTop=main.scrollTop=0;
     if(snapshot){draw();drawList(true)}
   };
-  mask.onclick=()=>{privacy(!masked);drawList()};
+  mask.onclick=()=>{privacy(!masked);if(snapshot&&!snapshot.rows.size)drawNoRows();else drawList()};
   hold.onclick=()=>{
     if(!snapshot||!inSession())return;
     cancelRead();freeze(!paused);

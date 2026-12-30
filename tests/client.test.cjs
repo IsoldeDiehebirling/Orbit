@@ -44,7 +44,7 @@ function host(theme){
         const rollback=m.action==='previewRollback';
         send({type:'clientChanges',id:m.id,ticket:rollback?'old-A':'update-A',requestId:m.requestId,rollback,
           updated:Date.now()-(rollback?8.64e7:0),count:2048,skipped:2,reasons:['第 4 项 · 缺少必要字段','第 9 项 · 暂不支持该协议'],name:state.profiles[0].name,selected:rows[18].name,sameBody:false,
-          addedCount:7,removedCount:2,changedCount:3,
+          addedCount:7,removedCount:2,changedCount:3,policyReport:rollback?'':'策略组保留 3 / 3 个。',
           added:['东京 07','新加坡 05','香港 09','美国 12','英国 01'],removed:['德国 07','韩国 11'],
           changed:['高级 美国 03','日本 02 · 备用','香港 01']});
         answer();return;
@@ -62,6 +62,7 @@ function host(theme){
             selected:rows[18].name,reasons:Array.from({length:2047},(_,i)=>'第 '+(i+2)+' 项 · 与已有节点重复')});return;
         }
         send({type:'clientPreview',requestId:m.requestId,ticket:'new-A',name:m.name,count:2047,regions:8,skipped:1,selected:rows[18].name,
+          policyReport:'策略组保留 2 / 3 个，跳过 1 个。',
           remote:true,used:36*1024**3,total:200*1024**3,expire:Date.now()+8.64e8,protocols:[{kind:'ss',count:2047}],
           reasons:['第 21 项 · 名称可能包含敏感信息']});answer();return;
       case 'commitImport':
@@ -138,7 +139,7 @@ async function run(browser,width,height,theme,full){
     }),[]);
   };
   try{
-    await page.goto('https://orbit.local/index.html?v=6.7.10');await enterProfessional(page);
+    await page.goto('https://orbit.local/index.html?v=6.8.9');await enterProfessional(page);
     await page.waitForSelector('.client-idle #launchHero');
     await page.waitForFunction(()=>document.querySelector('#earth')?.dataset.ready);
     const startup=await page.evaluate(()=>sample.queue.slice(0,sample.queue.findIndex(m=>m.type==='ready')+1));
@@ -189,6 +190,7 @@ async function run(browser,width,height,theme,full){
     await click('clAccept');await page.waitForSelector('#clInspect:not([hidden])');
     assert.equal(await id('clAccept').textContent(),'保存订阅');
     assert.equal(await id('inspectName').textContent(),'旅行线路');assert.match(await id('inspectQuota').textContent(),/36 GB.*200 GB/);
+    assert.match(await id('inspectHelp').textContent(),/策略组保留 2 \/ 3 个，跳过 1 个/);
     assert.equal(await id('importUrl').inputValue(),'');assert.equal(await count('commitImport'),0);
     assert.equal((await state()).profiles.length,0);assert.equal(await id('inspectChoice').textContent(),'[高级] 美国 03');
     assert.match(await id('skipItems').textContent(),/第 21 项.*敏感信息/);
@@ -205,6 +207,7 @@ async function run(browser,width,height,theme,full){
     const cancels=await count('discard');
     await click('refreshProfile');await page.waitForSelector('#changeChoice:not([hidden])');
     assert.match(await id('changeGroups').textContent(),/另有 2 个/);
+    assert.match(await id('changeHelp').textContent(),/策略组保留 3 \/ 3 个/);
     assert.match(await id('skipItems').textContent(),/第 4 项.*缺少必要字段.*第 9 项/);
     assert.equal(await count('commitChanges'),0);await validate();await shot('versions');
     await click('clCancel');await page.waitForFunction(n=>sample.queue.filter(x=>x.action==='discard').length>n,cancels);

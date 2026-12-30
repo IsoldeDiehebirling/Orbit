@@ -263,9 +263,57 @@ namespace Orbit
             }
         }
 
+#if ORBIT_TUN_NATIVE || DESKTOP_RESUME_TEST
+        private volatile Session waitingForLogin;
+        private readonly Func<int,CancellationToken,Task> loginDelay=Task.Delay;
+
+        // A ready mixed listener at sign-in does not mean DHCP has finished.
+        // Wait only for local evidence; no listener check, DNS lookup, HTTPS
+        // request or lease transaction is retried. A changed OS generation
+        // cannot complete a pair even when the address is unchanged.
+        private async Task<long> WaitForLoginNetwork(Session s,string review,Func<bool> allowed)
+        {
+            using(var limit=CancellationTokenSource.CreateLinkedTokenSource(life,s.Token)){
+                limit.CancelAfter(36000);
+                var ct=limit.Token;
+                string last="";
+                long sequence=-1;
+                try{
+                    const int lastRead=20;
+                    for(int read=0;read<=lastRead+1;read++){
+                        ct.ThrowIfCancellationRequested();
+                        if(waitingForLogin!=s || !Live(s) || ended || exiting || s.Uncertain || NetworkSuspended(s))
+                            throw new OperationCanceledException();
+                        if(!allowed())throw new FormatException("登录授权或线路已变化，已跳过自动接管。");
+                        if(touchedProxy||proxy!="off"||lease.TakeoverKey("off")!=review)
+                            throw new FormatException("系统代理已变化，已保留现有设置。");
+                        long before=NetworkGeneration(s);
+                        string key=LoginUplink();
+                        ct.ThrowIfCancellationRequested();
+                        if(key==null)throw new FormatException("检测到活动隧道，已跳过自动接管。");
+                        if(before!=NetworkGeneration(s))key="";
+                        // A scheduled subscription refresh can borrow busy
+                        // without invalidating the selected profile. Let it
+                        // finish within this same window, then check again.
+                        if(key!=""&&key==last&&sequence==before&&Volatile.Read(ref busy)==0)return before;
+                        // DHCP can first succeed at the last scheduled read.
+                        // Allow one confirmation within the same deadline.
+                        if(read>lastRead||read==lastRead&&(key==""||last!=""))break;
+                        sequence=before;
+                        last=key;
+                        await loginDelay(key!=""?700:read<6?1000:2000,ct).ConfigureAwait(false);
+                    }
+                }catch(OperationCanceledException){
+                    if(!ct.IsCancellationRequested||life.IsCancellationRequested||s.Token.IsCancellationRequested)throw;
+                }
+                throw new FormatException("网络尚未就绪。联网后，请在首页重新连接。");
+            }
+        }
+#endif
+
         private async Task ResumeIndependent(bool resumeProxy,bool ruleConsent,Func<bool> stillAllowed)
         {
-            bool ok=false;
+            bool ok=false,ownsBusy=true,publishResult=true;
             string result="已恢复上次启动的配置。系统代理保持原状。";
             try {
                 State();
@@ -290,9 +338,49 @@ namespace Orbit
                     try{
                         var s=active;
                         if(s==null)throw new OperationCanceledException();
-                        await TakeoverChecked(s,"off",s.Epoch,options.Mode,s.Selected,true,ruleConsent,stillAllowed).ConfigureAwait(false);
+                        int generation=s.Epoch;
+                        string mode=options.Mode,selected=s.Selected,reviewed=null;
+#if ORBIT_TUN_NATIVE || DESKTOP_RESUME_TEST
+                        if(mode=="global"||mode=="rule"&&ruleConsent){
+                            var grant=stillAllowed;
+                            int listener=s.Port;
+                            long revision=s.Native.NetworkRevision;
+                            Func<bool> authorized=()=>grant!=null&&grant()&&!s.Updated&&s.Native.NetworkRevision==revision&&
+                                s.Epoch==generation&&options.Mode==mode&&s.Selected==selected&&s.Port==listener;
+                            if(!authorized())throw new FormatException("接管授权已撤销、过期或登录启动项已变化。");
+                            RequireProxyReady(s,generation,mode,selected);
+                            if(lease==null||touchedProxy||reconciledAtStartup||proxy!="off"||
+                                String.IsNullOrEmpty(reviewed=lease.TakeoverKey("off")))
+                                throw new FormatException("已有代理、自动配置或待处理记录，请在代理页核对。");
+                            // Release the foreground slot while waiting. A
+                            // user command or suspend clears waitingForLogin
+                            // irrevocably. Never release somebody else's slot
+                            // or emit a stale completion over their result.
+                            waitingForLogin=s;
+                            ownsBusy=false;
+                            work="";
+                            Interlocked.Exchange(ref busy,0);
+                            long network;
+                            try{
+                                State();
+                                network=await WaitForLoginNetwork(s,reviewed,authorized).ConfigureAwait(false);
+                            }finally{
+                                if(waitingForLogin==s&&Interlocked.CompareExchange(ref busy,1,0)==0){
+                                    ownsBusy=true;
+                                    work="start";
+                                }
+                                publishResult=ownsBusy&&waitingForLogin==s;
+                                waitingForLogin=null;
+                            }
+                            if(!publishResult)return;
+                            stillAllowed=()=>authorized()&&NetworkGeneration(s)==network;
+                            State();
+                        }
+#endif
+                        await TakeoverChecked(s,"off",generation,mode,selected,true,ruleConsent,stillAllowed,null,reviewed).ConfigureAwait(false);
                         result="已恢复上次的独立内核并接管系统代理。";
                     }catch(Exception error){
+                        if(!publishResult)return;
                         if(lease!=null && !ended)proxy=lease.Status;
                         result=(Live(active)?"独立内核已启动。":"")+"未能自动接管系统代理。"+Safe(error);
                         return;
@@ -302,9 +390,11 @@ namespace Orbit
             } catch (Exception e) {
                 result="未能恢复上次配置。"+Safe(e);
             } finally {
-                work="";
-                Interlocked.Exchange(ref busy,0);
-                if (!ended && !exiting) {
+                if(ownsBusy){
+                    work="";
+                    Interlocked.Exchange(ref busy,0);
+                }
+                if (publishResult && !ended && !exiting) {
                     State();
                     Result("startupResume",ok,result,"");
                 }

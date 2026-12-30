@@ -8,7 +8,7 @@ const {chromium}=require('../build/qa/node_modules/playwright-core');
 const root=path.resolve(__dirname,'..'), out=path.join(root,'build','checksqa');
 const first='[高级] 美国 03',backup='[高级] 日本 01',other='[高级] 香港 01';
 const custom='orbit-private-qa.example.org';
-const file='https://orbit.local/index.html?v=6.7.10';
+const file='https://orbit.local/index.html?v=6.8.9';
 const errors=[],blocked=[];
 fs.mkdirSync(out,{recursive:true});
 

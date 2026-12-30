@@ -1,25 +1,33 @@
-# 星轨 Orbit 6.7.10 · 澄境 2.5
+# 星轨 Orbit 6.8.9 · 澄境 3.0
 
 星轨是一款 Windows x64 桌面代理客户端。通过交互地球查看当前线路、连接状态和流量，按 `Ctrl+K` 快速选线。
 
-**[下载 Windows x64 安装包（.exe）](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v6.7.10/Orbit-6.7.10-Setup-x64.exe)**　·　[便携版 ZIP](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v6.7.10/Orbit-6.7.10-win-x64.zip)　·　[全部发布文件](https://github.com/IsoldeDiehebirling/Orbit/releases/tag/v6.7.10)
+**[下载 Windows x64 安装包（.exe）](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v6.8.9/Orbit-6.8.9-Setup-x64.exe)**　·　[便携版 ZIP](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v6.8.9/Orbit-6.8.9-win-x64.zip)　·　[全部发布文件](https://github.com/IsoldeDiehebirling/Orbit/releases/tag/v6.8.9)
 
 普通用户下载上面的安装包即可，无需安装 PowerShell 7 或自行编译。便携版请先完整解压，再打开其中的 `Orbit5.exe`。GitHub 自动生成的 Source code 归档仅适合开发者。
 
-![星轨 6.7.10 深色概览，展示线路、连接按钮和实时流量](docs/screenshots/orbit-6.7.10.png)
+![星轨 6.8.9 深色概览，展示线路、连接按钮和实时流量](docs/screenshots/orbit-6.8.9.png)
 
-上图为 6.7.10 演示数据。[首次使用界面](docs/screenshots/first679.png) · [使用指南](docs/星轨6.0使用指南.md) · [应用内更新](#软件更新) · [从源码构建](#构建)
+上图为 6.8.9 演示数据。[首次使用界面](docs/screenshots/orbit-6.8.9-first.png) · [使用指南](docs/星轨6.0使用指南.md) · [应用内更新](#软件更新) · [从源码构建](#构建)
 
 ## 本次更新
 
-- **关闭 Clash Verge 后也能连接。** 选好线路，在星轨概览点「连接」。Windows 已关闭手动代理但保留旧地址时，星轨能识别这一状态。需要处理旧记录时，归档和重新接管分开确认。
-- **更容易看懂连接状态。** 概览会区分「系统代理已开启」和通过 HTTPS 检查的「已连接」。切换网络或线路后，可点「复核」。
-- **检查旧代理依赖。** 独立运行检查增加旧端口转发和 DNS 线索。迁移助手可以选择本次断开时停用旧代理，防止退出后切回已关闭的端口。
-- **应用内更新。** 6.7.10 正式版支持选择 GitHub 官方源，修复部分 Windows 环境下读取更新清单时的 TLS 连接错误。
+| 想做的事 | 入口 |
+| --- | --- |
+| 第一次连接 | 添加订阅或本地配置后，在宽屏概览选择「帮我选线路」。预选最多 3 条候选，确认后测速。选定线路后点「连接」，再核对 Windows 代理设置。 |
+| 选择合适的出口 | 打开「连接工具 → 智能连接」，按日常、稳定或低延迟排序，也可限定收藏线路或地区。地区来自配置标注。 |
+| 应对主线故障 | 在「智能调度」选择同一订阅的备用线路并确认。默认仅切换一次。可另选本次会话持续守护，最多切换 3 次，每次切换后冷却 2 分钟。 |
+| 检查应用为何不通 | 打开「控制中心 → 应用流量 → 应用体检」，观察实际连接路径，重试后核对新增失败。看不到样本时先确认应用是否经过星轨。 |
+| 检查迁移冲突 | 导入预览会提示策略覆盖情况。主动打开「独立运行检查」还可核对常见自启动项、守护任务、环境变量与 Git 代理线索。 |
+| 切换连接方式 | 在概览点「…」，查看系统代理、仅内核和 TUN 的区别。普通系统代理无需另装 TUN 服务。 |
+
+澄境 3.0 统一了概览和专业视图的导航与外观。宽屏下将鼠标移到实时曲线，或聚焦后按左右方向键，即可查看样本。专业地图按需加载。已授权的登录恢复会等待本机网络就绪。
+
+[浅色概览](docs/screenshots/orbit-6.8.9-light.png) · [专业视图](docs/screenshots/orbit-6.8.9-pro.png) · [更新与回退说明](docs/星轨6.0使用指南.md) · [可选的 TUN 服务](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v6.8.9/Orbit-6.8.9-TUN-Service-x64.msi)
 
 ## 功能一览
 
-以下功能截图取自 6.0.0 演示环境，当前布局以 6.7.10 为准。
+以下功能截图取自 6.0.0 演示环境，当前布局以 6.8.9 为准。
 
 | 快速选线 | 控制中心 |
 | --- | --- |
@@ -35,7 +43,7 @@
 
 ## 获取源码
 
-[下载与安装包对应的完整源码](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v6.7.10/Orbit-6.7.10-source.zip) · [查看 v6.7.10 标签](https://github.com/IsoldeDiehebirling/Orbit/tree/v6.7.10)。仓库保留了依赖恢复脚本，标签源码与完整源码包的依赖布局详见下方构建说明。
+[下载与安装包对应的完整源码](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v6.8.9/Orbit-6.8.9-source.zip) · [查看 v6.8.9 标签](https://github.com/IsoldeDiehebirling/Orbit/tree/v6.8.9)。仓库保留了依赖恢复脚本，标签源码与完整源码包的依赖布局详见下方构建说明。
 
 需要 Windows 10 或 11 x64、.NET Framework 4.8 和 WebView2 Runtime。本次发布的程序和安装包未附 Windows Authenticode 代码签名。普通系统代理无需安装可选服务。
 
@@ -45,8 +53,8 @@
 
 1. 保留原先可用的客户端。星轨 5.x 和 6.x 共享 `%LOCALAPPDATA%\Orbit5`。先备份配置，确认旧星轨已正常退出。出现「并行只读」时，请从原窗口恢复代理、停止内核并正常退出，再开新版。
 2. 在「订阅 → 从 Clash Verge 导入」选择本机缓存。默认复制内容，保留 HTTPS 订阅来源需要逐条勾选。预览通过后再确认保存。导入不会开启定时更新。
-3. 在概览选线，点「连接」，核对线路和代理状态。打开线路下方的 ⓘ 或「设置 → 连接 → 独立运行检查」，核对 Windows 系统代理、监听端口和登录启动项。正式切换需要单独确认。保持同一时间只有一个客户端管理系统代理或 TUN。
-4. 退出时先恢复系统代理或按已确认的选择关闭代理，再停止内核。星轨不会替你退出其他客户端。需要换回旧版时请先退出新版本，再启动留存的旧客户端。切换版本的注意事项见[星轨 6.7.10 使用指南](docs/星轨6.0使用指南.md)。
+3. 在概览选线，点「连接」，核对线路和代理状态。打开连接状态旁的 ⓘ 或「设置 → 连接 → 独立运行检查」，核对 Windows 系统代理、监听端口和登录启动项。正式切换需要单独确认。保持同一时间只有一个客户端管理系统代理或 TUN。
+4. 退出时先恢复系统代理或按已确认的选择关闭代理，再停止内核。星轨不会替你退出其他客户端。需要换回旧版时请先退出新版本，再启动留存的旧客户端。切换版本的注意事项见[星轨 6.8.9 使用指南](docs/星轨6.0使用指南.md)。
 
 ## 过往版本 6.0.0 的变化
 
@@ -86,7 +94,7 @@
 
 ## 软件更新
 
-**已经使用在线更新的 6.x 用户**，打开「设置 → 软件更新 → 检查更新」，看到 6.7.10 后点「立即更新」。安装完成后可自行选择重启星轨的时间。重新打开时网络可能短暂中断。
+**已经使用在线更新的 6.x 用户**，打开「设置 → 软件更新 → 检查更新」，看到 6.8.9 后点「立即更新」。安装完成后可自行选择重启星轨的时间。重新打开时网络可能短暂中断。
 
 **6.7.9 及更早的 6.x 若显示「本机更新」**，先进入「更新来源」，粘贴下面的地址，再点「保存并检查」。
 
@@ -94,13 +102,13 @@
 https://raw.githubusercontent.com/IsoldeDiehebirling/Orbit/updates/stable6/latest.json
 ```
 
-如果旧客户端提示「无法读取发布清单」，可以直接[下载安装包](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v6.7.10/Orbit-6.7.10-Setup-x64.exe)，或用以下步骤在应用内完成离线升级。
+如果旧客户端提示「无法读取发布清单」，可以直接[下载安装包](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v6.8.9/Orbit-6.8.9-Setup-x64.exe)，或用以下步骤在应用内完成离线升级。
 
-1. 下载 [6.7.10 离线更新包](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v6.7.10/Orbit-6.7.10-Offline-Update.zip)。
-2. 把压缩包中的 `latest.json` 与 `Orbit-6.7.10-Setup-x64.exe` 一起解压到 `%LOCALAPPDATA%\Orbit5Updates\stable6`，不要多套一层目录。已有更高版本时请勿覆盖。
+1. 下载 [6.8.9 离线更新包](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v6.8.9/Orbit-6.8.9-Offline-Update.zip)。
+2. 把压缩包中的 `latest.json` 与 `Orbit-6.8.9-Setup-x64.exe` 一起解压到 `%LOCALAPPDATA%\Orbit5Updates\stable6`，不要多套一层目录。已有更高版本时请勿覆盖。
 3. 在「软件更新」中选择「更新来源 → 使用本机更新 → 保存并检查」，确认版本后点「立即更新」。
 
-**升级后**，没有保存过更新设置的 6.7.10 会从 GitHub 检查更新。已有来源会保留。要改用官方源，点「更新来源 → 使用 GitHub 官方源 → 保存并检查」。每天首次打开「概览」时，星轨会自动检查。安装需本人确认。5.x 用户请先用安装包升级。
+**升级后**，没有保存过更新设置的 6.8.9 会从 GitHub 检查更新。已有来源会保留。要改用官方源，点「更新来源 → 使用 GitHub 官方源 → 保存并检查」。每天首次打开「概览」时，星轨会自动检查。安装需本人确认。5.x 用户请先用安装包升级。
 
 发行者可使用 `& .\pack.ps1 -VerifyCore -PublishUpdate` 把批次签发到本机频道，或在已验收的批次上单独签发。详见[更新发布说明](updates/Publisher.md)。源码包仅含公钥。发布密钥独立保存在原发布账户的用户目录中。
 
@@ -109,11 +117,13 @@ https://raw.githubusercontent.com/IsoldeDiehebirling/Orbit/updates/stable6/lates
 - `Ctrl+K` 或 `/` 打开快速选线，可组合搜索地区、编号、传输、延迟、协议和订阅。方向键选择，回车确认，`Esc` 返回。在「全部线路」里，`Home` 和 `End` 可直接跳到首尾。
 - `Ctrl+1` 到 `Ctrl+4` 切换主要页面，`Ctrl+5` 打开专业视图，`Ctrl+6` 进入控制中心，`Ctrl+Shift+K` 打开全局快捷搜索，`Ctrl+,` 打开设置，`Ctrl+M` 切换迷你监控。地图起点支持地名、拼音和经纬度。右上角可切换浅色与深色，设置中可跟随系统。
 - 出发地标有「示例」时只用于展示。节点名称、地区示意和估算的出口城市都有对应提示。预选线路显示虚线，规则模式只标默认出口。监控曲线只使用实际采样，缺测会留空。
-- 从主界面侧栏进入「专业视图」。涉及上一代功能的[进阶操作说明](docs/星轨使用指南.md)、[功能与协议](docs/功能对照.md)和[监控说明](docs/机场监控.md)保留作参考。版本、安装路径和服务名以 6.7.10 指南为准。
+- 从主界面侧栏进入「专业视图」。涉及上一代功能的[进阶操作说明](docs/星轨使用指南.md)、[功能与协议](docs/功能对照.md)和[监控说明](docs/机场监控.md)保留作参考。版本、安装路径和服务名以 6.8.9 指南为准。
 
 ## 构建
 
 以下操作仅供开发者使用。GitHub 标签源码先执行依赖恢复。发布附件中的完整源码已包含这些数据和 Wintun，可跳过 `restore-dependencies.ps1`，按包内 README 构建。
+
+本标签源码含公开仓库的许可文件、演示图和依赖恢复脚本。独立源码附件与安装包使用相同的应用代码，保留构建时的依赖布局。部分历史说明沿用旧版文件名，请以本次发布页提供的源码附件为准。
 
 在源码目录中使用 PowerShell 7.2 或更高版本。首次构建先从上游获取指定的路由数据和 Wintun，随后下载兼容转发组件。脚本会核对这些输入的 SHA-256。常规构建使用 Windows 随附的 .NET Framework 编译器。
 

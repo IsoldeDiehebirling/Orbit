@@ -18,19 +18,34 @@ window.PrismSmart=({root,client,model,btn,make,icon,nice,action,notify,post,sche
   const hints={daily:'兼顾成功率、延迟和波动',stable:'优先成功率和低波动',fast:'优先较低的典型延迟'};
   const reasons={idle:'启动星轨内核后才能选择备用线路。',mode:'请选择规则或全局模式，并手动指定一条固定主线。',changed:'请先确认当前出口并应用待生效的配置。',dns:'请在网络设置中使用阿里公共 DNS 或 Cloudflare 加密 DNS。',proxy:'当前系统代理不归星轨管理，请先核对代理归属。',tun:'请先结束 TUN 或自检。',lan:'请先关闭局域网共享。',busy:'请等待正在进行的操作完成。',cooldown:'正在冷却，结束后可再次开启。'};
   const phases={armed:'正在守护',checking:'正在检测',switching:'切换中',verifying:'切换后复核',paused:'已暂停',switched:'已切换',error:'需要检查',cooldown:'冷却中'};
-  let shown=false,mode='daily',tab='rank',restore=null,sig='',stamp='',draft=[],proposal='',query='',timer=0,pending=null,limit=5,more=false;
+  // Consent lives in the native session. Keep only an unsubmitted choice here.
+  let sessionGuard=false,guardTimer=0,observedGuard=null,observedAt=0;
+  function observeGuard(x){
+    if(observedGuard!==x){observedGuard=x;observedAt=performance.now()}
+  }
+  function coolingLabel(node,ms){
+    if(!Number.isFinite(ms)||ms<=0)return;
+    const until=observedAt+Math.min(120000,ms);
+    const tick=()=>{
+      const sec=Math.max(0,Math.ceil((until-performance.now())/1000));
+      node.textContent=sec?'冷却 '+Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0'):'等待确认';
+      if(sec)guardTimer=setTimeout(tick,1000);
+    };
+    tick();
+  }
+  let shown=false,mode=ranker.preferences().mode,tab='rank',restore=null,sig='',stamp='',draft=[],proposal='',query='',timer=0,pending=null,limit=5,more=false;
   const available=()=>{const s=client.state;return !!(shown&&s&&!s.parallel&&!s.runtimeMissing&&!s.libraryClosed&&!s.readOnly&&!s.testing&&!s.fault&&!client.private&&!s.private&&s.profiles?.length)};
   const identity=s=>JSON.stringify([s.epoch,s.running,s.mode,s.lease,s.applied?.dns,s.tun?.active,s.profileId,s.selected,s.defaultTarget,s.route,s.defaultPath,s.changedProfile,s.networkRecovery?.generation,s.profiles.map(p=>[p.id,p.revision,p.updated])]);
   const trend=window.PrismTrend({body,foot,el,button,glyph,model,read,nice,lineCheck,compare,
     activity:()=>{dismiss(false);action('activity',{dataset:{kind:'1'}})},
     showHealth:()=>{dismiss(false);action('health')}});
   for(const [key,label] of [['rank','线路推荐'],['trend','线路趋势'],['guard','智能调度']]){
-    const b=button('tab',label,()=>{if(tab!==key){tab=key;draw(true);body.scrollTop=0}});
+    const b=button('tab',label,()=>{if(tab!==key){tab=key;sessionGuard=false;draw(true);body.scrollTop=0}});
     b.dataset.tab=key;tabs.append(b);
   }
   box.append(head,tabs,body,foot);root.append(box);
   function dismiss(back=true){
-    clearInterval(timer);timer=0;trend.reset();
+    clearInterval(timer);timer=0;clearTimeout(guardTimer);sessionGuard=false;trend.reset();
     if(box.open)box.close();
     body.replaceChildren();foot.replaceChildren();draft=[];proposal=query=stamp=sig='';more=false;limit=5;
     if(back&&restore?.isConnected)restore.focus({preventScroll:true});
@@ -63,7 +78,8 @@ window.PrismSmart=({root,client,model,btn,make,icon,nice,action,notify,post,sche
     dismiss(false);action('pick',{dataset:{key:r.row.key}});
   }
   function compare(){
-    dismiss();lineCheck.open(true);
+    const scoped=tab!=='trend';
+    dismiss();lineCheck.open(true,scoped);
   }
   function reasonFor(best,rows){
     const active=rows.find(v=>v.row.active&&v.eligible);
@@ -75,15 +91,44 @@ window.PrismSmart=({root,client,model,btn,make,icon,nice,action,notify,post,sche
     }
     return best.ok+' 次检测通过 · '+hints[mode];
   }
-  function renderRank(data){
-    const {best,rows,source,ready}=data;
+  function changePreference(change){
+    if(!available()||!box.open)return;
+    if(!ranker.setPreferences(change))notify('本次偏好仅在当前窗口有效。','warn');
+    mode=ranker.preferences().mode;
+    draft=[];proposal=query='';limit=5;
+    draw(true);body.scrollTop=0;
+    body.querySelector(change.mode?'.sm-mode[aria-pressed=true]':'.sm-scope')?.focus({preventScroll:true});
+    schedule('smart');
+  }
+  function renderPreferences({scope}){
+    const bar=el('div','preferences');
     const choices=el('div','choices');choices.setAttribute('role','group');choices.setAttribute('aria-label','评分偏好');
     for(const [k,n] of Object.entries(modes)){
-      const b=button('mode',n,()=>{mode=k;draw(true);body.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true})});
+      const b=button('mode',n,()=>{if(mode!==k)changePreference({mode:k})});
       b.setAttribute('aria-pressed',String(k===mode));b.title=hints[k];choices.append(b);
     }
-    body.append(choices);
+    const label=el('label','range','选线范围'),pick=el('select','scope'),group=el('optgroup','areas');
+    group.label='固定地区';pick.setAttribute('aria-label','选线范围');
+    for(const entry of ranker.options()){
+      const option=el('option','region',entry.label+' · '+entry.count);
+      option.value=entry.value;option.selected=entry.value===scope;
+      (['all','favorites'].includes(entry.value)?pick:group).append(option);
+    }
+    if(group.childElementCount)pick.append(group);
+    pick.value=scope;
+    pick.onchange=()=>{if(pick.isConnected&&pick.value!==scope)changePreference({scope:pick.value})};
+    label.append(pick);bar.append(choices,label);body.append(bar);
+    const hint=scope==='favorites'?'只推荐用星标固定的线路。':
+      scope!=='all'?'仅按线路标注的地区推荐，不跨区。实际出口以连接后为准。':'';
+    const active=client.state.standby?.enabled?'偏好不会更改已开启的守护。':'';
+    if(hint||active)body.append(el('p','scopehint',hint+active));
+  }
+  function renderRank(data){
+    const {best,rows,source,ready,scope,scopeCount}=data;
+    renderPreferences(data);
     const measured=rows.filter(x=>x.samples>0);
+    const empty=!scopeCount&&!data.paused;
+    const needFavorite=empty&&scope==='favorites';
     if(best){
       const c=hero(best.row.active?'当前线路 · 推荐保留':'推荐线路 · '+best.row.source,titleFor(best.row),reasonFor(best,rows),best.score,'pulse');
       const stats=el('div','metrics');
@@ -92,7 +137,8 @@ window.PrismSmart=({root,client,model,btn,make,icon,nice,action,notify,post,sche
       }
       c.append(stats);
     }else{
-      hero(hints[mode],measured.length?'暂无可靠推荐':'先做一次三轮对比',measured.length?(data.note||'本次样本不足，或线路未达到推荐条件。'):'选几条常用线路，点「开始检测」。测完会列出推荐顺序，当前连接保持不变。',null,'pulse');
+      const heading=data.paused?'暂时无法评分':needFavorite?'还没有可用收藏':empty?'暂无可选线路':measured.length?'暂无可靠推荐':'先做一次三轮对比';
+      hero(hints[mode],heading,data.note||'选择几条线路，完成三轮检测后再看评分。当前连接保持不变。',null,needFavorite?'star':'pulse');
     }
     const meta=el('div','legend');meta.append(el('strong','source',source||'本机实测'),el('span','count',ready+' 条符合推荐条件'));body.append(meta);
     for(const item of measured.slice(0,limit)){
@@ -108,8 +154,18 @@ window.PrismSmart=({root,client,model,btn,make,icon,nice,action,notify,post,sche
     disclosure.open=more;disclosure.ontoggle=()=>{if(disclosure.isConnected)more=disclosure.open};
     disclosure.append(summary,el('p','detail','只比较本机测量。优先使用 5 分钟内同批优选结果，历史取当前配置最近 24 小时，最近一次需在 15 分钟内。分数参考成功率、典型延迟、波动和高延迟，不代表带宽、丢包率或游戏体验。'));
     body.append(disclosure);
-    const go=button('primary',measured.length?'重新对比':'选择线路测速',compare);go.disabled=!lineCheck.available()||model().busy;
-    foot.append(el('span','note',best?'按当前模式使用，切换前会请你确认':'测速前可调整线路和站点'),go);
+    if(empty&&scope!=='all'){
+      const edit=button('primary',needFavorite?'去收藏线路':'调整范围',()=>{
+        if(needFavorite){dismiss(false);action('allRoutes');return}
+        const select=body.querySelector('.sm-scope');select.focus();
+        try{select.showPicker?.()}catch{}
+      });
+      foot.append(el('span','note','更改范围不会切换当前线路'),edit);
+    }else{
+      const go=button('primary',measured.length?'重新对比':'选择线路测速',compare);
+      go.disabled=!lineCheck.available()||data.paused||!scopeCount;
+      foot.append(el('span','note',best?'切换前会请你确认':'测速期间保持当前连接'),go);
+    }
   }
   function candidates(s){
     const m=model(),revision=s.profiles?.find(x=>x.id===s.profileId)?.revision;
@@ -130,7 +186,7 @@ window.PrismSmart=({root,client,model,btn,make,icon,nice,action,notify,post,sche
         draft=[];proposal='';draw(true);notify('评分已变化，请重新核对调度顺序。','warn');return;
       }
       const [r,b]=ordered;
-      Object.assign(msg,{smart:true,firstProfile:r.id,firstNode:r.name,firstRevision:r.revision,
+      Object.assign(msg,{smart:sessionGuard?'session':true,firstProfile:r.id,firstNode:r.name,firstRevision:r.revision,
         secondProfile:b?.id||'',secondNode:b?.name||'',secondRevision:b?.revision||0});
     }else if(!x.enabled||!x.smart||which!=='stop')return;
     pending={s,until:Date.now()+35000};draw(true);post(msg);
@@ -142,25 +198,40 @@ window.PrismSmart=({root,client,model,btn,make,icon,nice,action,notify,post,sche
     const note=waiting?'换网检查中，等待网络稳定。':reasons[x?.smartReason]||'当前运行环境暂不支持智能守护。';
     const names=['当前主线','第一备线','第二备线'];
     const block=el('section','flow'),headline=el('div','headline'),path=el('div','path');
-    const status=light?phases[x.phase]||'正在守护':on?'备用线路已开启':ready?'待确认':'仅预览';
-    headline.append(glyph('branches',19),el('strong','headname','智能守护'),el('span','phase',status));
-    block.dataset.state=light?'on':ready?'ready':'hold';
+    const status=light?phases[x.phase]||'正在守护':on?'备用线路已开启':ready&&canPlan?'待确认':'仅预览';
+    const phase=el('span','phase',status);
+    if((light&&x.phase==='cooldown')||(!on&&x?.smartReason==='cooldown'))coolingLabel(phase,light?x.remainingMs:x.smartRemainingMs);
+    headline.append(glyph('branches',19),el('strong','headname','智能守护'),phase);
+    block.dataset.state=light?'on':ready&&canPlan?'ready':'hold';
     block.append(headline,path,el('p','explain',on&&!light?'请到「备用线路」中查看已授权的任务。':
-      '主线连续两轮双站检测都失败时，依次检查备线。切换到首条双站都通过的线路，再复核一次。'));
+      light?'只使用已确认的线路。更改推荐偏好不会改变本次授权。':
+      '主线连续两轮都无法访问两个检测站点时，按顺序验证备线。切换到首条双站都通过的线路后，再复核一次。'));
+    if(light){
+      const track=el('div','runtime'),count=el('span','progress');
+      track.append(el('strong','term',x.continuous?'本次持续守护':'仅切换一次'));
+      if(x.continuous){
+        const done=Math.min(3,Math.max(0,Number(x.transfers)||0));
+        for(let i=0;i<3;i++){const step=el('i','step');step.dataset.done=String(i<done);count.append(step)}
+        count.setAttribute('aria-hidden','true');
+        track.append(count,el('span','limit','已切换 '+done+' / 3 次'));
+      }
+      block.append(track);
+    }
     body.append(block);
     if(!ready&&!on)body.append(el('p','status',note));
-    if(x?.detail)body.append(el('p','status',x.detail));
+    if(ready&&!canPlan)body.append(el('p','status',model().loading?'正在读取可用线路…':'当前订阅没有其他可用备线。'));
+    if(x?.detail){const detail=el('p','status',x.detail);detail.setAttribute('role','status');body.append(detail)}
     const score=new Map(data.rows.filter(i=>i.eligible).map(i=>[i.row.key,i]));
     function renderPath(){
       path.replaceChildren();
-      const active=model().current;
-      const selected=on?(x.choices||[]).map(c=>({name:c.node})):draft.map(k=>rows.find(r=>r.key===k));
+      const active=light?{name:s.selected}:model().current;
+      const selected=on?(x.choices||[]).filter(c=>!light||c.node!==s.selected).map(c=>({name:c.node})):draft.map(k=>rows.find(r=>r.key===k));
       [active||{name:s.selected},selected[0],selected[1]].forEach((r,i)=>{
         const tile=el('div','tile'),id=el('span','position',names[i]);
-        const name=r?.name,main=el('strong','node',name?(nice(name)||name):i===2?'可选':i?'未选择':'未指定');
+        const name=r?.name,main=el('strong','node',name?(nice(name)||name):on&&i?'—':i===2?'可选':i?'未选择':'未指定');
         if(name)main.title=name;
         const value=score.get(r?.key);
-        const detail=value?value.score+' 分 · '+value.delay+' ms':i===0?(s.mode==='rule'?'规则模式':s.mode==='direct'?'直连模式':'全局模式'):name?(on?'已授权':'手动选择'):i===2?'第一条未通过时':'优先验证';
+        const detail=value?value.score+' 分 · '+value.delay+' ms':i===0?(s.mode==='rule'?'规则模式':s.mode==='direct'?'直连模式':'全局模式'):name?(on?'已授权':'手动选择'):on?'未使用':i===2?'第一条未通过时':'优先验证';
         tile.dataset.kind=i===0?'main':name?'reserve':'empty';
         tile.append(id,main,el('small','stat',detail));path.append(tile);
       });
@@ -168,7 +239,22 @@ window.PrismSmart=({root,client,model,btn,make,icon,nice,action,notify,post,sche
     renderPath();
     if(canPlan){
       const input=el('input','search'),list=el('div','list'),bar=el('div','tools'),hint=el('p','hint');
-      const pick=button('primary','核对并开启',()=>send('arm'));
+      if(ready){
+        const term=el('div','tenure'),controls=el('div','duration');
+        controls.setAttribute('role','group');controls.setAttribute('aria-label','守护方式');
+        for(const [key,label] of [['once','仅切换一次'],['session','持续守护']]){
+          const pickTerm=button('period',label,()=>{
+            sessionGuard=key==='session';draw(true);
+            body.querySelector('.sm-period[aria-pressed="true"]')?.focus({preventScroll:true});
+          });
+          pickTerm.dataset.period=key;pickTerm.disabled=!!pending;
+          pickTerm.setAttribute('aria-pressed',String((key==='session')===sessionGuard));controls.append(pickTerm);
+        }
+        term.append(controls,el('p','explain',sessionGuard?'最多切换 3 次，每次冷却 2 分钟。原主线排到末尾，复核异常即停止。':'首次切换并复核后结束。手动换线或退出星轨即撤销授权。'));
+        body.append(term);
+      }
+      const pick=button('primary',sessionGuard?'核对持续守护':'核对并开启',()=>send('arm'));
+      pick.setAttribute('aria-haspopup','dialog');
       const compareLines=button('measure','三轮对比',compare);
       compareLines.disabled=!lineCheck.available()||model().busy;
       const suggest=button('suggest','按实测排序',()=>{
@@ -184,7 +270,7 @@ window.PrismSmart=({root,client,model,btn,make,icon,nice,action,notify,post,sche
       const expired=!!proposal&&proposal!==planKey(plan);
       if(expired||draft.some(k=>!rows.some(r=>r.key===k))){draft=[];proposal=''}
       const paint=()=>{
-        const y=list.scrollTop;list.replaceChildren();renderPath();
+        const y=body.scrollTop;list.replaceChildren();renderPath();
         const matches=rows.filter(r=>r.name.toLowerCase().includes(query.toLowerCase())).sort((a,b)=>
           Number(b.name.toLowerCase()===query.toLowerCase())-Number(a.name.toLowerCase()===query.toLowerCase())||
           (draft.includes(a.key)?draft.indexOf(a.key):2)-(draft.includes(b.key)?draft.indexOf(b.key):2)||(score.get(b.key)?.score??-1)-(score.get(a.key)?.score??-1));
@@ -192,7 +278,9 @@ window.PrismSmart=({root,client,model,btn,make,icon,nice,action,notify,post,sche
           const pos=draft.indexOf(r.key),b=button('option','',()=>{
             if(pos<0&&draft.length>=2)return;
             proposal='';if(pos>=0)draft.splice(pos,1);else draft.push(r.key);
-            paint();const choice=list.querySelector('[data-line="'+r.key+'"]');if(choice){choice.focus({preventScroll:true});if(pos<0)list.scrollTop=0}
+            paint();
+            const choice=[...list.children].find(o=>o.dataset.line===r.key);
+            if(choice){choice.focus({preventScroll:true});choice.scrollIntoView({block:'nearest'})}
           });
           b.dataset.line=r.key;b.setAttribute('aria-pressed',String(pos>=0));b.title=r.name;
           b.disabled=!!pending||pos<0&&draft.length>=2;
@@ -202,23 +290,24 @@ window.PrismSmart=({root,client,model,btn,make,icon,nice,action,notify,post,sche
         }
         if(!matches.length)list.append(el('p','detail','未找到可用的备用线路。'));
         if(matches.length>40)list.append(el('p','detail','显示前 40 条，输入名称可缩小范围。'));
-        list.scrollTop=y;
-        hint.textContent=proposal?modes[mode]+'偏好 · '+data.source+'。第二备线分差在 4 分内时，优先选择与第一备线不同地区的线路。':
+        body.scrollTop=y;
+        const scope=data.scope&&data.scope!=='all'?'建议和对比仅限「'+data.scopeLabel+'」，可手选同订阅其他备线。':'';
+        hint.textContent=scope+(proposal?modes[mode]+'偏好 · '+data.source+'。第二备线分差在 4 分内时，优先选择与第一备线不同地区的线路。':
           draft.length===2?'已选两条。点击已选线路可移除，也可以交换顺序。':
           draft.length?'可以再选一条，也可以只保留一条。':expired?'实测数据已更新，请重新选择。':
-          plan.length?'按实测生成建议，或依次点选一至两条备线。':'暂无足够的同订阅实测数据，可手动选择一至两条备线。';
+          plan.length?'按实测生成建议，或依次点选一至两条备线。':'暂无足够的同订阅实测数据，可手动选择一至两条备线。');
         flip.disabled=draft.length!==2||!!pending;
         pick.disabled=!ready||!!pending||model().busy||!draft.length;
       };
-      input.oninput=()=>{query=input.value;list.scrollTop=0;paint()};paint();body.append(bar,hint,input,list);
-      if(ready)foot.append(el('span','note','仅本次会话 · 双站检测需另行确认'),pick);
+      input.oninput=()=>{query=input.value;paint()};paint();body.append(bar,hint,input,list);
+      if(ready)foot.append(el('span','note',sessionGuard?'仅本次会话 · 最多切换 3 次':'仅此一次 · 需要本机确认'),pick);
     }
     if(light){
       const b=button('secondary','停止守护',()=>send('stop'));b.disabled=!!pending;
       foot.append(el('span','note',x.phase==='verifying'?'停止复核将保留新线路':'停止后不再自动切换'),b);
     }else if(!ready||!canPlan){
-      const key=on?'standby':x?.smartReason==='proxy'?'center':x?.smartReason==='dns'?'editNetwork':waiting?'health':'settings';
-      const label={standby:'查看备用线路',center:'接管与诊断',editNetwork:'网络设置',health:'网络健康',settings:'打开设置'};
+      const key=on?'standby':x?.smartReason==='proxy'?'center':x?.smartReason==='dns'?'editNetwork':waiting?'health':ready?'routes':'settings';
+      const label={standby:'查看备用线路',center:'接管与诊断',editNetwork:'网络设置',health:'网络健康',settings:'打开设置',routes:'查看线路'};
       foot.append(el('span','note',canPlan?'预览不会启用守护，关闭后清空':'不会自动修改系统代理或 DNS'),button('secondary',label[key],()=>{dismiss(false);action(key)}));
     }
     if(pending)foot.querySelector('.sm-note').textContent='等待本机确认…';
@@ -226,27 +315,30 @@ window.PrismSmart=({root,client,model,btn,make,icon,nice,action,notify,post,sche
   function draw(force=false){
     if(!available()){if(box.open)dismiss(false);return}
     const s=client.state,x=s.standby,now=identity(s);
-    if(now!==stamp||x?.enabled){draft=[];proposal=query='';stamp=now}
-    if(pending&&(pending.s!==s||Date.now()>pending.until))pending=null;
+    observeGuard(x);
+    if(now!==stamp||x?.enabled){draft=[];proposal=query='';stamp=now;sessionGuard=false}
+    if(pending&&(pending.s!==s||Date.now()>pending.until)){pending=null;sessionGuard=false}
+    if(x?.smartReason!=='ready'||['waiting','checking'].includes(s.networkRecovery?.phase))sessionGuard=false;
     box.dataset.page=tab;
     if(tab==='trend'){
       for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.tab===tab));
-      sig='';trend.draw(s,now,force);return;
+      clearTimeout(guardTimer);sig='';trend.draw(s,now,force);return;
     }
     trend.reset();
     const data=ranker.rank(mode),plan=tab==='guard'?window.PrismScore.plan(data,candidates(s)):[];
-    const next=JSON.stringify([stamp,tab,mode,model().busy,model().loading,!!pending,
+    const next=JSON.stringify([stamp,tab,mode,data.scope,data.scopeCount,model().busy,model().loading,!!pending,
       tab==='rank'?[data.source,data.ready,data.note,data.best?.row.key,data.rows.filter(v=>v.samples>0).map(v=>[v.row.key,v.at,v.score,v.eligible,v.reason,v.row.active])]:
-      [x?.smartReason,x?.enabled,x?.phase,x?.smart,x?.detail,x?.choices,s.networkRecovery?.phase,model().rows.length,planKey(plan),data.source,data.rows.filter(v=>v.eligible).map(v=>[v.row.key,v.score,v.delay])]]);
+      [sessionGuard,x?.smartReason,x?.enabled,x?.phase,x?.smart,x?.continuous,x?.transfers,x?.detail,x?.choices,s.networkRecovery?.phase,model().rows.length,planKey(plan),data.source,data.rows.filter(v=>v.eligible).map(v=>[v.row.key,v.score,v.delay])]]);
     if(!force&&sig===next)return;
-    const top=body.scrollTop,listTop=body.querySelector('.sm-list')?.scrollTop||0,active=document.activeElement,wasSearch=active?.classList.contains('sm-search');
-    sig=next;body.replaceChildren();foot.replaceChildren();
+    const top=body.scrollTop,active=document.activeElement,wasSearch=active?.classList.contains('sm-search');
+    clearTimeout(guardTimer);sig=next;body.replaceChildren();foot.replaceChildren();
     for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.tab===tab));
     if(tab==='rank')renderRank(data);else renderGuard(s,x,data,plan);
-    body.scrollTop=top;if(listTop&&body.querySelector('.sm-list'))body.querySelector('.sm-list').scrollTop=listTop;
+    body.scrollTop=top;
     if(wasSearch)body.querySelector('.sm-search')?.focus({preventScroll:true});
   }
   function sync(enabled){
+    observeGuard(client.state?.standby);
     shown=enabled;entry.toggleAttribute('hidden',!available());
     const armed=client.state?.standby?.smart&&client.state.standby.enabled?'1':'0';
     if(entry.dataset.armed!==armed)entry.dataset.armed=armed;

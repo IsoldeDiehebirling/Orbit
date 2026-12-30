@@ -24,6 +24,7 @@ const OrbitClient = (() => {
   const coverage=m=>{
     const lines=[];
     if(Number.isInteger(m.available))lines.push('内置引擎支持 '+m.available+' / '+m.count+' 个节点'+(m.available<m.count?'，可在节点列表查看受限原因。':'。'));
+    if(m.policyReport)lines.push(m.policyReport);
     const r=m.routeInfo;
     if(r?.total)lines.push(r.usable?'含 '+r.total+' 条订阅规则，可在「网络与规则」中选择启用。':'订阅规则不完整，暂不可启用。'+(r.warnings?.[0]||''));
     return lines.length?lines.join('\n')+'\n':'';

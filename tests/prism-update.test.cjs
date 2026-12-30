@@ -3,7 +3,7 @@
 const {launch,open,shot,click,assert}=require('./prism-host.cjs');
 let checks=0;
 const ok=(a,msg)=>{assert.ok(a,msg);checks++},eq=(a,b,msg)=>{assert.deepEqual(a,b,msg);checks++};
-const base={current:'6.7.10',phase:'available',version:'6.7.11',title:'本次更新',bytes:47860213,official:'https://example.invalid/stable6/latest.json',
+const base={current:'6.8.9',phase:'available',version:'6.8.10',title:'本次更新',bytes:47860213,official:'https://example.invalid/stable6/latest.json',
   notes:['优化地球旋转时的流畅度','切换线路时保留当前搜索结果','修复深色外观下部分文字对比度偏低的问题'],
   received:0,published:'2026-12-30T09:05:00Z',lastChecked:'2026-12-30 17:06',url:'',offer:false,message:''};
 const send=(p,m)=>p.evaluate(m=>window.qa.send(m),m);

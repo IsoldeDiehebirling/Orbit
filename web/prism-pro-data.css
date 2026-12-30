@@ -22,7 +22,7 @@ body.prism-ready[data-pro-ui="1"] #shell {
     --pd-radius:var(--pp-round);
     --pd-gap:clamp(11px,1.55vh,18px);
     --pd-edge:var(--pp-edge);
-    --pd-tile:linear-gradient(128deg,light-dark(#ffffff63,#a3bfff08),transparent 65%),var(--pp-card);
+    --pd-tile:linear-gradient(128deg,light-dark(#ffffff63,#a3bfff08),transparent 65%),var(--pp-panel);
     --pd-lift:var(--pp-lift);
     --pd-height:clamp(34px,4.5vh,40px);
     & :is(.cn-head,.an-heading) {
@@ -64,13 +64,14 @@ body.prism-ready[data-pro-ui="1"] #shell {
         white-space:nowrap;
       }
       & button[aria-pressed=true] {
-        background:light-dark(white,#424d63);
+        background:light-dark(white,#384869);
         color:var(--pp-ink);
         border-color:var(--pd-edge);
         box-shadow:var(--pd-lift);
         font-weight:630;
       }
-      & button:not([aria-pressed=true]):enabled:hover { color:var(--pp-blue); background:var(--pt-tint) }
+      & button:not([aria-pressed=true]):enabled:hover { color:var(--pp-blue); background:var(--pp-hover) }
+      & button:focus-visible { outline:2px solid var(--pp-blue);outline-offset:1px }
     }
     & :is(.cn-value,.an-value) {
       margin-block:5px;
@@ -105,29 +106,29 @@ body.prism-ready[data-pro-ui="1"] #shell {
     gap:var(--pd-gap);
     grid-template-columns:minmax(0,1fr);
     --cn-pad:clamp(13px,1.5cqi,22px);
-    --cn-small:clamp(12px,1.02cqi,14px);
+    --cn-small:clamp(12px,1.11cqi,14px);
     --cn-control:var(--pd-height);
     --cn-rule:var(--pp-stroke);
     --cn-soft:light-dark(#1677ec0d,#82bcff12);
     & .cn-head>button {
       padding-inline:clamp(9px,1.15cqi,17px);
       gap:6px;
-      border-radius:13px;
+      border-radius:99px;
       font-weight:510;
       & svg { width:1.17em;height:1.17em }
       &:not([aria-pressed=true]):not(.cn-disconnect-all):not([aria-busy=true]) {
-        background:var(--pp-card);
-        border-color:var(--pd-edge);
-        box-shadow:var(--pd-lift);
-        border-radius:13px;
-        &:enabled:hover { background:var(--pp-selected);color:var(--pp-blue) }
+        background:transparent;
+        border-color:transparent;
+        box-shadow:none;
+        &:enabled:hover { background:var(--pp-card);color:var(--pp-blue);box-shadow:var(--pd-lift) }
       }
       &:is(.cn-shield,.cn-show,.cn-pause)[aria-pressed=true] {
         border-color:transparent;
         box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 12%,transparent);
       }
       &.cn-shield[aria-pressed=true] { color:var(--pp-green);background:color-mix(in srgb,currentColor 9%,var(--pp-card)) }
-      &.cn-reload { color:var(--pp-blue) }
+      &.cn-reload { color:var(--pp-blue);font-weight:550 }
+      &.cn-disconnect-all:disabled { border-color:var(--pp-stroke) }
       &.cn-disconnect-all:enabled {
         color:var(--pp-red);
         border-color:transparent;
@@ -136,6 +137,8 @@ body.prism-ready[data-pro-ui="1"] #shell {
       }
     }
     & .cn-status { min-width:0;margin-left:3px }
+    & .cn-status[data-tone=live] { color:var(--pp-green) }
+    & .cn-head>button:focus-visible { outline:2px solid var(--pp-blue);outline-offset:0 }
     & .cn-time { padding-left:clamp(7px,.8cqi,13px) }
     & .cn-totals { padding:clamp(12px,1.7vh,20px) 0;align-items:stretch }
     &.cn-native .cn-totals {
@@ -189,12 +192,19 @@ body.prism-ready[data-pro-ui="1"] #shell {
       }
       & .cn-search { gap:7px;padding-right:9px }
       & .cn-search input { min-width:0;width:0;padding:0;background:none }
-      & .cn-search kbd { padding:0 5px;background:var(--pp-card);border-color:var(--pp-stroke) }
+      & .cn-search kbd { padding:0 6px;background:var(--pp-card);border-color:var(--pp-edge);border-radius:6px;color:var(--pp-sub) }
+      & .cn-search:is(:focus-within,:has(input:not(:placeholder-shown))) kbd { display:none }
+      & select option { color:var(--pp-ink);background:light-dark(white,#1a2540);font-weight:450 }
+      & select:enabled:hover { background:var(--pp-hover);border-color:var(--pp-stroke) }
       & .cn-search:focus-within {
+        background:var(--pp-panel);
         border-color:var(--pp-blue);
         box-shadow:0 0 0 3px color-mix(in srgb,var(--pp-blue) 12%,transparent);
       }
-      & select.cn-filtered { color:var(--pp-blue);background:var(--pp-selected);border-color:var(--pp-blue) }
+      & select.cn-filtered {
+        color:var(--pp-blue);background:var(--pp-selected);font-weight:570;
+        border-color:color-mix(in srgb,var(--pp-blue) 29%,transparent)
+      }
       & .cn-reset {
         padding-inline:6px;
         color:var(--pp-blue);
@@ -207,22 +217,39 @@ body.prism-ready[data-pro-ui="1"] #shell {
       }
     }
     & .cn-scroll { min-width:0;scrollbar-gutter:stable;border-color:var(--pp-stroke) }
-    & table { min-width:710px;font-size:clamp(12px,1.04cqi,15px) }
+    & table { min-width:710px;font-size:clamp(12px,1.16cqi,15px);font-variant-numeric:tabular-nums }
     & :is(th,td) { padding-inline:clamp(4px,.52cqi,9px) }
+    & td { border-color:var(--pp-line) }
     & :is(th,td):first-child { padding-left:var(--cn-pad) }
     & :is(th,td):last-child { padding-right:max(4px,calc(var(--cn-pad) - 10px)) }
     & th {
-      background:light-dark(#f5f8fc,#252e43);
-      font-weight:540;
+      background:light-dark(#f5f8fd,#202d47);
+      font-weight:550;
       & button { gap:3px;white-space:nowrap }
+      & button:disabled svg { display:none }
+      &:has(button:enabled:hover) { color:var(--pp-blue) }
+      &[aria-sort] {
+        background:light-dark(#eaf3ff,#20395d);font-weight:620;
+        box-shadow:inset 0 -2px color-mix(in srgb,var(--pp-blue) 54%,transparent);
+      }
     }
+    /* Only reclaim the masked address space while domains are concealed.
+       Revealing them restores the wider, sortable host column immediately. */
+    &:has(.cn-show[aria-pressed=false]) {
+      & .cn-col-host { width:10% }
+      & .cn-col-app { width:17.4% }
+      & .cn-col-chain { width:17.5% }
+    }
+    & tr:is(:hover,:focus-within) td:first-child { box-shadow:inset 3px 0 var(--pp-blue) }
+    & td.cn-col-app { font-weight:530 }
     & .cn-initial { border-radius:32%;width:clamp(22px,2cqi,30px);margin-right:clamp(5px,.55cqi,10px) }
     & td.cn-col-app .cn-text { max-width:calc(100% - clamp(22px,2cqi,30px) - clamp(5px,.55cqi,10px)) }
     & .cn-why { padding-right:11px }
-    & .cn-why:after { right:3px }
+    & .cn-why:after { right:4px }
+    & .cn-why:focus-visible { outline:2px solid var(--pp-blue);outline-offset:1px }
     & td.cn-col-network .cn-text { font-size:clamp(11px,.95cqi,13px);border-radius:6px }
     & :is(.cn-state,.cn-protocol) { font-size:clamp(10.5px,.9cqi,13px) }
-    & .cn-bar { right:clamp(4px,.52cqi,9px);height:2px;bottom:calc(50% - 1em) }
+    & .cn-bar { right:clamp(4px,.52cqi,9px);height:3px;bottom:calc(50% - 1.06em);border-radius:3px;opacity:.8 }
     & .cn-note { background:transparent;min-width:0;gap:6px }
     & .cn-route { background:var(--pp-selected);border-radius:15px;border-color:transparent }
     & :is(.cn-rule-name,.cn-mode,.cn-interval .cn-state) { border-radius:8px }
@@ -266,6 +293,8 @@ body.prism-ready[data-pro-ui="1"] #shell {
       opacity:.96;
     }
     & .an-bars i:last-child { border-radius:5px 5px 0 0 }
+    & .an-bars button:is(:focus-visible,:hover) { background:var(--pp-field) }
+    & :is(.an-bars,.an-heatmap) button:focus-visible { outline:2px solid var(--pp-blue);outline-offset:1px }
     & .an-bars button { border-radius:7px 7px 2px 2px }
     & .an-preview { border-radius:12px;background:var(--surface);border-color:var(--pp-stroke);box-shadow:var(--pp-shadow) }
     & .an-heatmap { gap:clamp(4px,.43cqi,7px) }
@@ -311,6 +340,12 @@ body.prism-ready[data-pro-ui="1"] #shell {
     & #connectionsPage :is(.cn-col-down,.cn-col-up) { width:10% }
     & #connectionsPage .cn-col-total { width:10.8% }
     & #connectionsPage .cn-col-age { width:10.3% }
+    & #connectionsPage:has(.cn-show[aria-pressed=false]) {
+      & .cn-col-host { width:9.3% }
+      & .cn-col-app { width:15.6% }
+      & .cn-col-network { width:8% }
+      & .cn-col-chain { width:15% }
+    }
     & #connectionsPage td:nth-child(n+6) .cn-text { font-size:11.5px }
     & #analyticsPage .an-heat .an-legend { justify-content:flex-start }
   }
@@ -319,10 +354,26 @@ body.prism-ready[data-pro-ui="1"] #shell {
     & #connectionsPage .cn-stat .cn-symbol { display:none }
     & #connectionsPage .cn-stat>div>span:first-child { padding-left:0 }
     & #connectionsPage .cn-head { flex-wrap:wrap }
+    & #connectionsPage .cn-initial { display:none }
+    & #connectionsPage td.cn-col-app .cn-text { max-width:100% }
+    & #connectionsPage .cn-why { padding-right:0 }
+    & #connectionsPage .cn-why:after { display:none }
+    & #connectionsPage .cn-why:is(:hover,:focus-visible) { text-decoration:underline;text-underline-offset:3px }
     & #connectionsPage .cn-tools { grid-template-columns:minmax(0,1.76fr) minmax(0,1fr) minmax(0,.9fr) minmax(0,1fr) minmax(0,1fr) auto }
     & #analyticsPage .an-columns { grid-template-columns:minmax(0,1fr) }
     & #analyticsPage .an-metrics { grid-template-columns:1fr 1fr;row-gap:14px }
     & #analyticsPage .an-kpi:nth-child(3) { border-left:none }
+  }
+  /* Horizontal scrolling on a very small window keeps the application name
+     and sort target in view. Row heights still belong to the controller. */
+  @container pro-data (max-width:735px) {
+    & #connectionsPage .cn-scroll { scroll-padding-inline-start:115px }
+    & #connectionsPage :is(th,td).cn-col-app {
+      position:sticky;left:0;box-shadow:inset -1px 0 var(--pp-stroke);
+    }
+    & #connectionsPage th.cn-col-app { z-index:3 }
+    & #connectionsPage td.cn-col-app { z-index:1;background:light-dark(white,#19243c) }
+    & #connectionsPage tr:is(:focus-within,:hover) td.cn-col-app { background:light-dark(#eaf3ff,#20395d) }
   }
   @container pro-data (min-width:1210px) {
     & #analyticsPage .an-heatmap button { gap:clamp(3px,.4cqi,10px);font-size:clamp(11.5px,.93cqi,14px) }
@@ -334,6 +385,19 @@ body.prism-ready[data-pro-ui="1"] #shell {
     & #connectionsPage .cn-totals,& #analyticsPage .an-metrics { padding-block:8px }
     & #connectionsPage .cn-tools { padding-block:8px }
     & #connectionsPage .cn-note { padding-block:6px }
+  }
+  @media(prefers-reduced-motion:no-preference) and (forced-colors:none) {
+    &:is(html:not([data-suspended]) body:not([data-prism-still]) *) {
+      & #connectionsPage .cn-why:after { transition:translate var(--pp-transition),opacity var(--pp-transition) }
+      & #connectionsPage tr:is(:hover,:focus-within) .cn-why:after { translate:2px 0 }
+      & #connectionsPage :is(th,.cn-head>button),& #analyticsPage :is(.an-bars,.an-heatmap) button {
+        transition:background-color var(--pp-transition),color var(--pp-transition),box-shadow var(--pp-transition)
+      }
+    }
+  }
+  @media(forced-colors:active) {
+    & #connectionsPage :is(th[aria-sort],.cn-view button[aria-pressed=true],.cn-search:focus-within),
+    & #analyticsPage .an-range button[aria-pressed=true] { outline:2px solid Highlight;outline-offset:-2px }
   }
 }
 /* A single upload colour across the overview, active sockets and analysis.

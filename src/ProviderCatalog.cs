@@ -13,7 +13,7 @@ using Map = System.Collections.Generic.Dictionary<string,object>;
 namespace Orbit
 {
     // A declaration is an untrusted request to read another resource. Never open
-    // its path, run an override, follow another provider, or contact it on preview.
+    // its path, run scripts, follow another provider, or contact it on preview.
     internal sealed partial class ProviderCatalog
     {
         private const int MaxSources=32, MaxRuleSources=RoutingRules.MaxSets, MaxRemote=SourceConsent.MaxSources, MaxRecords=2048;
@@ -41,6 +41,21 @@ namespace Orbit
             }
         }
         internal object[] Summary { get { return Describe(null); } }
+        // Use the unmodified declaration count and the first compile result.
+        // A sanitized snapshot no longer contains skipped groups or unresolved
+        // members. No source names or expressions belong in this report.
+        internal string PolicyReport(PolicyGraph graph)
+        {
+            if (config==null || !config.ContainsKey("proxy-groups")) return "";
+            var rows=Value(config,"proxy-groups") as IList;
+            if (rows==null) return "策略组列表格式无效，未导入策略组。";
+            if (rows.Count==0) return "";
+            int kept=graph.Items.Length, incomplete=graph.Items.Count(g=>g.Incomplete);
+            string text="策略组保留 "+kept+" / "+rows.Count+" 个";
+            if (incomplete!=0) text+="，其中 "+incomplete+" 组需核对成员";
+            if (kept<rows.Count) text+="，跳过 "+(rows.Count-kept)+" 个";
+            return text+(incomplete==0 && kept==rows.Count ? "。" : "。请核对「来源与兼容说明」。");
+        }
         private object[] Describe(HashSet<string> remembered)
         {
             return items.Select(e=>(object)new {id=e.Id,kind=e.Kind,host=e.Host,reason=e.Reason,
@@ -94,6 +109,18 @@ namespace Orbit
             if (fields==null || String.IsNullOrWhiteSpace(e.Key) || e.Key.Length>256) {
                 e.Reason="声明无效"; return;
             }
+            if (!e.Rule) {
+                // Treat these as required behavior. A plain connection is not
+                // an acceptable fallback for a provider that requires a chain.
+                var changes=Value(fields,"override") as Map;
+                if (RequiresChain(fields) || RequiresChain(changes)) {
+                    e.Reason="此节点源要求前置代理，无法单独导入"; return;
+                }
+                if (Value(fields,"override-expr")!=null || Value(changes,"override-expr")!=null ||
+                    Value(fields,"script")!=null || Value(changes,"script")!=null) {
+                    e.Reason="此节点源依赖动态覆盖，星轨不会执行脚本"; return;
+                }
+            }
             switch (Field(fields,"type")) {
                 case "inline":
                     var payload=Value(fields,"payload") as IList;
@@ -119,6 +146,12 @@ namespace Orbit
                     break;
                 default: e.Reason="暂不支持此类型"; break;
             }
+        }
+
+        private static bool RequiresChain(Map fields)
+        {
+            var value=Value(fields,"dialer-proxy");
+            return value!=null && (value as string)!="";
         }
 
         // Only follow reachable, syntactically valid table references.
@@ -276,19 +309,61 @@ namespace Orbit
 
         private sealed class Filter
         {
-            private readonly Regex include,exclude;
+            private readonly Regex[] include,exclude;
             private readonly HashSet<string> omit=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            internal readonly string Prefix, Suffix;
+            private readonly string prefix, suffix;
+            private readonly List<Rename> renames=new List<Rename>();
             internal readonly bool OmittedOverrides;
             private readonly Entry entry;
-            private static Regex Make(Entry e,string key)
+            private static Regex Compile(Entry e,string expression)
+            {
+                try { return new Regex(expression,RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(20)); }
+                catch (ArgumentException) { throw Error(e,"筛选或改名表达式不受支持，请检查此来源。"); }
+            }
+            private static Regex[] Make(Entry e,string key)
             {
                 object value=Value(e.Fields,key);
-                if (value==null || (value as string)=="") return null;
+                if (!e.Fields.ContainsKey(key) || (value as string)=="") return new Regex[0];
                 string s=value as string;
-                if (s==null || s.Length>256) throw Error(e,"筛选条件无效或过长。");
-                try { return new Regex(s,RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(40)); }
-                catch (ArgumentException) { throw Error(e,"筛选条件不受支持。"); }
+                if (s==null || s.Length>512) throw Error(e,"筛选条件无效或过长。");
+                var parts=s.Split((char)96);
+                if (parts.Length>8 || parts.Any(p=>p.Length==0))
+                    throw Error(e,"每项筛选最多支持 8 段，分隔符之间不能为空。");
+                return parts.Select(p=>Compile(e,p)).ToArray();
+            }
+            // Apply a bounded pattern/target list to public labels only. Never
+            // interpolate config fields, node credentials or environment values.
+            private sealed class Rename
+            {
+                private readonly Regex pattern;
+                private readonly string target;
+                internal Rename(Entry e,Map row)
+                {
+                    string expression=Str(row,"pattern");
+                    target=Value(row,"target") as string;
+                    if (expression.Length==0 || expression.Length>256 || target==null || target.Length>96 || row.Count!=2)
+                        throw Error(e,"改名规则需要有效的 pattern 和 target。");
+                    pattern=Compile(e,expression);
+                }
+                internal string Apply(Entry e,string name)
+                {
+                    // Do not inflate a whole string via nested backreferences
+                    // before checking its size. Both input and each intermediate
+                    // output are bounded, including zero-width global matches.
+                    var match=pattern.Match(name);
+                    if (!match.Success) return name;
+                    var output=new StringBuilder();
+                    int at=0;
+                    do {
+                        output.Append(name,at,match.Index-at);
+                        output.Append(match.Result(target));
+                        if (output.Length>160) throw Error(e,"改名后的节点名称过长，已停止合并。");
+                        at=match.Index+match.Length;
+                        match=match.NextMatch();
+                    } while (match.Success);
+                    if (output.Length+name.Length-at>160) throw Error(e,"改名后的节点名称过长，已停止合并。");
+                    return output.Append(name,at,name.Length-at).ToString();
+                }
             }
             internal Filter(Entry e)
             {
@@ -304,19 +379,39 @@ namespace Orbit
                         type=="socks" || type=="socks5h"?"socks5":type);
                 }
                 var changes=Value(e.Fields,"override") as Map;
-                Prefix=Str(changes,"additional-prefix");
-                Suffix=Str(changes,"additional-suffix");
-                if (Prefix.Length+Suffix.Length>96 || ((Prefix+Suffix).Trim()!="" && ProfileParser.PublicLabel(Prefix+Suffix)==""))
+                if (Value(e.Fields,"override")!=null && changes==null)
+                    throw Error(e,"覆盖设置格式无效。");
+                prefix=Str(changes,"additional-prefix");
+                suffix=Str(changes,"additional-suffix");
+                if ((Value(changes,"additional-prefix")!=null && !(Value(changes,"additional-prefix") is string)) ||
+                    (Value(changes,"additional-suffix")!=null && !(Value(changes,"additional-suffix") is string)) ||
+                    prefix.Length+suffix.Length>96 || ((prefix+suffix).Trim()!="" && ProfileParser.PublicLabel(prefix+suffix)==""))
                     throw Error(e,"名称前后缀无效。");
-                OmittedOverrides=(changes!=null && changes.Keys.Any(k=>k!="additional-prefix" && k!="additional-suffix"))
-                    || Value(e.Fields,"override-expr")!=null;
+                if (changes!=null && changes.ContainsKey("proxy-name")) {
+                    var rules=Value(changes,"proxy-name") as IList;
+                    if (rules==null || rules.Count>8) throw Error(e,"改名规则应为列表，最多支持 8 项。");
+                    foreach (var row in rules) renames.Add(new Rename(e,row as Map));
+                }
+                OmittedOverrides=changes!=null && changes.Keys.Any(k=>k!="additional-prefix" && k!="additional-suffix" && k!="proxy-name");
             }
-            internal bool Allows(string name,string type)
+            internal int PriorityCount { get { return include.Length; } }
+            internal int ExclusionCount { get { return exclude.Length; } }
+            // Provider filters operate on the original name. First matching
+            // pattern wins, with declaration order retained inside each tier.
+            internal int Priority(string name,string type)
             {
                 try {
-                    return !omit.Contains(type) && (include==null || include.IsMatch(name)) &&
-                           (exclude==null || !exclude.IsMatch(name));
+                    if (omit.Contains(type) || exclude.Any(p=>p.IsMatch(name))) return -1;
+                    return include.Length==0 ? 0 : Array.FindIndex(include,p=>p.IsMatch(name));
                 } catch (RegexMatchTimeoutException) { throw Error(entry,"筛选耗时过长，已停止。"); }
+            }
+            internal string Label(string name)
+            {
+                try {
+                    foreach (var rule in renames) name=rule.Apply(entry,name);
+                    return (prefix+name+suffix).Trim();
+                } catch (RegexMatchTimeoutException) { throw Error(entry,"改名耗时过长，已停止。"); }
+                catch (ArgumentException) { throw Error(entry,"改名规则无效，已停止。"); }
             }
         }
 
@@ -425,6 +520,8 @@ namespace Orbit
             var result=new Merged();
             var routeConfig=RuleSnapshot();
             var membership=new Dictionary<string,string[]>(StringComparer.Ordinal);
+            var candidates=new List<Map>();
+            var generatedNames=new HashSet<string>(StringComparer.Ordinal);
             string controller=Str(config,"secret");
             int skipped;
             string[] bases,reasons,labels;
@@ -489,33 +586,52 @@ namespace Orbit
                     }
                     total+=nodes.Count+skipped;
                     if (total>MaxRecords) throw new FormatException("合并前的节点总数超过 2,048 项，请减少所选来源。");
+                    candidates.AddRange(nodes);
                     result.Reasons.AddRange(reasons.Select(x=>"源 "+e.Id+" · "+x));
                     var members=new List<string>();
-                    int excluded=0, duplicates=0;
+                    int excluded=0, duplicates=0, renamed=0, rejected=0;
                     timer.Start();
+                    var tiers=Enumerable.Range(0,Math.Max(1,filter.PriorityCount)).Select(n=>new List<int>()).ToArray();
                     for (int i=0;i<nodes.Count;i++) {
                         ct.ThrowIfCancellationRequested();
                         if (timer.ElapsedMilliseconds>1500) throw Error(e,"合并耗时过长，请精简筛选条件。");
-                        if (!filter.Allows(labels[i],Str(nodes[i],"type"))) { excluded++; continue; }
-                        var label=(filter.Prefix+labels[i]+filter.Suffix).Trim();
+                        int priority=filter.Priority(labels[i],Str(nodes[i],"type"));
+                        if (priority<0) { excluded++; continue; }
+                        tiers[priority].Add(i);
+                    }
+                    foreach (var tier in tiers) foreach (int i in tier) {
+                        ct.ThrowIfCancellationRequested();
+                        if (timer.ElapsedMilliseconds>1500) throw Error(e,"合并耗时过长，请精简改名规则。");
+                        var label=filter.Label(labels[i]);
                         int before=result.Proxies.Count;
                         var name=result.Append(nodes[i],label,label==labels[i]?bases[i]:null,controller);
-                        if (name=="") { result.Reasons.Add("源 "+e.Id+" · 名称不适合显示"); continue; }
+                        if (name=="") { rejected++; result.Reasons.Add("源 "+e.Id+" · 名称不适合显示"); continue; }
+                        if (label!=labels[i]) {
+                            renamed++;
+                            generatedNames.Add(label);
+                            generatedNames.Add(name);
+                        }
                         if (result.Proxies.Count==before) duplicates++;
                         members.Add(name);
                     }
                     timer.Stop();
                     membership[e.Key]=members.Distinct(StringComparer.Ordinal).ToArray();
-                    string note="节点源 "+e.Id+" · "+membership[e.Key].Length+" 个可用";
+                    string note="节点源 "+e.Id+" · 保留 "+membership[e.Key].Length+" 个节点";
+                    if (filter.PriorityCount>1) note+="，按 "+filter.PriorityCount+" 段条件排序";
+                    if (filter.ExclusionCount>1) note+="，应用 "+filter.ExclusionCount+" 段排除条件";
                     if (duplicates!=0) note+="，合并 "+duplicates+" 个重复项";
                     if (excluded!=0) note+="，筛除 "+excluded+" 项";
-                    if (filter.OmittedOverrides) note+="，已忽略前后缀以外的覆盖设置";
+                    if (renamed!=0) note+="，改名 "+renamed+" 项";
+                    if (skipped+rejected!=0) note+="，跳过 "+(skipped+rejected)+" 项";
+                    if (filter.OmittedOverrides) note+="。仅支持名称覆盖，其他覆盖项未生效";
                     result.Warnings.Add(note);
                 }
             }
             ct.ThrowIfCancellationRequested();
             if (result.Proxies.Count==0)
                 throw new ImportFailure("没有可用节点。请检查来源或选择至少一个有效节点源。",result.Reasons.ToArray());
+            if (generatedNames.Count>0 && PolicyGraph.UnsafeProviderLabel(config,candidates,generatedNames))
+                throw new FormatException("改名后的节点名称可能包含凭据。请核对节点源的改名规则。");
             result.Graph=PolicyGraph.Compile(config,result.Proxies.Select(p=>(string)p["name"]).ToArray(),
                 result.Sources.ToArray(),membership,result.Proxies,builtIn);
             ct.ThrowIfCancellationRequested();
