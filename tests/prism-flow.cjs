@@ -100,7 +100,7 @@ const out=[];
      eq(await calls(),[]);await c('hero');await check('#clientDialog');eq(await calls(),[]);await confirm();await wait(60);eq(await calls(),['openLibrary']);await c('hero');await check('#clImport');await cancel();eq(await calls(),['openLibrary']);
     }
     if(test==='parallel'){
-     eq(await calls(),[]);ok(await find('.pm-system .pm-switch').isDisabled());ok(await find('[data-act="mini"]').isDisabled());ok((await txt('.pm-node')).includes('只读'));
+     eq(await calls(),[]);ok(await find('.pm-system .pm-switch').isDisabled());eq(await p.locator('[data-act=mini]').count(),0);ok((await txt('.pm-node')).includes('只读'));
      await c('quick');ok((await txt('.pm-keyempty')).includes('并行'));await k('Escape');await c('subs');eq(await calls(),[]);
     }
     if(test==='direct'){
@@ -137,7 +137,7 @@ const out=[];
     if(test==='hidden'){
      await c('quick');await p.evaluate(()=>qa.send({type:'windowState',hidden:true,compact:false,lowMemory:false}));await wait(70);eq(await show('.pm-switcher'),false);
      await p.evaluate(()=>qa.restore());await check('.pm-node');
-     await k('Control+m');await check('#mini');eq(await show('#o5prism'),false);await k('Escape');await check('#o5prism');
+     await k('Control+m');eq(await p.locator('#mini').count(),0);await check('#o5prism');
     }
     if(test==='keys'||test==='dark'){
      await k('Control+,');eq(await get('.pm-window','data-page'),'settings');

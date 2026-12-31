@@ -229,7 +229,6 @@ body[data-theme=glacier] .map-prefs .secondary:hover,body[data-theme=glacier] .s
 body[data-theme=glacier] :is(#plotTip,#notice){color:var(--ink);border-color:var(--stroke);background:var(--surface)}
 body[data-theme=glacier] #emptyChart{color:var(--muted)}
 body[data-theme=glacier] ::-webkit-scrollbar-thumb{background:#9bb8cd}
-#mini{color-scheme:dark;--ink:#f3f8ff;--muted:#9eb1c8;--cyan:#8cdcff;--mint:#76e8b5;--red:#ff9396;--yellow:#f6ca86;--purple:#c2a6ff;color:var(--ink)}
 @media(max-width:1120px){
   #top .title-buttons button{width:40px}
   #top .title-buttons i{margin:0 8px}

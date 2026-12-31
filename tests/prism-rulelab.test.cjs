@@ -64,6 +64,15 @@ async function exercise(b){
     ok(await p.locator('#rlaSource').innerText()==='生效中','applied');
     eq(await p.locator('#rlaProfile').isVisible(),false,'live profile locked');
     await shot(p,'empty');
+    await p.locator('#rlaPreset').click();
+    eq(await total(p),0,'preset must wait for explicit run');
+    eq((await target.inputValue()).split('\n').length,6,'six exact hosts');
+    ok((await rules.inputValue()).includes('DOMAIN,raw.githubusercontent.com,FALLBACK-PROXY'),'official feed');
+    ok((await rules.inputValue()).includes('DOMAIN,release-assets.githubusercontent.com,FALLBACK-PROXY'),'release redirects');
+    ok((await p.locator('#rlaGuide').innerText()).includes('MATCH,DIRECT'),'does not supersede explicit rules');
+    ok(!await p.locator('#rlaPreset').count(),'do not overwrite an existing draft');
+    await shot(p,'fallback');
+    await p.locator('#rlaClear').click();await p.locator('#rlaPreview').click();
     await p.locator('#rlaHelp').click();
     ok(await p.locator('#rlaTips').isVisible(),'syntax guide opens');
     ok((await p.locator('#rlaTips').innerText()).includes('REJECT-DROP'),'guide includes supported actions');
@@ -166,6 +175,22 @@ async function exercise(b){
     eq(mutations,[],'no other commands');eq(p.errors,[]);
   }finally{await p.close()}
 }
+async function presetReview(b){
+  const p=await setup(b);
+  try{
+    await p.locator('#rlaPreset').click();
+    for(const [leaf,expected] of [['Tokyo','所选主线'],['DIRECT','请先选择代理节点'],['','主线待确认']]){
+      await p.evaluate(leaf=>{qa.s.route=leaf?[leaf]:[];qa.update()},leaf);await settle(p);
+      const q=await trigger(p),reply=answer(q);
+      reply.rows=reply.rows.map(r=>({...r,before:fallback,covered:null,after:d('proxy','draft','第 '+r.line+' 行 · 精确域名 · 兜底代理'),change:'changed'}));
+      await send(p,reply);await settle(p);
+      eq(await p.locator(row).first().locator('.rla-value').last().innerText(),expected,'reflect actual main selector');
+      eq(await p.locator(row+'[data-change=changed]').count(),leaf==='Tokyo'?6:0,'never count an unconfirmed destination as a route change');
+      if(leaf==='Tokyo')await shot(p,'fallback-preview');
+    }
+    eq(p.errors,[],'preset preview');
+  }finally{await p.close()}
+}
 async function stopped(b){
   const p=await setup(b,{state:'idle',mode:'global',dark:true});
   try{
@@ -194,7 +219,7 @@ async function stopped(b){
 async function lifecycle(b){
   const p=await setup(b);
   try{
-    for(const patch of [{compact:true},{hidden:true},{fullscreen:true},{ruleLab:false}]){
+    for(const patch of [{hidden:true},{fullscreen:true},{ruleLab:false}]){
       await p.locator(field).fill('example.org');const q=await trigger(p);
       await windowState(p,patch);await settle(p);
       eq(await p.locator(sheet).isVisible(),false,'native lifecycle closes');
@@ -264,7 +289,7 @@ async function appearance(b,dark){
 (async()=>{
   const b=await launch();
   try{
-    for(const [name,test] of [['Usage',exercise],['Saved profiles',stopped],['Lifecycle',lifecycle],
+    for(const [name,test] of [['Usage',exercise],['Preset',presetReview],['Saved profiles',stopped],['Lifecycle',lifecycle],
       ['Light layouts',b=>appearance(b,false)],['Dark layouts',b=>appearance(b,true)]]){
       const previous=checks;await test(b);console.log(name+' PASS '+(checks-previous));
     }

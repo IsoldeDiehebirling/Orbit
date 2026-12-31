@@ -340,7 +340,7 @@ window.OrbitRouteBook=(()=>{
       if(!v||e.defaultPrevented)return;
       const t=e.target,k=e.key;
       if(e.isComposing||v.composing||e.keyCode===229){if(k==='Escape')e.preventDefault();return}
-      if(k==='F5'||k==='F11'||e.ctrlKey&&e.code==='KeyM'){e.preventDefault();return}
+      if(k==='F5'||k==='F11'){e.preventDefault();return}
       if(k==='Escape'){
         e.preventDefault();
         if(t===u.search&&t.value)reset(false);

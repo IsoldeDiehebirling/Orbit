@@ -45,12 +45,12 @@ window.PrismProfessional=function({client,art,icon,chart,map,read,openOverview,t
   main.classList.add('active');main.setAttribute('aria-current','page');
   const win=kind=>header.querySelector('[data-win="'+kind+'"]');
   controls.setAttribute('role','group');controls.setAttribute('aria-label','窗口控制');
-  const close=win('close'),compact=win('compact'),maximize=win('maximize'),minimize=win('minimize');
-  controls.append(close,compact,maximize);
+  const close=win('close'),maximize=win('maximize'),minimize=win('minimize');
+  controls.append(close,minimize,maximize);
   const settings=id('options');glyph(settings,'cog','设置',20);
   const search=id('openCommands');glyph(search,'search','快捷搜索',19,'搜索工具与操作　Ctrl+K');
   const shortcut=make('kbd','pp-hotkey');shortcut.textContent='Ctrl K';shortcut.setAttribute('aria-hidden','true');search.append(shortcut);
-  bottom.append(settings,minimize);
+  bottom.append(settings);
   rail.append(brand,nav,bottom);
   const handoff=key('ppCenter','pp-round','接管与诊断');handoff.hidden=true;
   glyph(handoff,'shield','接管与诊断',19);handoff.onclick=()=>openCenter('transfer');

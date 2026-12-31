@@ -22,7 +22,7 @@ body[data-pro-ui="1"] #shell {
 body[data-pro-ui="1"] #shell:has(> #mapEditor:not([hidden])) {
   & > :is(#overviewBody,#profilesPage,#connectionsPage,#analyticsPage,#atlasPage,#bottom){visibility:hidden}
   & #top>*:not(.pp-controls) {display:none!important}
-  &:where(body:not(.fullscreen):not(.compact) *) #top {
+  &:where(body:not(.fullscreen) *) #top {
     display:block!important;position:absolute;overflow:visible;
     inset:calc(var(--pa-edge) + var(--pa-field) + 1px + (var(--pa-head) - 19px) / 2) auto auto
       calc(var(--pa-edge) + var(--pa-field) + 1px);

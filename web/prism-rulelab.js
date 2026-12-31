@@ -18,6 +18,7 @@ window.PrismRuleLab=({root,client,post,make,btn,icon,label,action,schedule})=>{
     '<h3>怎样对照规则</h3><code>=media.example.com PROXY<br>example.com DIRECT</code>',
     '<p>域名默认包含子域名，前面加等号只匹配该域名。按行从上往下，先命中的规则优先。</p>',
     '<p>DIRECT 直连，PROXY 使用默认代理，REJECT 拒绝，REJECT-DROP 丢弃。</p>',
+    '<p>完整域名可用 FALLBACK-PROXY，仅替代订阅末尾的 MATCH,DIRECT。要保存 GitHub 与更新预设，请在「网络与规则」中打开可视化编辑。</p>',
     '<p>草案只在本次对照中生效，优先于原规则。未填的连接信息有可能让结果待确认。</p></aside>',
     '<div class="rla-context"><span id="rlaSource"></span><strong id="rlaName"></strong><select id="rlaProfile" aria-label="选择已保存的配置"></select>',
     '<span id="rlaPolicy"></span><span id="rlaPending" hidden>待应用的更改未计入</span></div>',
@@ -74,7 +75,7 @@ window.PrismRuleLab=({root,client,post,make,btn,icon,label,action,schedule})=>{
       !Number.isSafeInteger(s.epoch)||s.epoch<0);
     const busy=!!(s.uncertain||s.busy||s.operation||client.inFlight);
     const key=[s.epoch,s.running,s.mode,p?.id,p?.revision,s.selected,s.pending,s.changedProfile,
-      provider,s.network?.rules,busy,locked];
+      provider,s.network?.rules,busy,locked,s.route?.at(-1),s.balanced,s.automatic,s.defaultTarget,s.defaultPath?.at(-1)];
     return {s,all,p,provider,busy,locked,key};
   }
   const differs=(a,b)=>!a||!b||a.length!==b.length||a.some((x,i)=>x!==b[i]);
@@ -98,6 +99,7 @@ window.PrismRuleLab=({root,client,post,make,btn,icon,label,action,schedule})=>{
     label($('Policy'),!p?'':(modes[s.mode]||'')+' · '+(comparing&&s.mode!=='rule'?'对照规则模式':policy));
     $('Pending').hidden=!s.running||!(s.pending||s.changedProfile);
     label($('Guide'),s.mode==='rule'?'内置直连优先，草案先于原规则匹配。':'草案先于原规则匹配。留空只比较模式。');
+    if(/FALLBACK-PROXY/i.test(draft.value))label($('Guide'),provider?'兜底代理只替代订阅的 MATCH,DIRECT。':'未用订阅分流，兜底代理不生效。');
     fingerprint=view.key;
   }
 
@@ -157,7 +159,16 @@ window.PrismRuleLab=({root,client,post,make,btn,icon,label,action,schedule})=>{
     if(d.fallback)return text.replace('兜底规则','未命中，使用兜底策略');
     return text;
   }
+  function mainWarning(d){
+    if(d?.kind!=='proxy'||!d.match.endsWith(' · 兜底代理'))return '';
+    const s=state(),leaf=s.route?.at(-1);
+    if(!s.running||!s.selected||!leaf||s.balanced||s.automatic||s.pending||s.changedProfile)return '主线待确认';
+    return ['DIRECT','REJECT','REJECT-DROP'].includes(leaf)?'请先选择代理节点':'';
+  }
   function titleFor(d){
+    if(d.kind==='policy'&&d.fallback&&d.target===state().defaultTarget&&state().defaultPath?.at(-1)==='DIRECT')
+      return d.target+' · 当前直连';
+    if(d.kind==='proxy'&&d.match.endsWith(' · 兜底代理'))return mainWarning(d)||'所选主线';
     return d.kind==='policy'?d.target:d.kind==='proxy'&&d.source==='mode'?'全局代理':kinds[d.kind];
   }
   function direction(d,tag){
@@ -165,7 +176,7 @@ window.PrismRuleLab=({root,client,post,make,btn,icon,label,action,schedule})=>{
     const top=make('div','rla-direction-top');
     if(tag)top.append(make('span','rla-tag',tag));
     top.append(make('strong','rla-value',titleFor(d)));
-    block.dataset.kind=d.kind;
+    block.dataset.kind=mainWarning(d)?'unknown':d.kind;
     block.append(top,make('small','rla-reason',reason(d)));
     return block;
   }
@@ -210,18 +221,30 @@ window.PrismRuleLab=({root,client,post,make,btn,icon,label,action,schedule})=>{
     if(pending){empty('正在匹配规则','仅使用本机已保存的数据。','busy');label(stats,'推演中');return}
     if(note){empty('本次未完成',note,'notice');label(stats,'请检查');return}
     if(!report){
-      empty(comparing?'对照两种走向':'看看请求会走哪条路',
+      const box=empty(comparing?'对照两种走向':'看看请求会走哪条路',
         comparing?'左侧是原有走向，右侧是临时规则的结果。草案不会改动配置。':
         '输入目标或填入示例，查看命中的规则和策略。');
+      const hosts=window.PrismRuleEdit?.updateHosts;
+      if(hosts&&!targets.value&&!draft.value){
+        const preset=button('rla-link','对照 GitHub 与更新',()=>{
+          if(!active()||targets.value||draft.value||pending)return;
+          targets.value=hosts.map(host=>host+':443 TCP').join('\n');
+          draft.value=hosts.map(host=>'DOMAIN,'+host+',FALLBACK-PROXY').join('\n');
+          comparing=true;reset();targets.focus({preventScroll:true});
+        });
+        preset.id='rlaPreset';box.append(preset);
+      }
       return;
     }
-    const {rows,lines}=report;
+    const {lines}=report;
+    const rows=report.rows.map(x=>mainWarning(x.before)||mainWarning(x.after)?{...x,change:'unknown'}:x);
     const count=rows.filter(x=>x.change==='changed').length;
     const invalid=rows.filter(x=>!!x.error).length;
-    const unknown=rows.filter(x=>x.before?.certain===false||x.after?.certain===false).length;
+    const unknown=rows.filter(x=>x.change==='unknown'||x.before?.certain===false||x.after?.certain===false).length;
     label(stats,[comparing?count+' 个走向改变':rows.length+' 个目标',unknown?unknown+' 待确认':'',invalid?invalid+' 有误':''].filter(Boolean).join(' · '));
     filter.hidden=!comparing||!count;
-    if(unknown&&!filtered)results.append(make('p','rla-advice','待确认的目标可能缺少端口、进程、来源或解析信息。星轨不会为此联网。'));
+    if(unknown&&!filtered)results.append(make('p','rla-advice',rows.some(x=>mainWarning(x.before)||mainWarning(x.after))?
+      '主线未确认，暂不将兜底代理计入走向改变。':'待确认的目标可能缺少端口、进程、来源或解析信息。星轨不会为此联网。'));
     rows.forEach((item,i)=>{if(!filtered||item.change==='changed')row(item,lines[i],view)});
   }
   function stop(send=true){
@@ -283,7 +306,7 @@ window.PrismRuleLab=({root,client,post,make,btn,icon,label,action,schedule})=>{
   function receive(m){
     if(!m)return false;
     if(m.type==='windowState'){
-      capable=m.ruleLab===true;foreground=!m.compact&&!m.hidden&&!m.fullscreen;
+      capable=m.ruleLab===true;foreground=!m.hidden&&!m.fullscreen;
       if(sheet.open&&(!capable||!foreground))dismiss(false);
       return false;
     }

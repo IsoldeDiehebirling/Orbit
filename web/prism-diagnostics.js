@@ -45,6 +45,14 @@ window.PrismDiagnostics=(()=>{
 
   // An enabled Windows proxy proves routing ownership, not reachability. Use
   // only native proof for the same mode, route revision and network generation.
+  // The provider's catch-all is not necessarily the selected main line.
+  // Prefer the resolved terminal, including nested selector choices.
+  function fallbackKind(s){
+    if(!s?.running||s.mode!=='rule'||s.uncertain)return '';
+    const path=s.defaultTarget?s.defaultPath:s.route;
+    const leaf=Array.isArray(path)&&path.length?path.at(-1):s.defaultTarget;
+    return leaf==='DIRECT'?'直连':leaf==='REJECT'||leaf==='REJECT-DROP'?'拒绝':'';
+  }
   function connection(s,now,online){
     const r=s?.readiness,n=s?.networkRecovery;
     const fresh=t=>Number.isSafeInteger(t)&&t>0&&t>=linkChangedAt&&count(now)&&now>=t&&now-t<600000&&
@@ -83,6 +91,9 @@ window.PrismDiagnostics=(()=>{
       Number.isSafeInteger(r.revision)&&r.revision>=0&&!s.tun?.active&&!s.tun?.trialBusy;
     if(current&&r.current===true&&r.listener===false&&fresh(r.checkedAt)&&now-r.checkedAt<60000)
       return mark('本机端口未响应','warn','请复核本机端口和内核状态。',true);
+    const fallback=fallbackKind(s);
+    if(fallback&&!fresh(r?.webFailedAt))
+      return mark('系统代理 · 规则分流','idle','未命中规则的请求默认'+fallback+'。可在分流实验室核对网站出口。');
     if(current&&!r.webExpired&&r.webMode===s.mode&&(s.mode==='global'||s.mode==='rule'&&r.ruleReady===true)){
       if(fresh(r.webFailedAt))return mark('联网检查未通过','warn','Cloudflare HTTPS 未通过。可重新检查，或切换线路。',true);
       if(!r.webFailedAt&&fresh(r.webAt))return mark('已连接 · 系统代理','ok',
@@ -211,6 +222,8 @@ window.PrismDiagnostics=(()=>{
         if(p?.routeInfo?.usable===false&&size(p.routeInfo.total)&&p.routeInfo.total>0)
           return warn(app?.useProvider===false?'订阅规则不完整，目前只使用本地规则。':'订阅规则不完整，请核对实际生效的分流设置。',
             canEdit?'network':'profiles',canEdit?'核对规则':'查看代理');
+        const fallback=fallbackKind(s);
+        if(fallback)return info('规则模式默认'+fallback+'。匹配到其他规则的请求仍按各自策略转发。','connections');
         if(typeof app?.useProvider!=='boolean')return unknown('正在按规则分流，规则来源待核对。','connections');
         return info((app.useProvider?'本地和订阅规则':'本地规则')+'分流，同一应用的连接可能使用不同出口。','connections');
       },
@@ -346,6 +359,7 @@ window.PrismDiagnostics=(()=>{
   }
   inspect.previousHttps=previousHttps;
   inspect.connection=connection;
+  inspect.fallbackKind=fallbackKind;
   inspect.linkChanged=at=>{if(count(at))linkChangedAt=at};
   inspect.afterLink=at=>!linkChangedAt||count(at)&&at>=linkChangedAt;
   return inspect;
@@ -440,7 +454,7 @@ window.PrismHandoffSummary=(()=>{
       const text=!live&&style==='good'?'待核实':details.get(id)||tones.get(style);
       return {id,title,text,tone:style};
     });
-    const text=['星轨 7.1.9 · 诊断摘要',conclusion,reason,'',...items.map(x=>x.title+'　'+x.text),'',
+    const text=['星轨 7.3.9 · 诊断摘要',conclusion,reason,'',...items.map(x=>x.title+'　'+x.text),'',
       '仅反映检查时的状态，未验证所有应用的实际出口。'].join('\n');
     return {title:conclusion,reason,items,tone,text,live};
   };

@@ -166,12 +166,12 @@ async function tests(){
     assert.match(await empty.locator(selector('state')).innerText(),/没有对比基准/);
     assert.equal(await empty.locator(selector('records b')).count(),3);
     await capture(empty,'compare-empty');
-    await state(empty,{compact:true});assert.ok(await empty.locator(modal).isHidden());
+    await state(empty,{fullscreen:true});assert.ok(await empty.locator(modal).isHidden());
     await state(empty,{profileCompare:false});
     assert.ok(await empty.locator(modal).isHidden());
     await state(empty);
     await empty.evaluate(()=>{qa.s.profiles.push(qa.profiles[1]);qa.update()});
-    await click(empty,'profileCompare');
+    await click(empty,'subs');await click(empty,'profileCompare');
     assert.equal((await last(empty)).version,0);
     assert.equal((await last(empty)).source,'qa1');
     await empty.evaluate(()=>{qa.s.testing=true;qa.update()});

@@ -78,7 +78,7 @@ function fixture({theme='midnight',size=40,profile=true,run=true,motion='system'
   }
   window.chrome=window.chrome||{};
   window.chrome.webview={addEventListener:(k,f)=>hooks.push(f),postMessage:m=>receive(structuredClone(m))};
-  window.sim={rows,queue,send,snap,state,card,update,finish,probe,window:(hidden,compact=false)=>send({type:'windowState',hidden,compact,lowMemory:hidden})};
+  window.sim={rows,queue,send,snap,state,card,update,finish,probe,window:hidden=>send({type:'windowState',hidden,lowMemory:hidden})};
 }
 const start=()=>chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
 async function enterProfessional(page){
@@ -104,7 +104,7 @@ async function setup(browser,options={}){
     return r.fulfill({path:path.join(root,url.pathname.startsWith('/earth/')?'assets':'web',url.pathname)});
   });
   await page.addInitScript(fixture,options);
-  await page.goto('https://orbit.local/index.html?v=7.1.9');
+  await page.goto('https://orbit.local/index.html?v=7.3.9');
   await page.waitForSelector('body.has-client');
   await enterProfessional(page);
   await page.waitForSelector('#earth[data-ready]');

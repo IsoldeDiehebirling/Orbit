@@ -39,6 +39,7 @@ namespace Orbit
         private PinnedImage image;
         private bool committed,disposed;
         internal const string ResumeKey="ORBIT_UPDATE_PREVIOUS_OWNER";
+        internal const string RelaunchKey="ORBIT_UPDATE_RELAUNCH";
         internal bool PreviousOwner {private get;set;}
 
 #if ORBIT_UPDATE_RESTART_TEST
@@ -124,6 +125,9 @@ namespace Orbit
                 try {
                     if(guardsReleased==null || !guardsReleased())return false;
                     var start=target.VerifiedStart();
+                    // A restart isn't a manual cold launch. In particular a
+                    // previously disconnected user stays disconnected.
+                    start.EnvironmentVariables[RelaunchKey]="1";
                     // Hint only. The target must still obtain the saved grant for its own verified login entry.
                     if(resume)start.EnvironmentVariables[ResumeKey]="1";
                     else start.EnvironmentVariables.Remove(ResumeKey);

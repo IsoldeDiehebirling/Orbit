@@ -6,7 +6,7 @@ const {chromium}=require('../build/qa/node_modules/playwright-core');
 const root=path.resolve(__dirname,'..');
 const shots=path.join(root,'build','artifacts',process.argv[2]||'ui');
 fs.mkdirSync(shots,{recursive:true});
-const file='https://orbit.local/index.html?v=7.1.9';
+const file='https://orbit.local/index.html?v=7.3.9';
 const err=[];
 function fakeClash(){
   // This fixture exercises the explicitly opted-in exit-city lookup workflow.
@@ -18,7 +18,7 @@ function fakeClash(){
     Name:'['+(j<3?'高级':'基础')+'] '+names[i]+' 0'+(j%3+1),Selected:false,CanSelect:true,
     Delay:j>=3?(j===5?-1:0):[49,73,94,113,185][i]+[0,17,33][j],At:'/Date('+Date.now()+')/'
   }))}));
-  let epoch=0,compact=false,pinned=false,fullscreen=false;
+  let epoch=0,fullscreen=false;
   const index={US:['Los Angeles',34.05223,-118.24368],JP:['Tokyo',35.68,139.74],SG:['Singapore',1.3,103.85],TW:['Taipei',25.04,121.53],HK:['Hong Kong',22.35,114.1]};
   function snapshot(leaf,lookup=true,mode='global',exit=true) {
     const code=nodes.find(g=>g.Nodes.some(n=>n.Name===leaf)).Code;
@@ -40,11 +40,9 @@ function fakeClash(){
       send({type:'traffic',down:921006,up:128064});
       setInterval(()=>send({type:'traffic',down:10000+Math.round(Math.random()*5000),up:2345}),1000);
     }else if(m.type==='window'){
-      if(m.action==='compact'||m.action==='compactKey'){compact=!compact;pinned=false;fullscreen=false}
-      if(m.action==='fullscreen'||m.action==='fullscreenKey'){fullscreen=!fullscreen;compact=pinned=false}
+      if(m.action==='fullscreen'||m.action==='fullscreenKey'){fullscreen=!fullscreen}
       if(m.action==='exitFullscreen')fullscreen=false;
-      if(m.action==='pin'&&compact)pinned=!pinned;
-      send({type:'windowState',hidden:false,compact,pinned,maximized:false,fullscreen});
+      send({type:'windowState',hidden:false,maximized:false,fullscreen});
     }else if(m.type==='select'){
       snapshot(m.target);send({type:'selection',error:''});
     }else if(m.type==='settings'){
@@ -84,7 +82,7 @@ async function workflow(browser,w,h,mode){
     await page.waitForTimeout(190);
     await page.screenshot({path:path.join(shots,w+'-'+mode+'-'+name+'.png'),animations:'disabled'});
     const over=await page.evaluate(()=>{
-      return [...document.querySelectorAll('#shell, .hero-info, #mini, #mini header,.mini-rates,.mini-rates>div,.mini-route, #dataPanels, #mapEditor,.map-prefs,.edit-buttons,.title-buttons,#nodeConfirm,.coords,.map-confirm,.origin-panel,.point-tools,.search-wrap,.rate,.region-row,.primary,.secondary,#bottom,.map-hint,#nodeDiff')].filter(e=>e.clientWidth>0&&e.scrollWidth-e.clientWidth>2).map(e=>[e.className||e.id,e.scrollWidth-e.clientWidth])
+      return [...document.querySelectorAll('#shell, .hero-info, #dataPanels, #mapEditor,.map-prefs,.edit-buttons,.title-buttons,#nodeConfirm,.coords,.map-confirm,.origin-panel,.point-tools,.search-wrap,.rate,.region-row,.primary,.secondary,#bottom,.map-hint,#nodeDiff')].filter(e=>e.clientWidth>0&&e.scrollWidth-e.clientWidth>2).map(e=>[e.className||e.id,e.scrollWidth-e.clientWidth])
     });
     assert.deepEqual(over,[]);count++;
   }
@@ -245,21 +243,9 @@ async function workflow(browser,w,h,mode){
   }
   await shot('terrain');
   await click('toggleSurface');
-  await click('compactToggle');await id('mini').waitFor({state:'visible'});
-  await page.setViewportSize({width:408,height:176});
-  await click('miniPin');await page.waitForFunction(()=>document.getElementById('miniPin').getAttribute('aria-pressed')==='true');
-  assert.equal(await text('miniFrom'),'上海 · 示例');assert.equal(await text('miniNode'),'美国 03');
-  assert.equal(await text('miniTo'),'约在洛杉矶');
-  await page.evaluate(()=>window.offline.send({type:'traffic',down:131072,up:1048576}));
-  assert.match(await text('miniDown'),/128.0KB\/s/);
-  assert.match(await text('miniUp'),/1.00MB\/s/);
-  await shot('mini');
-  await page.keyboard.press('Escape');await id('mini').waitFor({state:'hidden'});
-  await page.setViewportSize({width:w,height:h});
-  assert.equal(await id('pointName').inputValue(),'出发点 1','uncommitted draft survives mini mode');
-  await page.keyboard.press('Control+m');await id('mini').waitFor({state:'visible'});
-  assert.equal(await id('miniPin').getAttribute('aria-pressed'),'false');
-  await click('miniRestore');await id('mini').waitFor({state:'hidden'});
+  await page.keyboard.press('Control+m');
+  assert.equal(await page.locator('#mini,#compactToggle').count(),0);
+  assert.equal(await id('pointName').inputValue(),'出发点 1','retired shortcut cannot discard a draft');
   await click('routeView');await settle();
   await click('flatMode');
   await shot('flat');

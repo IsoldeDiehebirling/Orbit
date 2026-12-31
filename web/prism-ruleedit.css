@@ -101,7 +101,7 @@ body[data-prism-theme="dark"] #prismRuleEdit{color-scheme:dark}
   & .pre-name{font-weight:600;font-size:15px;unicode-bidi:isolate;line-height:1.35}
   & .pre-caption{font-size:12.5px;color:var(--re-sub);font-weight:450}
   & .pre-tag{border-radius:9px;font-size:12.5px;font-weight:580;padding:3px 9px;background:var(--re-field);color:var(--re-sub)}
-  & .pre-tag[data-action=PROXY]{color:var(--re-blue);background:light-dark(#007aff13,#54adff1a)}
+  & .pre-tag:is([data-action=PROXY],[data-action=FALLBACK-PROXY]){color:var(--re-blue);background:light-dark(#007aff13,#54adff1a)}
   & .pre-tag[data-action=DIRECT]{color:light-dark(#007048,#7de2bb);background:light-dark(#059d6112,#36c98b1a)}
   & .pre-tag[data-action=REJECT]{color:var(--re-red);background:light-dark(#dd244111,#ff68681c)}
   & .pre-tag[data-action=REJECT-DROP]{color:light-dark(#7345b2,#d7b7ff);background:light-dark(#9b47ed15,#b28bff1c)}
@@ -112,6 +112,9 @@ body[data-prism-theme="dark"] #prismRuleEdit{color-scheme:dark}
   & #prePosition{width:auto;max-width:106px;font-size:13px;height:31px;padding:0 8px}
   & #preDelete{margin-left:auto;color:var(--re-red)}
   & .pre-editor{padding:var(--re-side);display:flex;flex-direction:column;gap:18px}
+  & .pre-edit-head{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+  & #prePreset{padding:0 9px;font-size:13px;height:28px;color:var(--re-blue);background:var(--re-tint)}
+  & #prePreset:hover:enabled{background:var(--re-press)}
   & #preOpaque{position:static;flex:1;align-self:center;max-width:270px}
   & #preFields{display:flex;flex:1;flex-direction:column;gap:19px}
   & .pre-type,& #preLabel,& #preActionLabel{display:block;color:var(--re-sub);font-size:13px;font-weight:560}
@@ -119,6 +122,7 @@ body[data-prism-theme="dark"] #prismRuleEdit{color-scheme:dark}
   & #preHelp,& .pre-check{margin-top:6px;font-size:12.5px;color:var(--re-sub)}
   & .pre-check{display:flex;align-items:center;gap:7px;cursor:pointer}
   & #preActions{display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr;gap:3px;background:var(--re-field);padding:4px;border-radius:12px}
+  & #preActions:has(input[value="FALLBACK-PROXY"]) label:nth-child(5){grid-column:1/-1}
   & #preActions label{position:relative;cursor:pointer;display:flex;align-items:center;justify-content:center;min-height:31px;
     font-size:13px;font-weight:540;color:var(--re-sub);border-radius:9px}
   & #preActions input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}

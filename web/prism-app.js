@@ -1,6 +1,6 @@
 'use strict';
 window.OrbitPrism=Object.freeze({mount(env){
-  const {host,client,map,chart,mini,post,notify,nice,read,navigate,show,format,pauseRender,openObserver,openCommands}=env;
+  const {host,client,map,chart,post,notify,nice,read,navigate,show,format,pauseRender,openObserver,openCommands}=env;
   const root=document.getElementById('o5prism'),$=s=>root.querySelector(s),id=s=>document.getElementById(s);
   const art=window.PrismArt,icon=window.PrismIcon,win=$('.pm-window'),rail=$('.pm-rail'),main=$('.pm-main'),screen=$('.pm-screen');
   const system=matchMedia('(prefers-color-scheme: dark)'),names={home:'概览',routes:'全部线路',subs:'订阅',activity:'网络活动',hub:'控制中心',settings:'设置'};
@@ -25,7 +25,7 @@ window.OrbitPrism=Object.freeze({mount(env){
   const blocked=()=>!!document.querySelector('dialog[open]');
   function showing(){
     const v=read();
-    return !expertHome&&v.mainPage==='overview'&&!v.editing&&!v.practice&&!v.sample&&!v.observer&&!v.link&&!v.mini;
+    return !expertHome&&v.mainPage==='overview'&&!v.editing&&!v.practice&&!v.sample&&!v.observer&&!v.link;
   }
   const cat=window.PrismCatalog({client,notify,changed:()=>schedule('catalog')});
   const tools={root,cat,client,chart,art,model,btn,make,icon,label,nice,view,go,action,popup,overlay,notify,read,format,schedule};
@@ -97,7 +97,7 @@ window.OrbitPrism=Object.freeze({mount(env){
   const capsule=window.PrismCapsule({...tools,available});
   function syncCapsule(){
     const v=read();
-    capsule.update(client.state,{page,hidden,paused:!showing()||document.hidden||v.mini,
+    capsule.update(client.state,{page,hidden,paused:!showing()||document.hidden,
       overlay:overlayName||blocked(),profile:modelValue?.profile,selected:modelValue?.selected,
       hero:modelValue?.hero,flight:client.inFlight,fault:!!v.snapshot?.Error,measuring:!!v.measuring,
       reduced:root.dataset.steady==='1',theme:dark()?'dark':'light'});
@@ -129,6 +129,7 @@ window.OrbitPrism=Object.freeze({mount(env){
     }else $('.pm-tabs').append(b);
   }
   const brand=make('img','prism-pro-logo');brand.alt='';brand.draggable=false;document.querySelector('#top .brand').prepend(brand);
+  window.OrbitPrivacy?.mount({names,root,screen,go,action,navigate,showing,sync,blocked,read,overlay});
   const professional=window.PrismProfessional({client,art,icon,chart,map,read,openCenter,openHub,
     openOverview:()=>navigate('overview',false,true),
     toggleTheme:()=>{if(!blocked()){prefs.theme=dark()?'light':'dark';save();sync()}}});
@@ -138,7 +139,7 @@ window.OrbitPrism=Object.freeze({mount(env){
     const s=client.state,v=read();
     return !!(s?.running&&s.engine==='native'&&!s.pending&&!s.uncertain&&!s.fault&&
       !s.runtimeMissing&&!s.libraryClosed&&!client.private&&!s.busy&&!client.inFlight&&
-      v.mainPage==='connections'&&!v.mini&&!v.observer&&!v.sample&&!v.editing&&!v.shellHidden&&
+      v.mainPage==='connections'&&!v.observer&&!v.sample&&!v.editing&&!v.shellHidden&&
       !document.hidden&&panels.ruleLab?.available());
   }
   if(client.connections)client.connections.labLink={
@@ -152,7 +153,7 @@ window.OrbitPrism=Object.freeze({mount(env){
     }
   };
   function openHub(){
-    if(!hub||blocked()||hidden||document.hidden||read().mini||read().editing)return;
+    if(!hub||blocked()||hidden||document.hidden||read().editing)return;
     if(!showing()){navigate('overview');sync()}
     if(showing())go('hub');
   }
@@ -161,7 +162,7 @@ window.OrbitPrism=Object.freeze({mount(env){
     // client state instead of an old home projection while searching.
     const s=client.state,v=read();
     if(!s||s.parallel||s.testing||s.runtimeMissing||hidden||document.hidden||v.shellHidden||
-       v.mini||v.editing||v.observer||v.practice||v.sample||v.link||client.private)return [];
+       v.editing||v.observer||v.practice||v.sample||v.link||client.private)return [];
     const current={s,parallel:false,locked:!!s.libraryClosed,empty:!s.profiles?.length,busy:!!(s.busy||client.inFlight)};
     return hub.commands(current,openCommand);
   }
@@ -205,11 +206,12 @@ window.OrbitPrism=Object.freeze({mount(env){
     const busy=!s||!!(s.busy||client.inFlight||s.operation==='start'||s.operation==='stop');
     const idleRow=has?rows.find(r=>r.id===profile.id&&r.selected):null;
     const path=running?(s.mode==='rule'&&s.defaultTarget?s.defaultPath:s.route):null;
-    const direct=running&&(s.mode==='direct'||path?.at(-1)==='DIRECT');
+    const fallback=window.PrismDiagnostics.fallbackKind(s);
+    const direct=running&&(s.mode==='direct'||path?.at(-1)==='DIRECT'||fallback==='直连');
     const selected=running?(s.mode==='rule'&&s.defaultTarget?path?.at(-1)||s.defaultTarget:path?.at(-1)||s.selected):profile?.selected;
     let active=rows.find(r=>r.active)||null,current=running?active:idleRow;
     if(!current&&has&&selected&&!s.uncertain&&!direct&&!s.balanced&&!profile.groupCount)current={name:selected,source:profile.name,id:profile.id};
-    if(running&&(!active&&s.balanced||direct||s.uncertain))current=null;
+    if(running&&(!active&&s.balanced||direct||fallback||s.uncertain))current=null;
     const snap=v.snapshot,located=running&&snap.Mode==='global'&&s.mode==='global'&&!snap.Error&&
       snap.Node&&current&&current.name===snap.Node&&v.exit&&map.target&&!map.target.estimated?map.target:null;
     const origin=art.origin(map.origin),dest=current?art.destination(current,located):null;
@@ -235,6 +237,12 @@ window.OrbitPrism=Object.freeze({mount(env){
       if(s.lease==='external'&&!s.tun?.active){status='其他代理生效';tone='warn'}
       if(running&&s.trial?.active&&s.lease==='owned'){status='系统代理试运行中';tone='ok'}
       if(running&&s.mode==='rule'&&!direct)source='默认出口 · '+source;
+      if(fallback){
+        hero='默认'+fallback;
+        const preview=panels.ruleLab.available()&&!busy&&!s.private&&!client.private&&!s.testing;
+        source=preview?'点此核对网站分流':'命中规则时按对应策略转发';
+        cta=preview?'previewFallback':'quick';
+      }
       if(!running&&has&&profile.available===0){tone='warn';status='暂无支持的线路';cta='profiles'}
       if(s.uncertain){status='出口待确认';tone='warn'}
       if(running&&snap.Error){status='内核状态待核对';tone='warn'}
@@ -271,8 +279,6 @@ window.OrbitPrism=Object.freeze({mount(env){
     $('.pm-hub-toggle').toggleAttribute('hidden',!hub||!collapsed||page==='hub');
     $('.pm-system').toggleAttribute('hidden',page!=='home');$('.pm-segments').toggleAttribute('hidden',page!=='home');
     $('.pm-overview').toggleAttribute('hidden',page!=='home');screen.toggleAttribute('hidden',page==='home');
-    const miniKey=$('[data-act=mini]');miniKey.toggleAttribute('disabled',parallel);
-    attr(miniKey,'title',parallel?'并行窗口不支持迷你监控':'迷你监控  Ctrl+M');
     const close=$('[data-act=close]'),original=document.querySelector('[data-win=close]');
     attr(close,'title',original?.title||'关闭窗口');attr(close,'aria-label',close.title);
     const max=$('[data-act=expand]');attr(max,'title',document.querySelector('[data-win=maximize]')?.title||'最大化');attr(max,'aria-label',max.title);
@@ -355,7 +361,7 @@ window.OrbitPrism=Object.freeze({mount(env){
   }
   function canContinue(){
     const v=read();
-    return page==='home'&&showing()&&!document.hidden&&!v.shellHidden&&!overlayName&&!v.mini;
+    return page==='home'&&showing()&&!document.hidden&&!v.shellHidden&&!overlayName;
   }
   // A single, foreground, measured pick may continue to the existing Start
   // review. No saved intent and no implicit permission to change Windows.
@@ -607,7 +613,10 @@ window.OrbitPrism=Object.freeze({mount(env){
     attr(name,'aria-label',name.title);name.disabled=!m.canHero;attr(name,'data-intro',m.intro?'1':'0');
     if(name.dataset.iconUsed!==m.cta){name.querySelector('span').innerHTML=icon(m.cta==='quick'?'down':m.intro?'arrow':'chevron',17);name.dataset.iconUsed=m.cta}
     name.querySelector('span').hidden=!m.cta||m.cta==='add';
-    if(m.cta==='quick'){
+    if(m.cta==='previewFallback'){
+      attr(name,'title',m.hero+' · 打开分流实验室');attr(name,'aria-label',name.title);
+      attr(name,'aria-haspopup','dialog');name.removeAttribute('aria-keyshortcuts');
+    }else if(m.cta==='quick'){
       attr(name,'aria-haspopup','dialog');attr(name,'aria-keyshortcuts','Control+K');
     }else{
       name.removeAttribute('aria-haspopup');name.removeAttribute('aria-keyshortcuts');
@@ -836,8 +845,8 @@ window.OrbitPrism=Object.freeze({mount(env){
   }
   let searchSetting='',scopeSetting='all',beforeSearch=0;
   const settingsAliases={
-    color:'浅色 深色 跟随系统 颜色 外观 主题 模式 澄境',mini:'悬浮窗 浮窗 速率 桌面 小窗',
-    preferences:'开机 自启 通知 快捷键 热键',micro:'动画 交互 减少动态效果',path:'航线 路径 飞机',plane:'飞机',
+    color:'浅色 深色 跟随系统 颜色 外观 主题 模式 澄境',
+    autoOpen:'开机 自启 登录 双击 自动连接',preferences:'开机 自启 通知 快捷键 热键',micro:'动画 交互 减少动态效果',path:'航线 路径 飞机',plane:'飞机',
     appTraffic:'应用体检 连接质量 进程 分流',smart:'节点 延迟 备线',health:'故障 诊断',storage:'清理 空间 旧版',
     origin:'位置 城市 定位',split:'布局 分屏',grid:'地图 网格',standby:'自动 故障转移',
     softwareUpdate:'升级 检查更新 版本',center:'接管 系统代理 试运行',repair:'还原 回退',
@@ -977,6 +986,8 @@ window.OrbitPrism=Object.freeze({mount(env){
       if(!parallel&&s?.engineChoice)window.PrismEngine?.mount(settingsGroup(connection,'network','转发内核'),s,{parallel,locked,busy});
       if(canCheck||canManage){
         const network=settingsGroup(connection,'network','接管与恢复');
+        if(window.OrbitDesktop?.open&&s&&!s.testing&&!s.parallel)
+          item(network,'power','启动时自动连接','autoOpen','分别设置打开星轨和登录 Windows 时的行为','teal').setAttribute('aria-haspopup','dialog');
         if(canManage){
           item(network,'migrate','迁移助手','migration','从 Clash Verge 导入配置，检查能否独立运行','purple').setAttribute('aria-haspopup','dialog');
           item(network,'pulse','网络健康中心','health','检查网络出口和应用连接质量','green').setAttribute('aria-haspopup','dialog');
@@ -987,7 +998,7 @@ window.OrbitPrism=Object.freeze({mount(env){
       }
       if(canEdit||canCompare||enabled('ruleLab')||enabled('appTraffic')||enabled('profileCompare')){
         const network=settingsGroup(connection,'network','线路与分流');
-        if(canEdit)item(network,'smartLine','智能连接','smart','查看线路评分与趋势，设置智能调度','teal').setAttribute('aria-haspopup','dialog');
+        if(canEdit)item(network,'smartLine','智能连接','smart','查看评分与趋势，设置断线自动切换','teal').setAttribute('aria-haspopup','dialog');
         if(canCompare)item(network,'plane','线路优选','lineCheck','快测或对比最多六条线路','purple').setAttribute('aria-haspopup','dialog');
         if(canEdit)item(network,'globe','网络与规则','editNetwork','本机端口、DNS、TUN 例外与分流');
         if(enabled('ruleLab'))item(network,'branches','分流实验室','ruleLab','在本机预演分流，比较规则草稿','purple').setAttribute('aria-haspopup','dialog');
@@ -1001,8 +1012,6 @@ window.OrbitPrism=Object.freeze({mount(env){
       }
       const system=settingsGroup(personal,'general','通用');
       item(system,'origin','地图起点','origin');
-      const miniRow=item(system,'mini','迷你监控','mini','','teal');miniRow.disabled=parallel;
-      const shortcut=make('kbd','pa-key','Ctrl + M');shortcut.setAttribute('aria-hidden','true');miniRow.insertBefore(shortcut,miniRow.lastChild);
       updates.settings(item(system,'download','软件更新','softwareUpdate'));
       if(canStore)item(system,'disk','版本与存储','storage','管理已安装的版本、桌面入口和更新缓存','teal').setAttribute('aria-haspopup','dialog');
       item(system,'cog','更多设置','preferences','启动、托盘、快捷键、监测与地图','purple');
@@ -1011,9 +1020,9 @@ window.OrbitPrism=Object.freeze({mount(env){
       const glass=make('span','pa-empty-icon');glass.innerHTML=icon('search',32);
       const reset=btn('pa-reset','','清除关键词');reset.textContent='清除关键词';
       reset.onclick=e=>{e.stopPropagation();screen.querySelector('.pa-clear').click()};
-      empty.append(glass,make('b','','没有找到相关设置'),make('span','','试试「悬浮窗」「测速」或「外观」'),reset);
+      empty.append(glass,make('b','','没有找到相关设置'),make('span','','试试「更新」「测速」或「外观」'),reset);
       settingsToolbar(body);
-      body.append(empty,make('p','pm-endnote','星轨 7.1.9  ·  澄境'));filterSettings(body);
+      body.append(empty,make('p','pm-endnote','星轨 7.3.9  ·  澄境'));filterSettings(body);
       if(wasSearching){
         const input=screen.querySelector('.pa-in');input.focus({preventScroll:true});input.setSelectionRange(...selection);
       }
@@ -1140,7 +1149,7 @@ window.OrbitPrism=Object.freeze({mount(env){
       ...(independence.available()&&!m.parallel?[['独立运行检查','independence','pulse']]:[]),
       ['接管检查','readiness','tick',!m.running||m.s?.testing||m.parallel],
       ['世界地图','atlas','globe'],['监控记录','log','clock'],['快捷搜索','commands','search'],
-      [proLabel,'advanced',navIcons.advanced],['迷你监控','mini','mini',m.parallel],['最小化到托盘','minimize','tray']];
+      [proLabel,'advanced',navIcons.advanced],['最小化到托盘','minimize','tray']];
     for(const [title,a,g,disabled] of entries){
       const b=btn('pm-menurow',a,title);b.setAttribute('role','menuitem');b.innerHTML=icon(g,18);b.append(title);b.disabled=!!disabled;menu.append(b);
     }
@@ -1161,8 +1170,8 @@ window.OrbitPrism=Object.freeze({mount(env){
     }
     if(routes.handle(a,b))return;
     if(Object.hasOwn(names,a)){go(a,b?.dataset?.kind);return}
-    const windows={close:'close',mini:'compact',expand:'maximize',minimize:'minimize'};
-    if(Object.hasOwn(windows,a)){if(a==='mini'&&parallel)return;post({type:'window',action:windows[a]});return}
+    const windows={close:'close',expand:'maximize',minimize:'minimize'};
+    if(Object.hasOwn(windows,a)){post({type:'window',action:windows[a]});return}
     switch(a){
       case 'toolsToggle':
         prefs.toolsOpen=!prefs.toolsOpen;save();drawTools();
@@ -1177,6 +1186,14 @@ window.OrbitPrism=Object.freeze({mount(env){
         return;
       }
       case 'connectOptions':connectSheet.showModal();return;
+      case 'autoOpen':
+        if(!s||parallel||s.testing||s!==client.state)return;
+        if(!window.OrbitDesktop?.open(b,'connectOnOpen'))notify('请在星轨主窗口打开启动设置。','warn');
+        return;
+      case 'previewFallback':
+        if(!canContinue()||s!==client.state||busy||client.private||s?.private||
+           !window.PrismDiagnostics.fallbackKind(s)||!enabled('ruleLab'))return;
+        panels.ruleLab.open({host:'github.com',port:443,network:'TCP'});return;
       case 'tunOptions':
         if(!s||s!==client.state||parallel||s.testing||busy||locked||s.runtimeMissing||s.fault)return;
         navigate('profiles');
@@ -1297,15 +1314,15 @@ window.OrbitPrism=Object.freeze({mount(env){
       hidden=v.shellHidden;legacy=!on;
       if(pendingStart&&!canContinue())clearStart();
       if(selecting&&(!canContinue()||blocked()))cancelMeasured();
-      if(connectSheet.open&&(!on||hidden||v.mini||page!=='home'||document.hidden))connectSheet.close();
-      if(!on||hidden||v.mini){popup('',false);if(v.mini||hidden)win.classList.remove('pm-force-rail')}
+      if(connectSheet.open&&(!on||hidden||page!=='home'||document.hidden))connectSheet.close();
+      if(!on||hidden){popup('',false);if(hidden)win.classList.remove('pm-force-rail')}
       document.body.toggleAttribute('data-prism-expert',!!(expertHome&&!v.editing));
-      professional.sync(!on&&!v.mini,dark(),center.available()&&!client.state?.parallel&&!client.state?.testing,!!hub);
+      professional.sync(!on,dark(),center.available()&&!client.state?.parallel&&!client.state?.testing,!!hub);
       if(switched){
         root.hidden=!on;document.body.dataset.prismHome=on?'1':'0';
         document.body.classList.add('prism-ready');
         pauseRender();
-        if(!on&&!v.mini&&!v.editing&&v.mainPage==='overview'){
+        if(!on&&!v.editing&&v.mainPage==='overview'){
           map.planet.resize();map.planet.invalidate();chart.draw();
         }
       }
@@ -1319,6 +1336,7 @@ window.OrbitPrism=Object.freeze({mount(env){
         nav();hero();routes.refresh();
         if(page==='subs')subs();if(page==='settings')settings();
         if(page==='hub')hub?.sync(screen);
+        window.OrbitPrivacy?.draw(page);
         if(page==='activity')metrics.appEntry(screen,enabled('appTraffic'));
         metrics.tick(true);
       }
@@ -1332,7 +1350,7 @@ window.OrbitPrism=Object.freeze({mount(env){
       center.sync(active);
       updates.sync(on&&!hidden&&!document.hidden&&!modelValue?.parallel, page==='home'&&!!modelValue?.s&&!overlayName);
       syncCapsule();
-      motion.sync(on&&!hidden&&!document.hidden&&!v.mini,modelValue);
+      motion.sync(on&&!hidden&&!document.hidden,modelValue);
       updatePause();
     }finally{inSync=false}
   }
@@ -1344,7 +1362,6 @@ window.OrbitPrism=Object.freeze({mount(env){
       return;
     }
     if(type==='clientResult'&&m?.action==='importOrbit4'&&m.ok)waitingMigration=true;
-    if(type==='clientState'&&m?.state===client.state&&mini.active)mini.refresh();
     if(queued)return;queued=true;
     queueMicrotask(()=>{
       queued=false;sync();
@@ -1357,7 +1374,7 @@ window.OrbitPrism=Object.freeze({mount(env){
   }
   function fromTray(key){
     const v=read();
-    if(blocked()||overlayName||v.editing||v.link||v.practice||v.sample||v.observer||v.mini||v.shellHidden){
+    if(blocked()||overlayName||v.editing||v.link||v.practice||v.sample||v.observer||v.shellHidden){
       notify('请先完成当前操作，再从托盘打开。','warn');return;
     }
     if(key==='quick'&&(client.private||client.state?.private||trialInProgress(client.state))){

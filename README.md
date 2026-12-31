@@ -1,41 +1,39 @@
-# 星轨 Orbit 7.1.9 · 澄境
+# 星轨 Orbit 7.3.9 · 隐私中心与消息中心
 
-星轨是一款 Windows x64 桌面代理客户端。用交互地球查看当前线路，按 **Ctrl+K** 选线，在同一个窗口里完成订阅、连接、故障检查和软件更新。
+**[下载 Windows x64 安装包 · 7.3.9](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.3.9/Orbit-7.3.9-Setup-x64.exe)**　·　[便携 ZIP](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.3.9/Orbit-7.3.9-win-x64.zip)　·　[全部发布文件](https://github.com/IsoldeDiehebirling/Orbit/releases/tag/v7.3.9)
 
-**[下载 7.1.9 安装包](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.1.9/Orbit-7.1.9-Setup-x64.exe)** · [从 6.x 应用内升级](#从-6x-升级) · [便携 ZIP](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.1.9/Orbit-7.1.9-win-x64.zip) · [全部下载](https://github.com/IsoldeDiehebirling/Orbit/releases/tag/v7.1.9)
+**已有星轨**　7.1.9 和 7.2.9 可从「设置 → 软件更新」直接升级。6.x 用户请先在应用内安装 **6.9.10**，重新打开后安装 **7.3.9**。[旧版离线过渡说明](#旧版升级)
 
-![星轨 7.1.9 浅色概览，展示线路、连接状态与网络活动](docs/screenshots/orbit-7.1.9-light.png)
+**应用保护仅在本次运行期间有效。** 需要管理员权限，按选定程序限制新连接。退出星轨、更新、进程崩溃或系统筛选会话终止会解除限制。浏览器按程序生效，无法区分标签页。出口检测只反映检测请求的出口，无法证明所有应用流量都经过同一条线路。
 
-[深色概览](docs/screenshots/orbit-7.1.9-dark.png) · [历史界面与功能图集](docs/screenshots/README.md) · [使用指南](docs/星轨7.1使用指南.md)。截图均使用演示数据。
+星轨是 Windows 桌面代理客户端。可从概览查看当前线路和实时流量，按 **Ctrl+K** 选线，在隐私中心核对出口，在消息中心处理异常、网络和更新提醒。
 
-## 7.1.9 的变化
-
-- **软件更新**　统一官方更新地址，可在应用内检查并安装采用兼容协议的新版，包括后续大版本。支持每日首次提醒和手动检查。
-- **连接**　首次导入普通订阅可选「仅添加」或「添加并连接」。切换线路时清除旧验证状态。聚焦连接按钮后按 Alt+↓ 可以查看更多选项，按 Esc 返回。
-- **订阅与恢复**　订阅重排后保留原选线路。若同一组连接参数出现在其他名称下，刷新时会提示核对。改进换网和登录恢复时的本地复核。
-- **转发**　减小低流量连接的初始缓冲，在持续传输时再按需扩大。长时间退到托盘后可释放界面资源，重新打开时重建页面。
-- **双内核**　默认使用星轨原生。Mihomo 实验选项仅使用受支持且通过摘要核验的本机组件，安装包不附带此组件。支持普通 HTTP 或 SOCKS5 节点、系统 DNS、全局或规则模式下的 TCP。需要 TUN、UDP 或 TLS 等选项时，请使用原生内核。
-
-
-## 从 6.x 升级
-
-升级前建议先备份个人配置，保留旧版目录。关闭并重新打开客户端时，依赖代理的应用可能短暂断开。重新打开后请检查当前线路和代理状态。
-
-| 现在的版本 | 如何在星轨内更新 |
+| 隐私中心 | 消息中心 |
 | --- | --- |
-| 6.7.10 正式版、6.8.9、6.9.9 | 在「设置 → 软件更新」使用 GitHub 官方源，检查并安装 **6.9.10**，同意重新打开。随后再检查并安装 **7.1.9**，再次重新打开。 |
-| 6.7.9 及更早的 6.x | 如果没有官方源选项或在线检查遇到 HTTPS 错误，使用下方双版本离线包，仍可在软件更新界面完成两次安装。 |
-| 6.9.10 | 在「软件更新」直接检查并安装 **7.1.9**。若仍在使用自定义源或本机源，请核对来源是否提供了新版本。 |
-| 启用了应用内更新的 7.0.x | 在「软件更新」检查新版。开发预览版如果禁用了更新，请用安装包升级。 |
+| [![隐私中心与应用保护](docs/screenshots/orbit739-guard-dark.png)](docs/screenshots/orbit739-guard-dark.png) | [![消息中心与分类提醒](docs/screenshots/orbit739-inbox.png)](docs/screenshots/orbit739-inbox.png) |
 
-### 离线更新
+截图使用模拟数据。点击图片可查看原图。[使用指南](docs/星轨7.3使用指南.md) · [历版界面](docs/screenshots/README.md) · [开源组件说明](docs/开源选型7.3.md)
 
-1. 下载 [6.x → 7.1.9 应用内更新包](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.1.9/Orbit-6-to-7.1.9-InApp.zip)。将里面的 **stable6** 和 **stable7** 两个文件夹解压到 **%LOCALAPPDATA%\Orbit5Updates**。如果已有自定义本机更新文件，先备份它们。
-2. 检查目录层级。应能直接找到 **%LOCALAPPDATA%\Orbit5Updates\stable6\latest.json** 和 **%LOCALAPPDATA%\Orbit5Updates\stable7\latest.json**，各自旁边有对应的安装包。
-3. 在「设置 → 软件更新 → 更新来源」选「使用本机更新」。检查、安装 **6.9.10** 并重新打开。再次检查、安装 **7.1.9** 并重新打开。两个阶段均会核验签名和安装包。
-4. 如希望后续自动接收在线提醒，可在 7.1.9 的「更新来源」切回「使用 GitHub 官方源」。
+## 隐私中心
 
-只需某一步的文件时，可以分别下载 [6.9.10 的 stable6 文件](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v6.9.10/Orbit-6.9.10-Offline-Update.zip) 或 [7.1.9 的 stable7 文件](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.1.9/Orbit-7.1.9-Offline-Update.zip)，分别解压到对应目录。
+1. 启用星轨原生内核、固定的单个节点和 Windows 系统代理。在「隐私中心」按需开启出口监测，首次检测后核对并确认基准。检测会通过选中线路以 HTTPS 访问 Cloudflare，服务方可见这次请求的出口地址。
+2. 如需保护某个应用，先保存工作。用同一 Windows 账户以管理员身份打开可信的已安装版本，连接、启用监测并选择「添加应用」，核对完整程序路径。监测和消息功能可以单独使用，无需管理员权限。
+3. 路径或出口异常时，星轨会尝试暂停选定应用的新连接。只有原路径和原出口同时恢复并通过复核才会自动放行。更换线路或出口时，请先检查变化再确认。若显示「保护需要检查」，不要假定流量已被阻断。
+
+保护通过 Windows 筛选平台限制新出站连接，仅允许所选应用使用星轨的本机 IPv4 TCP 代理端口。不支持该代理的应用可能无法联网。既有外部连接、独立辅助进程、系统 DNS 和浏览器披露的本机地址不在完整保护范围。应用更新后若路径变化，需重新选择。每次重启星轨后须重新授权。详见[使用边界](docs/星轨7.3使用指南.md#隐私中心)。
+
+## 消息与窗口
+
+在侧栏或托盘打开消息中心，可按隐私、网络、更新和系统分类阅读提醒。更新消息打开详情，安装和重启分别确认。黄色窗口按钮最小化到托盘，后台继续运行。主窗口和专业视图保留，迷你监控及悬浮入口已移除。
+
+## 旧版升级
+
+建议先备份配置并保留旧版目录。每次重新打开都可能短暂断网。若未自动恢复，请在新版点击「连接」。
+
+- **6.7.10 正式版、6.8.9、6.9.9**　在「软件更新」选 GitHub 官方源，检查并安装 6.9.10。重新打开后继续检查并安装最新稳定版。
+- **更早的 6.x**　如果没有官方源或无法在线检查，下载 [6.x → 7.1.9 应用内更新包](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.1.9/Orbit-6-to-7.1.9-InApp.zip)，将其中的 **stable6** 和 **stable7** 两个文件夹放入 **%LOCALAPPDATA%\Orbit5Updates**。每个文件夹内应各有 latest.json 与对应安装包。保留已存在的较新清单。选「使用本机更新」并保存，按提示依次安装 6.9.10 和 7.1.9，之后切回官方源获取 7.3.9。
+- **6.9.10、7.1.9、7.2.9**　使用官方源直接检查更新。自定义地址和本机源偏好不会自动切换。若程序正以管理员身份运行，请正常退出并以普通用户身份重新打开后安装。
+
 
 ## 安装与许可
 
@@ -45,7 +43,7 @@
 
 ## 开发者构建
 
-[下载源码 ZIP](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.1.9/Orbit-7.1.9-source.zip) · [查看本次标签](https://github.com/IsoldeDiehebirling/Orbit/tree/v7.1.9)
+[下载源码 ZIP](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.3.9/Orbit-7.3.9-source.zip) · [查看本次标签](https://github.com/IsoldeDiehebirling/Orbit/tree/v7.3.9)
 
 公开源码不附带地理分类数据、Wintun DLL 或 sing-box 安装归档。请使用 PowerShell 7.2 或更高版本在 Windows x64 上运行下列命令。恢复和打包流程都会核对固定的 SHA-256。
 
@@ -57,3 +55,4 @@
 ~~~
 
 也可以用 **-CompatArchive** 指向已经核验的 sing-box 归档。浏览器测试需要 Chrome、Node.js 和放在 **build\qa\node_modules** 下的 playwright-core。打包产物位于 **release** 的独立批次目录。更新发布说明见 [Publisher.md](updates/Publisher.md)。
+

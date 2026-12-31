@@ -642,7 +642,7 @@ const OrbitPolicies = (() => {
         if(v.details)this.details(false,true);else this.up();
         return;
       }
-      if(e.key==='F5'||e.key==='F11'||e.ctrlKey&&e.code==='KeyM'){e.preventDefault();return}
+      if(e.key==='F5'||e.key==='F11'){e.preventDefault();return}
       if(e.ctrlKey||e.altKey||e.metaKey)return;
       if(t===u.groupSearch||t===u.search){
         if(e.key==='Escape'&&t.value){e.preventDefault();this.clearSearch(t===u.groupSearch);return}

@@ -27,6 +27,9 @@ namespace Orbit
             var swapped=RuleMerge.Preview("rules: ['NETWORK,UDP,REJECT-DROP']",origin);
             Check(swapped.replace&&swapped.before==1&&swapped.after==1&&swapped.result=="NETWORK,UDP,REJECT-DROP","replace");
             Check(RuleMerge.Preview("append-rules:\n - DOMAIN,aaa.example,DIRECT","").after==1,"initial");
+            var exceptions=RuleMerge.Preview("append-rules: ['DOMAIN,github.com,FALLBACK-PROXY']",origin);
+            Check(exceptions.before==1&&exceptions.after==2&&exceptions.tail==1,"independent fallback counts");
+            Reject("append-rules: ['DOMAIN-SUFFIX,github.com,FALLBACK-PROXY']",origin);
             foreach(string bad in new[]{
                 ""," ","[]","- a","rules: []","rules: foo","rules: [2]","rules: [null]","rules: [{}]","rules: [[hi]]","Proxies: []",
                 "rules: ['MATCH,DIRECT']","rules: ['DOMAIN,abc.example,secret-test']","script: secret-test\n"+add,

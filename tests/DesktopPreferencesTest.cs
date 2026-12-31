@@ -4,6 +4,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
@@ -32,6 +34,7 @@ namespace Orbit
                 if(failed) throw new IOException();
                 file=new Map(value);
             }
+            public bool OpenActive(){return file!=null&&file.ContainsKey("openRuleHttps");}
             public DesktopLogin Login(){reads++;return login;}
             public void SetLogin(DesktopLogin before,bool enabled){
                 if(before!=login || before!=(enabled?DesktopLogin.Off:DesktopLogin.Own)) throw new InvalidOperationException();
@@ -96,7 +99,7 @@ namespace Orbit
             Check(System.Text.Encoding.ASCII.GetString((byte[])typeof(WindowsDesktop).GetField("Salt",flags).GetValue(null))=="Orbit5.Desktop.v1",
                 "desktop settings isolated from version 4");
             Check(WindowsDesktop.ValidExe(@"C:\Program Files\星轨 5\Orbit5.exe"),"local path");
-            Check(WindowsDesktop.ValidExe(@"C:\Users\Test\AppData\Local\Programs\Orbit5-7.1.9\Orbit5.exe"),"per-user installer path");
+            Check(WindowsDesktop.ValidExe(@"C:\Users\Test\AppData\Local\Programs\Orbit5-7.3.9\Orbit5.exe"),"per-user installer path");
             foreach(var name in new[]{"",null,@"\\host\share\Orbit5.exe",@"\\?\C:\Orbit5.exe",@"C:Orbit5.exe",
                 @"C:\test\Orbit3.exe",@"C:\Program Files\星轨 4\Orbit4.exe",@"C:\portable\Orbit4.exe",
                 @"C:\Orbit5.exe:Other",@"C:\portable\..\Orbit5.exe",
@@ -105,7 +108,8 @@ namespace Orbit
             Begin(new Mock());
             Check(fake.reads==0&&fake.logins==0&&fake.keys.Count==0&&!desktop.CloseToTray&&!desktop.ResumeLast&&!desktop.StartMinimized,"default inert");
             var initial=Read();
-            Check(initial.Count==11 && !(bool)initial["launch"] && !(bool)initial["resumeProxy"] &&
+            Check(initial.Count==12 && !(bool)initial["launch"] && !(bool)initial["resumeProxy"] &&
+                !(bool)initial["connectOnOpen"]&&desktop.CaptureOpenGrant()==null&&
                 !desktop.ResumeProxyAtLogin && (string)initial["refresh"]=="","all off by default");
             desktop.Handle(new Map{{"type","desktop"},{"action","read"},{"requestId",0}},true);
             desktop.Handle(new Map{{"type","client"},{"action","read"},{"requestId",2}},true);
@@ -127,6 +131,10 @@ namespace Orbit
                 var draft=new Map(initial);draft["resumeProxy"]=invalid;Save(draft,false);
             }
             var incomplete=new Map(initial);incomplete.Remove("resumeProxy");Save(incomplete,false);
+            incomplete=new Map(initial);incomplete.Remove("connectOnOpen");Save(incomplete,false);
+            foreach(var invalid in new object[]{null,1,"yes",true}){
+                var draft=new Map(initial);draft["connectOnOpen"]=invalid;Save(draft,false);
+            }
             var proxyOnly=new Map(initial);proxyOnly["resumeProxy"]=true;
             proxyOnly["launch"]=true;Save(proxyOnly,false);
             proxyOnly["launch"]=false;proxyOnly["resumeLast"]=true;Save(proxyOnly,false);
@@ -142,7 +150,7 @@ namespace Orbit
         private static void TestLoginProxy(){
             Begin(new Mock());
             var old=Read();
-            old.Remove("resumeProxy");old["launch"]=true;old["resumeLast"]=true;old["search"]="T";
+            old.Remove("resumeProxy");old.Remove("connectOnOpen");old["launch"]=true;old["resumeLast"]=true;old["search"]="T";
             Begin(new Mock{file=old,login=DesktopLogin.Own,accept=false});
             var values=Read();
             Check(!(bool)fake.response["damaged"] && !(bool)values["resumeProxy"] && !desktop.ResumeProxyAtLogin &&
@@ -176,6 +184,7 @@ namespace Orbit
                 !((Map)fake.response["value"]).ContainsKey("resumeRuleHttps"),"only native renewal may authorize rule check");
             var authorized=desktop.CaptureLoginGrant();
             Check(authorized!=null&&authorized(),"capture current login grant");
+            Check(desktop.CaptureOpenGrant()==null,"login consent never grants ordinary launch");
             Save(values,true);
             Check(!authorized()&&desktop.CaptureLoginGrant()(),"new save cannot revive a queued old grant");
             authorized=desktop.CaptureLoginGrant();
@@ -202,6 +211,97 @@ namespace Orbit
             values=Read();
             Check((bool)fake.response["damaged"] && !desktop.ResumeProxyAtLogin && !desktop.ResumeLast,
                 "inconsistent persisted grant cannot be used");
+        }
+        private static void TestOpen(){
+            foreach(DesktopLogin state in Enum.GetValues(typeof(DesktopLogin))){
+                Begin(new Mock{login=state,accept=false});
+                var value=Read();
+                value["resumeLast"]=value["connectOnOpen"]=true;
+                var forged=new Map(value);forged.Remove("connectOnOpen");forged["openRuleHttps"]=true;
+                Save(forged,false);
+                Check(fake.confirms==0&&fake.saves==0,"open consent stamp cannot come from WebView");
+                Save(value,false);
+                Check(fake.confirms==1&&fake.question.Contains("手动打开")&&fake.question.Contains("Cloudflare")&&
+                    fake.question.Contains("接管")&&fake.saves==0&&fake.logins==0&&desktop.CaptureOpenGrant()==null,
+                    "open grant refused independently of login "+state);
+                fake.accept=true;
+                Save(value,true);
+                Check(fake.confirms==2&&fake.logins==0&&fake.saves==1&&desktop.CaptureLoginGrant()==null&&
+                    !fake.file.ContainsKey("connectOnOpen")&&Object.Equals(fake.file["openRuleHttps"],true),
+                    "native consent independent of startup registration");
+                Begin(fake);
+                var grant=desktop.CaptureOpenGrant();
+                Check(grant!=null&&grant()&&desktop.CaptureLoginGrant()==null,"cold launch obtains separate grant");
+#if DESKTOP_RESUME_TEST
+                if(state==DesktopLogin.Off)StandaloneController.VerifyOpen(grant);
+#endif
+                value=Read();
+                Check((bool)value["connectOnOpen"]&&!value.ContainsKey("openRuleHttps"),"receipt remains private");
+                fake.failed=true;value["connectOnOpen"]=false;
+                Save(value,false);Check(grant(),"failed preference write retains previous authorization");
+                fake.failed=false;Save(value,true);
+                Check(!grant()&&desktop.CaptureOpenGrant()==null&&!fake.file.ContainsKey("openRuleHttps")&&desktop.ResumeLast,
+                    "revocation cancels any pending grant and retains kernel preference");
+                value["connectOnOpen"]=true;
+                Save(value,true);Check(!grant()&&desktop.CaptureOpenGrant()(),"re-enable cannot revive a queued request");
+                var again=desktop.CaptureOpenGrant();
+                desktop.Dispose();Check(!again(),"disposing revokes a pending open request");
+            }
+            foreach(object bad in new object[]{false,null,"true",1,true}){
+                var damaged=new Map(fake.file);
+                damaged["openRuleHttps"]=bad;
+                if(Object.Equals(bad,true))damaged["resumeLast"]=false;
+                Begin(new Mock{file=damaged});
+                Read();Check((bool)fake.response["damaged"]&&desktop.CaptureOpenGrant()==null,"invalid open receipt");
+            }
+        }
+        // A unique per-run directory only. Never touch the user's Orbit root,
+        // Run key, shortcut, keyboard registrations or Windows proxy.
+        private static void TestOpenStore(){
+            var root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"open-test-"+Guid.NewGuid().ToString("N"));
+            var file=Path.Combine(root,"desktop-v1.dpapi");
+            Directory.CreateDirectory(root);
+            try{
+                var store=new WindowsDesktop(root,IntPtr.Zero,typeof(DesktopPreferencesTest).Assembly.Location);
+                Begin(new Mock());
+                var draft=Read();draft["connectOnOpen"]=draft["resumeLast"]=true;
+                Save(draft,true);
+                var record=new Map(fake.file);
+                store.Save(record);
+                Check(store.OpenActive()&&store.Load().ContainsKey("openRuleHttps"),"roundtrip protected open receipt");
+                var encrypted=File.ReadAllBytes(file);
+                var raw=ProtectedData.Unprotect(encrypted,Encoding.ASCII.GetBytes("Orbit5.Desktop.v1"),DataProtectionScope.CurrentUser);
+                var legacy=new JavaScriptSerializer().Deserialize<Map>(Encoding.UTF8.GetString(raw));
+                Check(legacy.Count==10&&!legacy.ContainsKey("openRuleHttps")&&!legacy.ContainsKey("connectOnOpen")&&
+                    Object.Equals(legacy["resumeLast"],true),"ordinary launch approval is invisible to 7.1");
+                using(var hold=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.Read)){
+                    bool refused=false;
+                    try{store.Save(record);}catch(IOException){refused=true;}
+                    Check(refused&&store.OpenActive()&&Directory.GetFiles(root,"open-*.dpapi").Length==1,
+                        "failed write does not supersede the active receipt");
+                }
+                var receipt=Directory.GetFiles(root,"open-*.dpapi")[0];
+                var old=File.ReadAllBytes(receipt);
+                store.Save(record);
+                Check(!File.Exists(receipt)&&store.OpenActive(),"new generation retires old open receipt");
+                var current=Directory.GetFiles(root,"open-*.dpapi")[0];
+                File.WriteAllBytes(current,old);
+                Check(!store.OpenActive()&&!store.Load().ContainsKey("openRuleHttps"),
+                    "receipt copied between generations fails closed");
+                store.Save(record);
+                using(var instance=new DesktopPreferences(store,delegate{})){
+                    var authorized=instance.CaptureOpenGrant();
+                    Check(authorized!=null&&authorized(),"live ordinary grant");
+                    File.WriteAllBytes(file,encrypted);
+                    Check(!authorized()&&instance.CaptureOpenGrant()==null,"older preference bytes cancel pending launch");
+                }
+                store.Save(legacy);
+                Check(!store.OpenActive()&&!store.Load().ContainsKey("openRuleHttps"),"revocation retains legacy format");
+            }finally{
+                foreach(string f in Directory.GetFiles(root,"open-*.dpapi"))File.Delete(f);
+                File.Delete(file);
+                Directory.Delete(root);
+            }
         }
         private static void TestAcceptance(){
             Begin(new Mock{accept=false});
@@ -283,7 +383,7 @@ namespace Orbit
         }
 
         private static void Main(){
-            TestDefaults();TestAcceptance();TestDrift();TestLoginProxy();
+            TestDefaults();TestAcceptance();TestDrift();TestLoginProxy();TestOpen();TestOpenStore();
 #if DESKTOP_RESUME_TEST
             StandaloneController.Verify();
 #endif
@@ -316,19 +416,22 @@ namespace Orbit
             internal readonly SemaphoreSlim Route=new SemaphoreSlim(1,1);
             internal CancellationToken Token=CancellationToken.None;
             internal Action OnCheck;
-            internal Task CheckRuleProxy(int port,CancellationToken ct){
+            internal Action<Func<bool>> OnRetry;
+            internal Task CheckRuleProxy(int port,CancellationToken ct,Func<bool> canRetry=null){
                 Check(port==Port && Route.CurrentCount==0,"bound listener reserved for rule probe");
                 Requests++;
+                if(OnRetry!=null)OnRetry(canRetry);
                 if(OnCheck!=null)OnCheck();
                 ct.ThrowIfCancellationRequested();
                 if(Rejected)throw new FormatException("规则 HTTPS 不可达");
                 return Task.FromResult(0);
             }
             internal Session Native {get{return this;}}
-            internal Task<Func<bool>> CheckProxyRoute(string mode,string selected,CancellationToken ct){
+            internal Task<Func<bool>> CheckProxyRoute(string mode,string selected,CancellationToken ct,Func<bool> canRetry=null){
                 Check(selected==Selected&&Route.CurrentCount==0,"selected route reserved");
                 if(mode=="global"){
                     Requests++;
+                    if(OnRetry!=null)OnRetry(canRetry);
                     if(OnCheck!=null)OnCheck();
                     if(Rejected)throw new FormatException("线路检查失败");
                 }
@@ -403,6 +506,38 @@ namespace Orbit
             Check(finished.WaitOne(2000)&&starts==1&&results==1&&success==expected&&!automatic&&busy==0&&work=="",
                 "one login attempt without automatic policy grant");
         }
+        internal static void VerifyOpen(Func<bool> grant){
+            foreach(string mode in new[]{"rule","global"}){
+                foreach(string drift in new[]{"","revoked","proxy","selection","tunnel","lease"}){
+                    var c=new StandaloneController();
+                    c.options.Mode=mode;
+                    bool invoked=false,allowed=false,current=true;
+                    c.onProbe=()=>c.active.OnRetry=retry=>{
+                        invoked=retry!=null;
+                        if(drift=="revoked")current=false;
+                        if(drift=="proxy")c.lease.Status="external";
+                        if(drift=="selection")c.active.Selected="different";
+                        if(drift=="tunnel")c.tun=true;
+                        if(drift=="lease")c.lease.changes++;
+                        if(!invoked||!(allowed=retry()))throw new OperationCanceledException();
+                    };
+                    c.ResumeProxy(drift=="",true,()=>current&&grant());
+                    Check(invoked&&allowed==(drift=="")&&c.lease.acquisitions==(allowed?1:0),
+                        "preflight retry rechecks open authorization and route "+mode+" "+drift);
+                }
+                foreach(string blocked in new[]{"","external","tunnel","proxy changed","unreachable"}){
+                    var c=new StandaloneController();
+                    c.options.Mode=mode;
+                    if(blocked=="external")c.lease.Status=c.proxy="external";
+                    if(blocked=="tunnel")c.tun=true;
+                    if(blocked=="proxy changed")c.onProbe=()=>c.lease.Status="external";
+                    if(blocked=="unreachable")c.onProbe=()=>c.active.Rejected=true;
+                    c.ResumeProxy(blocked=="",true,grant);
+                    Check(c.lease.acquisitions==(blocked==""?1:0)&&c.active.Requests==
+                        (blocked==""||blocked=="unreachable"?1:0),"ordinary launch with independent grant "+blocked+" "+mode);
+                }
+            }
+        }
         private bool Manual(string mode,string selected,int stamp=117){
             try{
                 TakeoverChecked(active,lease.Status,stamp,mode,selected,false).GetAwaiter().GetResult();
@@ -417,8 +552,10 @@ namespace Orbit
                 !c.Manual("global","stale")&&!c.Manual("global","test",91)&&c.probes==0,
                 "unconfirmed mode, selection and epoch rejected before networking");
             c.lease.Status=c.proxy="external";
+            bool manualRetry=true;
+            c.active.OnRetry=retry=>manualRetry=retry!=null;
             c.active.OnCheck=()=>Check(!Monitor.IsEntered(c.changes),"HTTPS must not hold changes");
-            Check(c.Manual("global","test")&&c.lease.acquisitions==1&&c.probes==2&&c.active.Requests==1&&
+            Check(c.Manual("global","test")&&!manualRetry&&c.lease.acquisitions==1&&c.probes==2&&c.active.Requests==1&&
                 c.active.Route.CurrentCount==1&&c.proxy=="owned","manual handoff after HTTPS");
             foreach(var mode in new[]{"rule","direct"}){
                 c=new StandaloneController{active=new Session()};

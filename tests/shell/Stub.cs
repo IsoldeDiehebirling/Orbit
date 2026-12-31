@@ -400,11 +400,16 @@ namespace Orbit
         {
             long now=100;
             var choice=new Program.UpgradeChoice(()=>now);
+            for(int mask=0;mask<8;mask++)Assert(choice.CanUseOpenGrant((mask&1)!=0,(mask&2)!=0,(mask&4)!=0)==(mask==0));
+            var declined=new Program.UpgradeChoice(()=>now);
+            declined.Request(false);
+            Assert(!declined.Take()&&!declined.CanUseOpenGrant(false,false,false));
             Assert(!choice.Valid&&!choice.Take());
             choice.Request(true);now+=120000;
             Assert(choice.Valid&&choice.Take()&&!choice.Take());
             choice.Request(true);now+=120001;
             Assert(!choice.Valid&&!choice.Take());
+            Assert(!choice.CanUseOpenGrant(false,false,false));
             choice.Request(true);now--;
             Assert(!choice.Valid&&!choice.Take());
             choice.Request(true);choice.Request(false);Assert(!choice.Take());
@@ -502,7 +507,7 @@ namespace Orbit
             string data=new JavaScriptSerializer().Serialize(ShellBridge.ParallelState(9));
             Assert(data.Contains("\"parallel\":true") && data.Contains("\"sequence\":9") &&
                 data.Contains("\"profiles\":[]") && data.Contains("\"lease\":\"parallel\""));
-            Assert(data.Contains("\"version\":\"7.1.9\"") && data.Contains("\"running\":false") &&
+            Assert(data.Contains("\"version\":\"7.3.9\"") && data.Contains("\"running\":false") &&
                 data.Contains("\"canImportOrbit4\":false") && data.Contains("\"port\":0"));
         }
 
@@ -525,25 +530,24 @@ namespace Orbit
             Assert(!Check("--test-window", "--capture-dir", folder, "--capture-dir", folder));
             Assert(!Check("--unrecognized"));
             var main = new Rectangle(0, 0, 2560, 1500);
-            var initial = WindowLayout.Mini(main, 144, null);
-            Assert(initial == new Rectangle(1915, 1203, 612, 264));
-            Assert(WindowLayout.Mini(main, 96, new Point(70, 45)) == new Rectangle(70, 45, 408, 176));
-            Assert(WindowLayout.Mini(main, 120, new Point(-55, -93)) == new Rectangle(0, 0, 510, 220));
-            Assert(WindowLayout.Mini(main, 192, new Point(2500, 1500)) == new Rectangle(1744, 1148, 816, 352));
             var left = new Rectangle(-1920, -280, 1920, 1040);
-            Assert(WindowLayout.Mini(left, 96, null) == new Rectangle(-430, 562, 408, 176));
-            Assert(WindowLayout.Mini(left, 96, new Point(-1456, -111)) == new Rectangle(-1456, -111, 408, 176));
             var reduced = new Rectangle(10, 10, 300, 135);
-            Assert(WindowLayout.Mini(reduced, 96, null) == reduced);
+            Assert(WindowLayout.MainMinimum(reduced, 144) == reduced.Size);
+            Assert(WindowLayout.KeepVisible(reduced, main) == reduced);
+            Assert(!Check("--mini"));Assert(!Check("--compact"));
+            var methods=System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance;
+            Assert(typeof(OrbitWindow).GetMethod("ToggleCompact",methods)==null);
+            Assert(typeof(OrbitWindow).GetMethod("CompactShortcut",methods)==null);
+            Assert(typeof(OrbitWindow).GetMethod("ToggleFullscreen",methods)!=null);
             var large = new Rectangle(130, 121, 1850, 1266);
             Assert(WindowLayout.KeepVisible(main, large) == large);
             Assert(WindowLayout.KeepVisible(main, new Rectangle(2400, 1490, 1850, 1266)) ==
                 new Rectangle(710, 234, 1850, 1266));
             foreach (var scale in new[] {96, 120, 144, 168, 192, 216})
             {
-                var box = WindowLayout.Mini(left, scale, null);
+                var box = WindowLayout.Initial(left, scale, new Padding(4));
                 Assert(left.Contains(box));
-                Assert(WindowLayout.Mini(left, scale, box.Location) == box);
+                Assert(WindowLayout.KeepVisible(left,box) == box);
             }
             var original = new Rectangle(320, 167, 1920, 1266);
             Assert(WindowLayout.RestoreAfterFullscreen(original,main,144,main,144)==original);

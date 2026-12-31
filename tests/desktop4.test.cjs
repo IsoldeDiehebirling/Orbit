@@ -22,7 +22,7 @@ const ui=()=>{
   window.errors=[],window.posts=[],window.received=[],window.hotkeys=[],window.handled=[];
   const listeners=[];
   window.fromNative=m=>{window.received.push(m);for(const cb of listeners)cb({data:m})};
-  window.values={launch:false,startMinimized:false,resumeLast:false,resumeProxy:false,closeToTray:false,modifiers:3,
+  window.values={launch:false,startMinimized:false,resumeLast:false,resumeProxy:false,connectOnOpen:false,closeToTray:false,modifiers:3,
     toggle:'',search:'',profiles:'',connections:'',refresh:''};
   let ticket=0;
   window.returnState=(pending,options={})=>window.fromNative({type:'desktopState',requestId:pending.requestId,
@@ -110,6 +110,12 @@ async function run(browser){
   assert(await sw('startMinimized').isDisabled());
   assert(await sw('resumeProxy').isDisabled());assert(!await sw('resumeProxy').isChecked());
   assert.equal((await events()).length,1);
+  assert(!await sw('connectOnOpen').isChecked());
+  assert(!await sw('connectOnOpen').isDisabled());
+  await sw('connectOnOpen').click();
+  assert(await sw('resumeLast').isChecked());assert(!await sw('launch').isChecked());
+  await sw('resumeLast').click();
+  assert(!await sw('connectOnOpen').isChecked());
   await sw('launch').click();assert(!await sw('startMinimized').isDisabled());
   assert(await sw('resumeProxy').isDisabled());
   await sw('startMinimized').click();await sw('resumeLast').click();
@@ -174,7 +180,13 @@ async function run(browser){
   assert(await id('dpBlocked').isHidden());assert(await id('dpSave').isDisabled());await btn('dpCancel');
   await open();assert(await sw('resumeProxy').isChecked());await sw('launch').click();await btn('dpSave');
   assert(!(await read()).resumeProxy);await btn('dpCancel');
+  assert(await p.evaluate(()=>window.OrbitDesktop.open(document.getElementById('desktopSettings'),'connectOnOpen')));
+  await settle();assert.equal(await focus(),'dp-connectOnOpen');
+  await sw('connectOnOpen').click();await btn('dpSave');await btn('dpCancel');
+  assert.equal((await read()).connectOnOpen,true);assert(!(await read()).launch);
+  assert(!('openRuleHttps' in (await events()).at(-1).value));
   await next({login:'other'});await open();
+  assert(await sw('connectOnOpen').isChecked());assert(!await sw('connectOnOpen').isDisabled());
   assert(await sw('launch').isDisabled());assert(await sw('startMinimized').isDisabled());
   assert(await sw('resumeProxy').isDisabled());
   assert(!await sw('closeToTray').isDisabled());await btn('dpClose');
@@ -237,7 +249,7 @@ async function integration(browser){
   p.setDefaultTimeout(4200);
   await context.route('**/*',route=>{
     const u=new URL(route.request().url()),name=u.pathname.slice(1);
-    if(u.origin!=='https://orbit.local'||!/^(?:earth\/)?[a-zA-Z0-9_-]+\.(?:js|css|html|jpg)$/.test(name)){
+    if(u.origin!=='https://orbit.local'||!/^(?:earth\/)?[a-zA-Z0-9_-]+\.(?:js|css|html|jpg|svg|png)$/.test(name)){
       issues.push('Outside app: '+name);return route.abort();
     }
     if(name==='index.html')return route.fulfill({contentType:'text/html',body:source});
@@ -249,7 +261,17 @@ async function integration(browser){
   await emit({type:'clientState',state:{epoch:1,sequence:1,testing:false,parallel:false,status:'stopped',lease:'off',
     mode:'global',network:{port:0,dns:'system',rules:'',ipv6:false},profiles:[],running:false,selected:'',preferred:'',
     profileId:'',busy:false,version:'',libraryClosed:true,operation:'',choices:[],route:[],pinsSupported:true}});
-  await p.locator('#options').click();
+  await emit({type:'windowState',hidden:false,compact:false,fullscreen:false,center:true,localCheck:true,independence:true});
+  await p.locator('#o5prism [data-act=settings]:visible').first().click();
+  await p.locator('.pm-screen [data-act=autoOpen]').click();
+  await p.locator('#dp-connectOnOpen').waitFor();
+  assert.equal(await p.evaluate(()=>document.activeElement.id),'dp-connectOnOpen');
+  await p.locator('#dp-connectOnOpen').click();
+  assert(await p.locator('#dp-resumeLast').isChecked());
+  assert(!await p.locator('#dp-launch').isChecked());
+  if(capture)await p.screenshot({path:path.join(out,'auto-open.png')});
+  await p.locator('#dpCancel').click();
+  await p.locator('.pm-screen [data-act=preferences]').click();
   await p.locator('#desktopSettings').waitFor();
   await p.locator('#desktopSettings').scrollIntoViewIfNeeded();
   if(capture)await p.screenshot({path:path.join(out,'settings-entry.png')});
@@ -273,7 +295,7 @@ async function integration(browser){
   await emit({type:'desktopHotKey',action:'search'});
   assert(await p.locator('#commandsDialog').isVisible());
   const events=await p.evaluate(()=>posts.filter(x=>x.type==='desktop').map(x=>x.action));
-  assert.deepEqual(events,['read','read','save']);
+  assert.deepEqual(events,['read','read','read','save']);
   assert.deepEqual(issues,[]);
   await context.close();
   console.log('PASS integrated settings → desktop shortcuts → cancel/save → existing command palette');

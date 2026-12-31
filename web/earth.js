@@ -149,7 +149,7 @@ class OrbitEarth{
   // An absent map needs no GPU or labels except during a quick tab round trip.
   checkOffstage(){
     if(!this.paused||this.lowMemory||this.root.clientWidth&&this.root.clientHeight)return;
-    if(!this.root.dataset.ready||document.body.classList.contains('compact')){
+    if(!this.root.dataset.ready){
       this.retireSurface();return;
     }
     if(!this.retireTimer)this.retireTimer=setTimeout(()=>{

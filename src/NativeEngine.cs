@@ -29,6 +29,12 @@ namespace Orbit
         private sealed class Outlet
         {
             internal string Name, Rule, Payload, Host, Process;
+#if ORBIT_PRIVACY_FLOW
+            internal IPEndPoint PrivacyPeer;
+            internal object Generation73;
+            internal PrivacyFlow.Client Guarded;
+            internal bool Unknown73;
+#endif
             internal long DialCompleted;
             internal string[] Chain;
             internal bool Udp;
@@ -127,7 +133,11 @@ namespace Orbit
                 dial.Dispose(); life.Dispose();
                 throw;
             }
+#if ORBIT_PRIVACY_FLOW
+            PrivacyFlow.Register(this);
+#endif
         }
+
 
         private static void CheckCredentials(Map item)
         {
@@ -229,7 +239,13 @@ namespace Orbit
                 if(tcp)group.TcpChange=change;
                 group.UdpChange=change;
             }
+#if ORBIT_PRIVACY_FLOW
+            var privacy=PrivacyFlow.Current;
+            var old=live.Values.Where(flow=>flow.Affected(selectors,tcp)||
+                (privacy!=null&&privacy.Includes(flow.Guarded))).ToArray();
+#else
             var old=live.Values.Where(flow=>flow.Affected(selectors,tcp)).ToArray();
+#endif
             foreach(var item in old)item.Retire();
             return old;
         }
@@ -420,6 +436,13 @@ namespace Orbit
                 }
 #endif
             }
+#if ORBIT_PRIVACY_FLOW
+            var peer73=network=="tcp"&&PrivacyFlow.Local(local)?local:null;
+            var snapshot73=peer73==null?null:PrivacyFlow.Current;
+            string path73=snapshot73==null?null:PrivacyFlow.Image(peer73,port);
+            var owner73=snapshot73==null?null:snapshot73.Resolve(path73);
+            if(owner73!=null&&!snapshot73.Bound(this))throw PrivacyHold();
+#endif
             NativeRules.Decision decision=null;
             if(selectedMode=="rule"){
 #if ORBIT_TUN_NATIVE
@@ -455,7 +478,34 @@ namespace Orbit
                         original=Exit(filtered.Original.Action,policyHost,network=="udp",local.Address,true);
                 }
 #endif
+#if ORBIT_PRIVACY_FLOW
+                if(peer73!=null&&snapshot73!=PrivacyFlow.Current){
+                    if(owner73!=null)throw PrivacyHold();
+                    snapshot73=PrivacyFlow.Current;
+                    path73=snapshot73==null?null:PrivacyFlow.Image(peer73,port);
+                    if(snapshot73!=null&&snapshot73.Resolve(path73)!=null)throw PrivacyHold();
+                }
+                Outlet result;
+                string target73=decision!=null?decision.Action:selectedMode=="global"?"GLOBAL":"DIRECT";
+                if(owner73!=null){
+                    // Keep explicit and indirect (named selector) rejections.
+                    // A preview does not advance an unrelated balancing group.
+                    Exit(target73,policyHost,false,local.Address,true);
+                    // Never forward local/private names and addresses to the remote exit.
+                    if(new RoutingRules.Query(policyHost,destination,"","tcp").Builtin!=null||
+                        !snapshot73.Bound(this))throw PrivacyHold();
+                    result=Exit(selectedMode=="rule"?"ORBIT":"GLOBAL",policyHost,false,local.Address,true);
+                    kind="Protected";
+                    if(probe!=null)probe.Rule=kind;
+                }else result=Exit(target73,policyHost,network=="udp",local==null?null:local.Address);
+                result.PrivacyPeer=peer73;
+                result.Generation73=snapshot73==null?null:snapshot73.Token;
+                result.Guarded=owner73;
+                result.Unknown73=snapshot73!=null&&path73==null;
+                if(!AdmissionValid(result))throw PrivacyHold();
+#else
                 var result=Exit(decision!=null?decision.Action:selectedMode=="global"?"GLOBAL":"DIRECT",policyHost,network=="udp",local==null?null:local.Address);
+#endif
 #if ORBIT_COMPAT && ORBIT_MIHOMO
                 // Only a literal DIRECT rule may bypass the worker. Neither a
                 // group choice nor a failed proxy dial authorizes direct access.
@@ -483,6 +533,9 @@ namespace Orbit
                 if(network=="udp"&&result.Node!=null&&!udpReady.Contains(result.Name))throw new IOException("所选协议没有可用的 UDP 出口。");
                 result.Rule=kind;
                 result.Payload=decision==null?"":decision.Payload;
+#if ORBIT_PRIVACY_FLOW
+                if(owner73!=null)result.Payload="";
+#endif
                 result.Process=process??"";
                 if(decision!=null)result.Resolved=decision.Resolved;
                 return result;
@@ -531,6 +584,9 @@ namespace Orbit
             // shutdown or user-cancelled work. Keep no destination metadata.
             var began=Stopwatch.GetTimestamp();
             Stream stream;
+#if ORBIT_PRIVACY_FLOW
+            if(to.PrivacyPeer!=null)lock(gate)if(!AdmissionValid(to))throw PrivacyHold();
+#endif
             var pending=TimedConnect(to,destination,ct);
             if(local!=null && String.IsNullOrEmpty(to.Process)){
                 try{to.Process=NativeRules.ProcessOf("tcp",local,port);}catch{to.Process="";}
@@ -545,6 +601,10 @@ namespace Orbit
                 var relay=new Flow(this,to,stream,"tcp");
                 lock(gate){
                     if(!Running)throw new IOException();
+#if ORBIT_PRIVACY_FLOW
+                    if(!AdmissionValid(to))throw PrivacyHold();
+                    relay.Guarded=to.Guarded;relay.PrivacyPeer=to.PrivacyPeer;
+#endif
                     if(!StillCurrent(to,false))throw new IOException("线路已切换，请重试。");
 #if ORBIT_TUN_NATIVE
                     if(entered!=pin)throw new IOException("网络已切换，请重试。");

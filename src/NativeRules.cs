@@ -647,6 +647,41 @@ namespace Orbit
             catch (Exception) { return ""; }
         }
 
+#if ORBIT_PRIVACY_FLOW
+        [DllImport("advapi32.dll",EntryPoint="OpenProcessToken",SetLastError=true)]
+        private static extern bool PrivacyOpenToken(SafeProcessHandle process,uint rights,out IntPtr token);
+        [DllImport("kernel32.dll",EntryPoint="CloseHandle")]
+        private static extern bool PrivacyCloseToken(IntPtr value);
+        // Called only with an accepted TCP socket. A null means unknown,
+        // empty means positively identified as belonging to another user.
+        internal static string PrivacyImage(IPEndPoint source,int destination)
+        {
+            if(!PrivacyFlow.Local(source)||source.Port<=0||destination<=0||destination>65535)return null;
+            try{
+                int pid=OwnerOf(false,source,destination);
+                if(pid<=0)return null;
+                using(var process=OpenProcess(0x1000,false,pid)){
+                    if(process==null||process.IsInvalid)return null;
+                    int length=4096;
+                    var name=new StringBuilder(length);
+                    if(!QueryFullProcessImageName(process,0,name,ref length)||length<=3||length!=name.Length)return null;
+                    IntPtr token;
+                    if(!PrivacyOpenToken(process,8,out token))return null;
+                    try{
+                        using(var owner=new System.Security.Principal.WindowsIdentity(token))
+                        using(var me=System.Security.Principal.WindowsIdentity.GetCurrent()){
+                            if(owner.User==null||me.User==null||OwnerOf(false,source,destination)!=pid)return null;
+                            if(!me.User.Equals(owner.User))return "";
+                            string path=name.ToString();
+                            if(path.StartsWith(@"\\?\",StringComparison.Ordinal))path=path.Substring(4);
+                            if(path.Length<4||path[1]!=':'||path[2]!='\\')return null;
+                            return Path.GetFullPath(path);
+                        }
+                    }finally{PrivacyCloseToken(token);}
+                }
+            }catch{return null;}
+        }
+#endif
         private static IPAddress Normal(IPAddress address)
         {
             return address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;

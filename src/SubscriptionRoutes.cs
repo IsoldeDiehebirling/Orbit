@@ -857,9 +857,13 @@ namespace Orbit
             Ready();
             // Emit instructions in source order. Guard tests lack targets,
             // and a body without a hit falls through into the parent scope.
-            var result=RoutingRules.Prefix(localRules);
+            var fallback=Fallback=="DIRECT"?new List<string>():null;
+            var result=RoutingRules.Prefix(localRules,fallback);
             var definitions=new List<string>();
             Emit(rows,result,definitions);
+            // Ready requires a final root MATCH. Insert only at that boundary,
+            // after all nested branch bodies and before an explicit MATCH,DIRECT.
+            if(fallback!=null&&fallback.Count!=0)result.InsertRange(result.Count-1,fallback);
             if(definitions.Count==0)return result.ToArray();
             // Targetless predicate data is consumed in expression order.
             // It is never executed as a rule or entered via a branch offset.
@@ -881,7 +885,7 @@ namespace Orbit
         // A failed guard or an exhausted body resumes the caller. Missing
         // metadata is shown as uncertain without resolving, reading process
         // lists, or contacting a provider during offline preview.
-        private static object PreviewBranch(IEnumerable<Row> source,RoutingRules.Query query,string path)
+        private static object PreviewBranch(IEnumerable<Row> source,RoutingRules.Query query,string path,string localRules=null)
         {
             foreach(var row in source){
                 bool unknown=false;
@@ -898,6 +902,10 @@ namespace Orbit
                     }
                     label+=test.Label;
                     if(hit==null)return RoutingRules.Answer(label+" · 缺少匹配信息","待确认",false);
+                    if(localRules!=null&&test.Kind=="MATCH"&&row.Target=="DIRECT"){
+                        object patch=RoutingRules.TestLocal(localRules,query,true);
+                        if(patch!=null)return patch;
+                    }
                     return new {match=label,action=row.Target,certain=true,subscription=true};
                 }
                 if(unknown)return RoutingRules.Answer(path+row.Line.ToString(CultureInfo.InvariantCulture)+
@@ -911,7 +919,7 @@ namespace Orbit
         {
             Ready();
             var query=new RoutingRules.Query(host,port,process,network,geo);
-            var answer=RoutingRules.TestLocal(localRules,query)??PreviewBranch(rows,query,"订阅第 ");
+            var answer=RoutingRules.TestLocal(localRules,query)??PreviewBranch(rows,query,"订阅第 ",localRules);
             if(answer==null)throw new InvalidOperationException("规则列表缺少有效的兜底策略。");
             return answer;
         }

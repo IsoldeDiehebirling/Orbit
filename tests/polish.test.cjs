@@ -187,10 +187,10 @@ async function interactions(p,reduced){
     const selector='#top nav .nav-line,#routeOwnership,#delay,#connection i';
     const runs=()=>[...document.querySelectorAll(selector)].reduce((sum,n)=>sum+n.getAnimations().length,0);
     sim.state.lease='off';sim.update();const count=runs();
-    sim.window(false,true);const compact=runs();
+    sim.window(true);const repeated=runs();
     sim.window(false);
     document.getElementById('ppOverview').click();
-    return [count,compact];
+    return [count,repeated];
   });
   assert.deepEqual(suspended,[0,0]);assert(await pro.isVisible());assert(await p.locator('#o5prism').isHidden());
   await p.waitForFunction(()=>document.querySelector('#routeOwnership').dataset.lease==='off');

@@ -16,7 +16,7 @@ const read=async(p,sel='.pi-sum strong')=>p.locator(sel).innerText();
 const ordinary={running:true,port:17897,listener:true,listenerKnown:true,stale:false,desktopOnly:false,
  proxyOn:true,pac:false,autoDetect:false,managed:false,vergeRunning:true,mihomoRunning:true,lease:'owned',
  owner:'orbit',systemPort:17897,clientCount:16,previousPort:7897,previousOwner:'verge',previousSource:'lease',
- previousCount:0,previousNew:-1,previousKept:-1,login:'own',loginVersion:'7.1.9',tun:false,upstreamCount:0,dnsPath:'other'};
+ previousCount:0,previousNew:-1,previousKept:-1,login:'own',loginVersion:'7.3.9',tun:false,upstreamCount:0,dnsPath:'other'};
 const show=async(p,s={},canInspectApps=true)=>{
  await p.waitForFunction(()=>qa.calls.filter(m=>m.type==='independence').at(-1)?.ticket>0&&document.querySelector('.pm-inspector[aria-busy]'));
  const req=await current(p);
@@ -106,9 +106,9 @@ async function associations(b){
  eq(await p.locator('.pi-app-name').count(),0,'source time mismatch');
  await reload(p,{previousCount:2,checkedAt:at});
  const hidden=await askApps(p);
- await msg(p,{type:'windowState',hidden:false,compact:true,localCheck:true});
+ await msg(p,{type:'windowState',hidden:false,fullscreen:true,localCheck:true});
  await emitApps(p,hidden,at);
- eq(await p.locator('.pi-app-name').count(),0,'cancel on mini mode');
+ eq(await p.locator('.pi-app-name').count(),0,'cancel on fullscreen');
  eq(p.errors,[],'app validation');await p.close();
 }
 async function dependencies(b){

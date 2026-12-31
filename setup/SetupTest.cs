@@ -24,10 +24,10 @@ namespace OrbitSetup
 
         private static void CheckRegistration(string target)
         {
-            Check(Registration.Record==@"Software\Microsoft\Windows\CurrentVersion\Uninstall\Orbit5-7.1.9");
+            Check(Registration.Record==@"Software\Microsoft\Windows\CurrentVersion\Uninstall\Orbit5-7.3.9");
             Check(Registration.LoginName=="Orbit5");
             var fields=Registration.Values(target);
-            foreach(var version in new[]{"5.0.0","5.0.1","5.1.0","5.2.0","5.2.1","5.3.0","6.0.0","6.0.1","6.1.0","6.2.0","6.3.0","6.4.0","6.5.0","6.6.0","6.7.0","6.7.1","6.7.2","6.7.3","6.7.9","6.7.10","6.8.9","6.9.9","7.0.9","6.9.10"}){
+            foreach(var version in new[]{"5.0.0","5.0.1","5.1.0","5.2.0","5.2.1","5.3.0","6.0.0","6.0.1","6.1.0","6.2.0","6.3.0","6.4.0","6.5.0","6.6.0","6.7.0","6.7.1","6.7.2","6.7.3","6.7.9","6.7.10","6.8.9","6.9.9","7.0.9","6.9.10","7.1.9","7.2.9"}){
                 string prior=Path.Combine(Path.GetDirectoryName(target),"Orbit5-"+version);
                 Check(!Registration.Matches(Registration.Values(prior),target));
                 Check(!Registration.IsLogin("\""+Path.Combine(prior,"Orbit5.exe")+"\" --login",target));
@@ -36,8 +36,8 @@ namespace OrbitSetup
                 Check(!Registration.Matches(staleVersion,target));
             }
             Check(Registration.Matches(fields,target));
-            Check((string)fields["DisplayName"]=="星轨 7.1.9 · 澄境");
-            Check((string)fields["DisplayVersion"]=="7.1.9");
+            Check((string)fields["DisplayName"]=="星轨 7.3.9 · 澄境");
+            Check((string)fields["DisplayVersion"]=="7.3.9");
             Check((string)fields["UninstallString"]=="\""+Path.Combine(target,"Uninstall.exe")+"\"");
             Check((string)fields["DisplayIcon"]==Path.Combine(target,"Orbit5.exe")+",0");
             fields["DisplayVersion"]="4.3.2";
@@ -95,16 +95,20 @@ namespace OrbitSetup
 
         private static void CheckContract()
         {
-            const string target=@"X:\Fixture\Programs\Orbit5-7.1.9";
+            const string target=@"X:\Fixture\Programs\Orbit5-7.3.9";
             const string previous=@"X:\Fixture\Programs\Orbit5-5.0.0";
             string application=Path.Combine(target,"Orbit5.exe");
             string oldApplication=Path.Combine(previous,"Orbit5.exe");
-            Check(Assembly.GetExecutingAssembly().GetName().Version.ToString()=="7.1.9.0");
-            Check(Package.Version=="7.1.9"&&Package.FolderName=="Orbit5-7.1.9");
-            Check(Package.Shortcut=="星轨.lnk"&&Package.VersionedShortcut=="星轨 7.1.9 · 澄境.lnk");
+            Check(Assembly.GetExecutingAssembly().GetName().Version.ToString()=="7.3.9.0");
+            Check(Package.Version=="7.3.9"&&Package.FolderName=="Orbit5-7.3.9");
+            Check(Package.Shortcut=="星轨.lnk"&&Package.VersionedShortcut=="星轨 7.3.9 · 澄境.lnk");
             Func<string,string,string,string,string,int,int,int,bool> matches=(exe,args,desc,cwd,icon,idx,style,hotkey)=>
                 OrbitShortcut.Matches(exe,args,desc,cwd,icon,idx,style,hotkey,target,Package.Version);
             Check(matches(application,"",Package.DisplayName,target,application,0,1,0));
+            Check(matches(application,"--login",Package.DisplayName,target,application,0,1,0));
+            Check(!matches(oldApplication,"--login",Package.DisplayName,target,application,0,1,0));
+            Check(!matches(application,"--login --extra",Package.DisplayName,target,application,0,1,0));
+            Check(!matches(application,"--LOGIN",Package.DisplayName,target,application,0,1,0));
             Check(!matches(application," --login",Package.DisplayName,target,application,0,1,0));
             Check(!matches(application,"","星轨 5.0 · 澄境",target,application,0,1,0));
             Check(!matches(application,"",Package.DisplayName,previous,application,0,1,0));
@@ -113,7 +117,7 @@ namespace OrbitSetup
             Check(!matches(application,"",Package.DisplayName,target,application,1,1,0));
             Check(!matches(application,"",Package.DisplayName,target,application,0,3,0));
             Check(!matches(application,"",Package.DisplayName,target,application,0,1,8));
-            Check(LoginMigration.PreviousInstallations().SequenceEqual(new[]{"7.0.9","6.9.10","6.9.9","6.8.9","6.7.10","6.7.9","6.7.3","6.7.2","6.7.1","6.7.0","6.6.0","6.5.0","6.4.0","6.3.0","6.2.0","6.1.0","6.0.1","6.0.0","5.3.0","5.2.1","5.2.0","5.1.0","5.0.1"}));
+            Check(LoginMigration.PreviousInstallations().SequenceEqual(new[]{"7.2.9","7.1.9","7.0.9","6.9.10","6.9.9","6.8.9","6.7.10","6.7.9","6.7.3","6.7.2","6.7.1","6.7.0","6.6.0","6.5.0","6.4.0","6.3.0","6.2.0","6.1.0","6.0.1","6.0.0","5.3.0","5.2.1","5.2.0","5.1.0","5.0.1"}));
             CheckRegistration(target);
 
             int verify=0,install=0,shell=0,snapshots=0;
@@ -147,7 +151,7 @@ namespace OrbitSetup
 
         private static void CheckLoginMigration()
         {
-            const string target=@"X:\Fixture\Programs\Orbit5-7.1.9";
+            const string target=@"X:\Fixture\Programs\Orbit5-7.3.9";
             const string portable=@"D:\应用\星轨 5.0\Orbit5.exe";
             const string installed=@"X:\Fixture\Programs\Orbit5-5.0.1\Orbit5.exe";
             const string recent=@"X:\Fixture\Programs\Orbit5-5.1.0\Orbit5.exe";
@@ -162,6 +166,8 @@ namespace OrbitSetup
             const string updated673=@"X:\Fixture\Programs\Orbit5-6.7.3\Orbit5.exe";
             const string updated679=@"X:\Fixture\Programs\Orbit5-6.7.9\Orbit5.exe";
             const string updated6710=@"X:\Fixture\Programs\Orbit5-6.7.10\Orbit5.exe";
+            const string updated729=@"X:\Fixture\Programs\Orbit5-7.2.9\Orbit5.exe";
+            const string updated719=@"X:\Fixture\Programs\Orbit5-7.1.9\Orbit5.exe";
             const string updated709=@"X:\Fixture\Programs\Orbit5-7.0.9\Orbit5.exe";
             const string updated6910=@"X:\Fixture\Programs\Orbit5-6.9.10\Orbit5.exe";
             const string updated699=@"X:\Fixture\Programs\Orbit5-6.9.9\Orbit5.exe";
@@ -191,6 +197,8 @@ namespace OrbitSetup
             var from673=new LoginState(cmd(updated673),2);
             var from679=new LoginState(cmd(updated679),2);
             var from6710=new LoginState(cmd(updated6710),2);
+            var from729=new LoginState(cmd(updated729),2);
+            var from719=new LoginState(cmd(updated719),2);
             var from709=new LoginState(cmd(updated709),2);
             var from6910=new LoginState(cmd(updated6910),2);
             var from699=new LoginState(cmd(updated699),2);
@@ -246,8 +254,8 @@ namespace OrbitSetup
             Check(LoginMigration.Trusted(portable,LoginMigration.Release520,"Orbit5","5.2.0.0","5.2.0.0"));
             Check(!LoginMigration.Trusted(recent,LoginMigration.Release520,"Orbit5","5.2.0.0","5.2.0.0"));
             Check(!LoginMigration.Trusted(latest,LoginMigration.Release510,"Orbit5","5.1.0.0","5.1.0.0"));
-            Check(!LoginMigration.Trusted(latest,LoginMigration.Release520,"Orbit5","5.2.0.0","7.1.9.0"));
-            Check(!LoginMigration.Trusted(latest,LoginMigration.Release520,"Orbit5","7.1.9.0","7.1.9.0"));
+            Check(!LoginMigration.Trusted(latest,LoginMigration.Release520,"Orbit5","5.2.0.0","7.3.9.0"));
+            Check(!LoginMigration.Trusted(latest,LoginMigration.Release520,"Orbit5","7.3.9.0","7.3.9.0"));
             Check(!LoginMigration.Trusted(latest,LoginMigration.Release520,"Orbit4","5.2.0.0","5.2.0.0"));
             Check(!LoginMigration.Trusted(latest,LoginMigration.Release520.ToLowerInvariant(),"Orbit5","5.2.0.0","5.2.0.0"));
             Check(!LoginMigration.Trusted(latest,digest,"Orbit5","5.2.0.0","5.2.0.0"));
@@ -256,8 +264,8 @@ namespace OrbitSetup
             Check(LoginMigration.Trusted(portable,LoginMigration.Release521,"Orbit5","5.2.1.0","5.2.1.0"));
             Check(!LoginMigration.Trusted(latest,LoginMigration.Release521,"Orbit5","5.2.1.0","5.2.1.0"));
             Check(!LoginMigration.Trusted(patched,LoginMigration.Release520,"Orbit5","5.2.0.0","5.2.0.0"));
-            Check(!LoginMigration.Trusted(patched,LoginMigration.Release521,"Orbit5","5.2.1.0","7.1.9.0"));
-            Check(!LoginMigration.Trusted(patched,LoginMigration.Release521,"Orbit5","7.1.9.0","7.1.9.0"));
+            Check(!LoginMigration.Trusted(patched,LoginMigration.Release521,"Orbit5","5.2.1.0","7.3.9.0"));
+            Check(!LoginMigration.Trusted(patched,LoginMigration.Release521,"Orbit5","7.3.9.0","7.3.9.0"));
             Check(!LoginMigration.Trusted(patched,LoginMigration.Release521,"Orbit4","5.2.1.0","5.2.1.0"));
             Check(!LoginMigration.Trusted(patched,LoginMigration.Release521.ToLowerInvariant(),"Orbit5","5.2.1.0","5.2.1.0"));
             Check(!LoginMigration.Trusted(patched,digest,"Orbit5","5.2.1.0","5.2.1.0"));
@@ -266,16 +274,16 @@ namespace OrbitSetup
             Check(LoginMigration.Trusted(portable,LoginMigration.Release530,"Orbit5","5.3.0.0","5.3.0.0"));
             Check(!LoginMigration.Trusted(patched,LoginMigration.Release530,"Orbit5","5.3.0.0","5.3.0.0"));
             Check(!LoginMigration.Trusted(unified,LoginMigration.Release521,"Orbit5","5.2.1.0","5.2.1.0"));
-            Check(!LoginMigration.Trusted(unified,LoginMigration.Release530,"Orbit5","5.3.0.0","7.1.9.0"));
-            Check(!LoginMigration.Trusted(unified,LoginMigration.Release530,"Orbit5","7.1.9.0","7.1.9.0"));
+            Check(!LoginMigration.Trusted(unified,LoginMigration.Release530,"Orbit5","5.3.0.0","7.3.9.0"));
+            Check(!LoginMigration.Trusted(unified,LoginMigration.Release530,"Orbit5","7.3.9.0","7.3.9.0"));
             Check(!LoginMigration.Trusted(unified,LoginMigration.Release530,"Orbit4","5.3.0.0","5.3.0.0"));
             Check(!LoginMigration.Trusted(unified,LoginMigration.Release530.ToLowerInvariant(),"Orbit5","5.3.0.0","5.3.0.0"));
             Check(!LoginMigration.Trusted(unified,digest,"Orbit5","5.3.0.0","5.3.0.0"));
             Check(!LoginMigration.Trusted(app,LoginMigration.Release530,"Orbit5","5.3.0.0","5.3.0.0"));
             Check(!LoginMigration.Trusted(installed,digest,"Orbit5","5.0.1.0","5.0.1.0"));
             Check(!LoginMigration.Trusted(installed,LoginMigration.Release501,"Other","5.0.1.0","5.0.1.0"));
-            Check(!LoginMigration.Trusted(installed,LoginMigration.Release501,"Orbit5","7.1.9.0","7.1.9.0"));
-            Check(!LoginMigration.Trusted(installed,LoginMigration.Release501,"Orbit5","5.0.1.0","7.1.9.0"));
+            Check(!LoginMigration.Trusted(installed,LoginMigration.Release501,"Orbit5","7.3.9.0","7.3.9.0"));
+            Check(!LoginMigration.Trusted(installed,LoginMigration.Release501,"Orbit5","5.0.1.0","7.3.9.0"));
             Check(!LoginMigration.Trusted(installed.Replace("5.0.1","5.1.1"),LoginMigration.Release501,
                 "Orbit5","5.0.1.0","5.0.1.0"));
             Check(!LoginMigration.Trusted(app,LoginMigration.Portable500,"Orbit5","5.0.0.0","5.0.0.0"));
@@ -286,81 +294,97 @@ namespace OrbitSetup
             Check(LoginMigration.Trusted(natural,LoginMigration.Release670,"Orbit5","6.7.0.0","6.7.0.0"));
             Check(!LoginMigration.Trusted(insight,LoginMigration.Release670,"Orbit5","6.7.0.0","6.7.0.0"));
             Check(!LoginMigration.Trusted(natural,LoginMigration.Release660,"Orbit5","6.6.0.0","6.6.0.0"));
-            Check(!LoginMigration.Trusted(natural,LoginMigration.Release670,"Orbit5","7.1.9.0","7.1.9.0"));
+            Check(!LoginMigration.Trusted(natural,LoginMigration.Release670,"Orbit5","7.3.9.0","7.3.9.0"));
             Check(LoginMigration.Trusted(updated671,LoginMigration.Release671,"Orbit5","6.7.1.0","6.7.1.0"));
             Check(!LoginMigration.Trusted(natural,LoginMigration.Release671,"Orbit5","6.7.1.0","6.7.1.0"));
             Check(!LoginMigration.Trusted(updated671,LoginMigration.Release670,"Orbit5","6.7.0.0","6.7.0.0"));
-            Check(!LoginMigration.Trusted(updated671,LoginMigration.Release671,"Orbit5","7.1.9.0","7.1.9.0"));
+            Check(!LoginMigration.Trusted(updated671,LoginMigration.Release671,"Orbit5","7.3.9.0","7.3.9.0"));
             Check(LoginMigration.Trusted(updated672,LoginMigration.Release672,"Orbit5","6.7.2.0","6.7.2.0"));
             Check(!LoginMigration.Trusted(updated671,LoginMigration.Release672,"Orbit5","6.7.2.0","6.7.2.0"));
             Check(!LoginMigration.Trusted(updated672,LoginMigration.Release671,"Orbit5","6.7.1.0","6.7.1.0"));
-            Check(!LoginMigration.Trusted(updated672,LoginMigration.Release672,"Orbit5","7.1.9.0","7.1.9.0"));
+            Check(!LoginMigration.Trusted(updated672,LoginMigration.Release672,"Orbit5","7.3.9.0","7.3.9.0"));
             Check(LoginMigration.Trusted(updated679,LoginMigration.Release679,"Orbit5","6.7.9.0","6.7.9.0"));
             Check(!LoginMigration.Trusted(updated673,LoginMigration.Release679,"Orbit5","6.7.9.0","6.7.9.0"));
             Check(!LoginMigration.Trusted(updated679,LoginMigration.Release673,"Orbit5","6.7.3.0","6.7.3.0"));
-            Check(!LoginMigration.Trusted(updated679,LoginMigration.Release679,"Orbit5","7.1.9.0","7.1.9.0"));
+            Check(!LoginMigration.Trusted(updated679,LoginMigration.Release679,"Orbit5","7.3.9.0","7.3.9.0"));
             Check(LoginMigration.Trusted(updated6710,LoginMigration.Release6710,"Orbit5","6.7.10.0","6.7.10.0"));
+            Check(LoginMigration.Trusted(updated729,LoginMigration.Release729,"Orbit5","7.2.9.0","7.2.9.0"));
+            Check(!LoginMigration.Trusted(updated729,LoginMigration.Release719,"Orbit5","7.1.9.0","7.1.9.0"));
+            Check(!LoginMigration.Trusted(updated719,LoginMigration.Release729,"Orbit5","7.2.9.0","7.2.9.0"));
+            Check(!LoginMigration.Trusted(updated729,LoginMigration.Release729,"Orbit5","7.3.9.0","7.3.9.0"));
+            Check(!LoginMigration.Trusted(updated729,LoginMigration.Release729,"Orbit5","7.2.9.0","7.3.9.0"));
+            Check(!LoginMigration.Trusted(updated729,LoginMigration.Release729,"Orbit5","7.3.9.0","7.2.9.0"));
+            Check(!LoginMigration.Trusted(updated729,LoginMigration.Release729,"Orbit6","7.2.9.0","7.2.9.0"));
+            Check(LoginMigration.Trusted(updated719,LoginMigration.Release719,"Orbit5","7.1.9.0","7.1.9.0"));
+            // Earlier 7.1.9 builds share the version metadata but not the
+            // approved stable release's image. Neither can transfer startup.
+            foreach(string draft in new[]{"CB656272A8B3198E8E8CF2E6C7434FE559465B6A209D8923829BED1CE4F9B84B",
+                "91B90F256DA694608202C02723B2115D3D9A791ECEA5B5755F5E25DCF869E3FA"})
+                Check(!LoginMigration.Trusted(updated719,draft,"Orbit5","7.1.9.0","7.1.9.0"));
+            Check(!LoginMigration.Trusted(updated719,LoginMigration.Release709,"Orbit5","7.0.9.0","7.0.9.0"));
+            Check(!LoginMigration.Trusted(updated709,LoginMigration.Release719,"Orbit5","7.1.9.0","7.1.9.0"));
+            Check(!LoginMigration.Trusted(updated719,LoginMigration.Release719,"Orbit5","7.3.9.0","7.3.9.0"));
             Check(LoginMigration.Trusted(updated709,LoginMigration.Release709,"Orbit5","7.0.9.0","7.0.9.0"));
             Check(!LoginMigration.Trusted(updated709,LoginMigration.Release699,"Orbit5","6.9.9.0","6.9.9.0"));
             Check(!LoginMigration.Trusted(updated699,LoginMigration.Release709,"Orbit5","7.0.9.0","7.0.9.0"));
-            Check(!LoginMigration.Trusted(updated709,LoginMigration.Release709,"Orbit5","7.1.9.0","7.1.9.0"));
+            Check(!LoginMigration.Trusted(updated709,LoginMigration.Release709,"Orbit5","7.3.9.0","7.3.9.0"));
             Check(LoginMigration.Trusted(updated6910,LoginMigration.Release6910,"Orbit5","6.9.10.0","6.9.10.0"));
             Check(!LoginMigration.Trusted(updated6910,LoginMigration.Release699,"Orbit5","6.9.9.0","6.9.9.0"));
             Check(!LoginMigration.Trusted(updated699,LoginMigration.Release6910,"Orbit5","6.9.10.0","6.9.10.0"));
-            Check(!LoginMigration.Trusted(updated6910,LoginMigration.Release6910,"Orbit5","7.1.9.0","7.1.9.0"));
+            Check(!LoginMigration.Trusted(updated6910,LoginMigration.Release6910,"Orbit5","7.3.9.0","7.3.9.0"));
             Check(LoginMigration.Trusted(updated699,LoginMigration.Release699,"Orbit5","6.9.9.0","6.9.9.0"));
             Check(!LoginMigration.Trusted(updated699,LoginMigration.Release689,"Orbit5","6.8.9.0","6.8.9.0"));
             Check(!LoginMigration.Trusted(updated689,LoginMigration.Release699,"Orbit5","6.9.9.0","6.9.9.0"));
-            Check(!LoginMigration.Trusted(updated699,LoginMigration.Release699,"Orbit5","7.1.9.0","7.1.9.0"));
+            Check(!LoginMigration.Trusted(updated699,LoginMigration.Release699,"Orbit5","7.3.9.0","7.3.9.0"));
             Check(LoginMigration.Trusted(updated689,LoginMigration.Release689,"Orbit5","6.8.9.0","6.8.9.0"));
             Check(!LoginMigration.Trusted(updated679,LoginMigration.Release6710,"Orbit5","6.7.10.0","6.7.10.0"));
             Check(!LoginMigration.Trusted(updated6710,LoginMigration.Release689,"Orbit5","6.8.9.0","6.8.9.0"));
             Check(!LoginMigration.Trusted(updated6710,LoginMigration.Release679,"Orbit5","6.7.9.0","6.7.9.0"));
             Check(!LoginMigration.Trusted(updated689,LoginMigration.Release6710,"Orbit5","6.7.10.0","6.7.10.0"));
-            Check(!LoginMigration.Trusted(updated6710,LoginMigration.Release6710,"Orbit5","7.1.9.0","7.1.9.0"));
-            Check(!LoginMigration.Trusted(updated689,LoginMigration.Release689,"Orbit5","7.1.9.0","7.1.9.0"));
+            Check(!LoginMigration.Trusted(updated6710,LoginMigration.Release6710,"Orbit5","7.3.9.0","7.3.9.0"));
+            Check(!LoginMigration.Trusted(updated689,LoginMigration.Release689,"Orbit5","7.3.9.0","7.3.9.0"));
             Check(LoginMigration.Trusted(updated673,LoginMigration.Release673,"Orbit5","6.7.3.0","6.7.3.0"));
             Check(!LoginMigration.Trusted(updated672,LoginMigration.Release673,"Orbit5","6.7.3.0","6.7.3.0"));
             Check(!LoginMigration.Trusted(updated673,LoginMigration.Release672,"Orbit5","6.7.2.0","6.7.2.0"));
-            Check(!LoginMigration.Trusted(updated673,LoginMigration.Release673,"Orbit5","7.1.9.0","7.1.9.0"));
+            Check(!LoginMigration.Trusted(updated673,LoginMigration.Release673,"Orbit5","7.3.9.0","7.3.9.0"));
             Check(LoginMigration.Trusted(insight,LoginMigration.Release660,"Orbit5","6.6.0.0","6.6.0.0"));
             Check(!LoginMigration.Trusted(dispatch,LoginMigration.Release640,"Orbit5","6.4.0.0","6.4.0.0"));
             Check(!LoginMigration.Trusted(insight,LoginMigration.Release650,"Orbit5","6.5.0.0","6.5.0.0"));
             Check(!LoginMigration.Trusted(migration,LoginMigration.Release650,"Orbit5","6.5.0.0","6.5.0.0"));
             Check(!LoginMigration.Trusted(dispatch,LoginMigration.Release660,"Orbit5","6.6.0.0","6.6.0.0"));
-            Check(!LoginMigration.Trusted(dispatch,LoginMigration.Release650,"Orbit5","7.1.9.0","7.1.9.0"));
-            Check(!LoginMigration.Trusted(insight,LoginMigration.Release660,"Orbit5","7.1.9.0","7.1.9.0"));
+            Check(!LoginMigration.Trusted(dispatch,LoginMigration.Release650,"Orbit5","7.3.9.0","7.3.9.0"));
+            Check(!LoginMigration.Trusted(insight,LoginMigration.Release660,"Orbit5","7.3.9.0","7.3.9.0"));
             Check(LoginMigration.Trusted(migration,LoginMigration.Release640,"Orbit5","6.4.0.0","6.4.0.0"));
             Check(!LoginMigration.Trusted(migration,LoginMigration.Release630,"Orbit5","6.3.0.0","6.3.0.0"));
             Check(!LoginMigration.Trusted(health,LoginMigration.Release640,"Orbit5","6.4.0.0","6.4.0.0"));
-            Check(!LoginMigration.Trusted(migration,LoginMigration.Release640,"Orbit5","7.1.9.0","7.1.9.0"));
+            Check(!LoginMigration.Trusted(migration,LoginMigration.Release640,"Orbit5","7.3.9.0","7.3.9.0"));
             Check(!LoginMigration.Trusted(smart,LoginMigration.Release610,"Orbit5","6.1.0.0","6.1.0.0"));
             Check(!LoginMigration.Trusted(health,LoginMigration.Release620,"Orbit5","6.2.0.0","6.2.0.0"));
             Check(!LoginMigration.Trusted(crystal,LoginMigration.Release620,"Orbit5","6.2.0.0","6.2.0.0"));
             Check(!LoginMigration.Trusted(smart,LoginMigration.Release630,"Orbit5","6.3.0.0","6.3.0.0"));
-            Check(!LoginMigration.Trusted(smart,LoginMigration.Release620,"Orbit5","7.1.9.0","7.1.9.0"));
-            Check(!LoginMigration.Trusted(health,LoginMigration.Release630,"Orbit5","7.1.9.0","7.1.9.0"));
+            Check(!LoginMigration.Trusted(smart,LoginMigration.Release620,"Orbit5","7.3.9.0","7.3.9.0"));
+            Check(!LoginMigration.Trusted(health,LoginMigration.Release630,"Orbit5","7.3.9.0","7.3.9.0"));
             Check(LoginMigration.Trusted(crystal,LoginMigration.Release610,"Orbit5","6.1.0.0","6.1.0.0"));
             Check(!LoginMigration.Trusted(crystal,LoginMigration.Release601,"Orbit5","6.0.1.0","6.0.1.0"));
             Check(!LoginMigration.Trusted(service6,LoginMigration.Release610,"Orbit5","6.1.0.0","6.1.0.0"));
-            Check(!LoginMigration.Trusted(crystal,LoginMigration.Release610,"Orbit5","7.1.9.0","7.1.9.0"));
+            Check(!LoginMigration.Trusted(crystal,LoginMigration.Release610,"Orbit5","7.3.9.0","7.3.9.0"));
             Check(LoginMigration.Trusted(service6,LoginMigration.Release601,"Orbit5","6.0.1.0","6.0.1.0"));
             Check(!LoginMigration.Trusted(service6,LoginMigration.Release600,"Orbit5","6.0.1.0","6.0.1.0"));
             Check(!LoginMigration.Trusted(prior6,LoginMigration.Release601,"Orbit5","6.0.1.0","6.0.1.0"));
             Check(LoginMigration.Trusted(prior6,LoginMigration.Release600,"Orbit5","6.0.0.0","6.0.0.0"));
             Check(!LoginMigration.Trusted(unified,LoginMigration.Release600,"Orbit5","6.0.0.0","6.0.0.0"));
-            Check(!LoginMigration.Trusted(prior6,LoginMigration.Release600,"Orbit5","7.1.9.0","7.1.9.0"));
+            Check(!LoginMigration.Trusted(prior6,LoginMigration.Release600,"Orbit5","7.3.9.0","7.3.9.0"));
             Check(!LoginMigration.Trusted(prior6,digest,"Orbit5","6.0.0.0","6.0.0.0"));
             int opened=0,writes=0;
             Func<string,string,IDisposable> pin=(path,hash)=>{
                 opened++;
-                if((path==portable||path==installed||path==recent||path==latest||path==patched||path==unified||path==prior6||path==service6||path==crystal||path==smart||path==health||path==migration||path==dispatch||path==insight||path==natural||path==updated671||path==updated672||path==updated673||path==updated679||path==updated6710||path==updated689||path==updated699||path==updated6910||path==updated709)&&hash==null)return new MemoryStream();
+                if((path==portable||path==installed||path==recent||path==latest||path==patched||path==unified||path==prior6||path==service6||path==crystal||path==smart||path==health||path==migration||path==dispatch||path==insight||path==natural||path==updated671||path==updated672||path==updated673||path==updated679||path==updated6710||path==updated689||path==updated699||path==updated6910||path==updated709||path==updated719||path==updated729)&&hash==null)return new MemoryStream();
                 if(path==app&&hash==digest)return new MemoryStream();
                 return null;
             };
             Func<LoginState,string,bool> replace=(before,value)=>{
                 writes++;
-                return (before==enabled||before==foreign||before==from510||before==from520||before==from521||before==from530||before==from600||before==from601||before==from610||before==from620||before==from630||before==from640||before==from650||before==from660||before==from670||before==from671||before==from672||before==from673||before==from679||before==from6710||before==from689||before==from699||before==from6910||before==from709)&&value==next.Command;
+                return (before==enabled||before==foreign||before==from510||before==from520||before==from521||before==from530||before==from600||before==from601||before==from610||before==from620||before==from630||before==from640||before==from650||before==from660||before==from670||before==from671||before==from672||before==from673||before==from679||before==from6710||before==from689||before==from699||before==from6910||before==from709||before==from719||before==from729)&&value==next.Command;
             };
             foreach(var before in new[]{null,new LoginState(null,0),new LoginState(enabled.Command,-1),
                 new LoginState(enabled.Command+" extra",2),new LoginState("",2),next,
@@ -377,6 +401,8 @@ namespace OrbitSetup
                 new LoginState(from673.Command,-1),new LoginState(from673.Command+" --extra",2),
                 new LoginState(from679.Command,-1),new LoginState(from679.Command+" --extra",2),
                 new LoginState(from6710.Command,-1),new LoginState(from6710.Command+" --extra",2),
+                new LoginState(from729.Command,-1),new LoginState(from729.Command+" --extra",2),
+                new LoginState(from719.Command,-1),new LoginState(from719.Command+" --extra",2),
                 new LoginState(from709.Command,-1),new LoginState(from709.Command+" --extra",2),
                 new LoginState(from6910.Command,-1),new LoginState(from6910.Command+" --extra",2),
                 new LoginState(from699.Command,-1),new LoginState(from699.Command+" --extra",2),
@@ -389,7 +415,7 @@ namespace OrbitSetup
             Check(LoginMigration.Upgrade(new LoginState(cmd(@"C:\Other\Orbit5.exe"),0),target,digest,pin,replace)==LoginResult.Skipped);
             Check(LoginMigration.Upgrade(enabled,target,new string('F',64),pin,replace)==LoginResult.Skipped);
             Check(LoginMigration.Upgrade(enabled,target,digest,(path,hash)=>{throw new IOException();},replace)==LoginResult.Skipped);
-            Check(LoginMigration.Upgrade(enabled,target.Replace("7.1.9","5.0.1"),digest,pin,replace)==LoginResult.Skipped);
+            Check(LoginMigration.Upgrade(enabled,target.Replace("7.3.9","5.0.1"),digest,pin,replace)==LoginResult.Skipped);
             Check(writes==0);
             Check(LoginMigration.Upgrade(enabled,target,digest,pin,replace)==LoginResult.Migrated);
             Check(LoginMigration.Upgrade(foreign,target,digest,pin,replace)==LoginResult.Migrated);
@@ -415,7 +441,9 @@ namespace OrbitSetup
             Check(LoginMigration.Upgrade(from709,target,digest,pin,replace)==LoginResult.Migrated);
             Check(LoginMigration.Upgrade(from699,target,digest,pin,replace)==LoginResult.Migrated);
             Check(LoginMigration.Upgrade(from6910,target,digest,pin,replace)==LoginResult.Migrated);
-            Check(writes==24);
+            Check(LoginMigration.Upgrade(from719,target,digest,pin,replace)==LoginResult.Migrated);
+            Check(LoginMigration.Upgrade(from729,target,digest,pin,replace)==LoginResult.Migrated);
+            Check(writes==26);
             Check(LoginMigration.Upgrade(enabled,target,digest,pin,(before,value)=>false)==LoginResult.Skipped);
             Check(LoginMigration.Upgrade(enabled,target,digest,pin,(before,value)=>{throw new UnauthorizedAccessException();})==LoginResult.Skipped);
 
@@ -465,8 +493,8 @@ namespace OrbitSetup
         {
             if(args.Length==index)return new string[0];
             int count=args.Length-index-1;
-            Check((count>=2&&count<=24)&&args[index]=="--previous-apps");
-            string[] hashes={LoginMigration.Portable500,LoginMigration.Release501,LoginMigration.Release510,LoginMigration.Release520,LoginMigration.Release521,LoginMigration.Release530,LoginMigration.Release600,LoginMigration.Release601,LoginMigration.Release610,LoginMigration.Release620,LoginMigration.Release630,LoginMigration.Release640,LoginMigration.Release650,LoginMigration.Release660,LoginMigration.Release670,LoginMigration.Release671,LoginMigration.Release672,LoginMigration.Release673,LoginMigration.Release679,LoginMigration.Release6710,LoginMigration.Release689,LoginMigration.Release699,LoginMigration.Release709,LoginMigration.Release6910};
+            Check((count>=2&&count<=26)&&args[index]=="--previous-apps");
+            string[] hashes={LoginMigration.Portable500,LoginMigration.Release501,LoginMigration.Release510,LoginMigration.Release520,LoginMigration.Release521,LoginMigration.Release530,LoginMigration.Release600,LoginMigration.Release601,LoginMigration.Release610,LoginMigration.Release620,LoginMigration.Release630,LoginMigration.Release640,LoginMigration.Release650,LoginMigration.Release660,LoginMigration.Release670,LoginMigration.Release671,LoginMigration.Release672,LoginMigration.Release673,LoginMigration.Release679,LoginMigration.Release6710,LoginMigration.Release689,LoginMigration.Release699,LoginMigration.Release709,LoginMigration.Release6910,LoginMigration.Release719,LoginMigration.Release729};
             string[] images=args.Skip(index+1).ToArray();
             string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"history")+Path.DirectorySeparatorChar;
             for(int i=0;i<images.Length;i++){
@@ -551,7 +579,7 @@ namespace OrbitSetup
             }finally{Marshal.FinalReleaseComObject(shell);}
         }
 
-        private static void CheckPublishedLink(string file,string directory,string expectedName=Package.DisplayName)
+        private static void CheckPublishedLink(string file,string directory,string expectedName=Package.DisplayName,string expectedArgs="")
         {
             dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true));
             try{
@@ -562,7 +590,7 @@ namespace OrbitSetup
                     Check(String.Equals((string)link.WorkingDirectory,directory,StringComparison.OrdinalIgnoreCase));
                     Check((string)link.Description==expectedName);
                     Check(String.Equals(((string)link.IconLocation).Replace(", ",","),app+",0",StringComparison.OrdinalIgnoreCase));
-                    Check(String.IsNullOrEmpty((string)link.Arguments)&&String.IsNullOrEmpty((string)link.Hotkey));
+                    Check(((string)link.Arguments??"")==expectedArgs&&String.IsNullOrEmpty((string)link.Hotkey));
                     Check((int)link.WindowStyle==1);
                 }finally{Marshal.FinalReleaseComObject(link);}
             }finally{Marshal.FinalReleaseComObject(shell);}
@@ -588,6 +616,20 @@ namespace OrbitSetup
             Check(ShortcutMigration.Remove(desktop,current,Package.VerifyPreviousRelease,out restored));
             Check(restored);
             CheckPublishedLink(main,previous,"星轨 "+version+" · 澄境");
+            // 7.2.9 can also produce a native shell link with an opt-in.
+            // Exercise both that path and the original WSH writer. Neither
+            // can restore a grant revoked before rollback.
+            foreach(bool native in version=="7.2.9"?new[]{false,true}:new[]{false})
+            foreach(bool revoke in new[]{false,true}){
+                if(native)File.WriteAllBytes(main,OrbitShortcut.Create(previous,version,true));
+                else PreviousLink(main,previous,version,"--login");
+                Check(ShortcutMigration.Publish(desktop,current,hash)==ShortcutResult.Unified);
+                CheckPublishedLink(main,current,Package.DisplayName,"--login");
+                if(revoke)File.WriteAllBytes(main,OrbitShortcut.Create(current));
+                Check(ShortcutMigration.Remove(desktop,current,Package.VerifyPreviousRelease,out restored));
+                Check(restored);
+                CheckPublishedLink(main,previous,"星轨 "+version+" · 澄境",revoke?"":"--login");
+            }
             // A changed non-executable must veto recovery too. Work only on
             // an extra fixture file, never edit archived or installed files.
             Check(ShortcutMigration.Publish(desktop,current,hash)==ShortcutResult.Unified);
@@ -623,6 +665,30 @@ namespace OrbitSetup
             Check(File.ReadAllText(main)=="foreign file"&&File.ReadAllText(fallback)=="second conflict");
             File.Delete(main);
             File.Delete(fallback);
+
+            PreviousLink(main,target,Package.Version,"--login");
+            string opted=Digest(main);
+            Check(publish()==ShortcutResult.Unified&&Digest(main)==opted);
+            CheckPublishedLink(main,target,Package.DisplayName,"--login");
+            Check(ShortcutMigration.Remove(test,target)&&!File.Exists(main));
+            foreach(string invalid in new[]{"--login --extra","--LOGIN","--login "}){
+                PreviousLink(main,target,Package.Version,invalid);
+                string before=Digest(main);
+                Check(publish()==ShortcutResult.Versioned);
+                Check(ShortcutMigration.Remove(test,target)&&Digest(main)==before);
+                File.Delete(main);
+            }
+            byte[] hidden=OrbitShortcut.Create(target,Package.Version,true);
+            byte[] loginBytes=Encoding.Unicode.GetBytes("--login");
+            int start=Enumerable.Range(76,hidden.Length-76-loginBytes.Length).Single(offset=>
+                hidden[offset]==loginBytes[0]&&hidden.Skip(offset).Take(loginBytes.Length).SequenceEqual(loginBytes));
+            Check(start>0);
+            hidden[start-2]=8;
+            hidden[start+14]=hidden[start+15]=0;
+            File.WriteAllBytes(main,hidden);
+            Check(publish()==ShortcutResult.Versioned);
+            Check(ShortcutMigration.Remove(test,target)&&File.ReadAllBytes(main).SequenceEqual(hidden));
+            File.Delete(main);
 
             PreviousLink(main,target,Package.Version,"--custom");
             string edited=Digest(main);
@@ -746,7 +812,7 @@ namespace OrbitSetup
             Check(!File.Exists(main));
             // 5.3 switched from WSH to an in-memory shell stream and the
             // unified desktop name. Retain the older WSH coverage above.
-            if(oldVersion=="5.3.0"||oldVersion=="6.0.0"||oldVersion=="6.0.1"||oldVersion=="6.1.0"||oldVersion=="6.2.0"||oldVersion=="6.3.0"||oldVersion=="6.4.0"||oldVersion=="6.5.0"||oldVersion=="6.6.0"||oldVersion=="6.7.0"||oldVersion=="6.7.1"||oldVersion=="6.7.2"||oldVersion=="6.7.3"||oldVersion=="6.7.9"||oldVersion=="6.7.10"||oldVersion=="6.8.9"||oldVersion=="6.9.9"||oldVersion=="6.9.10"||oldVersion=="7.0.9")File.WriteAllBytes(main,OrbitShortcut.Create(oldDirectory,oldVersion));
+            if(oldVersion=="5.3.0"||oldVersion=="6.0.0"||oldVersion=="6.0.1"||oldVersion=="6.1.0"||oldVersion=="6.2.0"||oldVersion=="6.3.0"||oldVersion=="6.4.0"||oldVersion=="6.5.0"||oldVersion=="6.6.0"||oldVersion=="6.7.0"||oldVersion=="6.7.1"||oldVersion=="6.7.2"||oldVersion=="6.7.3"||oldVersion=="6.7.9"||oldVersion=="6.7.10"||oldVersion=="6.8.9"||oldVersion=="6.9.9"||oldVersion=="6.9.10"||oldVersion=="7.0.9"||oldVersion=="7.1.9"||oldVersion=="7.2.9")File.WriteAllBytes(main,OrbitShortcut.Create(oldDirectory,oldVersion));
             else PreviousLink(main,oldDirectory,oldVersion);
             string old=Digest(main);
             Check(ShortcutMigration.Remove(test,newer));
@@ -776,9 +842,9 @@ namespace OrbitSetup
             Check(upgrade()==ShortcutResult.Unified&&!File.Exists(oldShortcut));
             Check(Directory.GetFiles(cache).Length==backups.Count+2);
             Check(Digest(fixture)==hash);
-            if(oldVersion=="6.7.10"||oldVersion=="6.8.9"||oldVersion=="6.9.9"||oldVersion=="6.9.10"||oldVersion=="7.0.9"){
+            if(oldVersion=="6.7.10"||oldVersion=="6.8.9"||oldVersion=="6.9.9"||oldVersion=="6.9.10"||oldVersion=="7.0.9"||oldVersion=="7.1.9"||oldVersion=="7.2.9"){
                 CheckRollback(test,main,cache,newer,oldDirectory,oldVersion,upgrade);
-                foreach(var direct in new[]{"7.0.9","6.9.10","6.9.9","6.8.9","6.7.10"}){
+                foreach(var direct in new[]{"7.2.9","7.1.9","7.0.9","6.9.10","6.9.9","6.8.9","6.7.10"}){
                     string older=Path.Combine(unit,"Programs","Orbit5-"+direct);
                     if(direct==oldVersion || !Directory.Exists(older))continue;
                     File.WriteAllBytes(main,OrbitShortcut.Create(older,direct));
@@ -809,7 +875,7 @@ namespace OrbitSetup
             Check(!restored&&!File.Exists(main));
             Reject(()=>Package.VerifyPreviousRelease(previous));
             string list=Path.Combine(previous,Package.List);
-            File.WriteAllText(list,(version=="7.0.9"?LoginMigration.Release709:version=="6.9.10"?LoginMigration.Release6910:version=="6.9.9"?LoginMigration.Release699:version=="6.8.9"?LoginMigration.Release689:LoginMigration.Release6710)+"  "+Package.App+"\n");
+            File.WriteAllText(list,(version=="7.2.9"?LoginMigration.Release729:version=="7.1.9"?LoginMigration.Release719:version=="7.0.9"?LoginMigration.Release709:version=="6.9.10"?LoginMigration.Release6910:version=="6.9.9"?LoginMigration.Release699:version=="6.8.9"?LoginMigration.Release689:LoginMigration.Release6710)+"  "+Package.App+"\n");
             Reject(()=>Package.VerifyPreviousRelease(previous));
             File.Delete(list);
             int validations=0;
@@ -875,7 +941,7 @@ namespace OrbitSetup
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            using(var ui=new Installer(@"C:\Users\Orbit\AppData\Local\Programs\Orbit5-7.1.9")){
+            using(var ui=new Installer(@"C:\Users\Orbit\AppData\Local\Programs\Orbit5-7.3.9")){
                 var handle=ui.Handle;
                 ui.PerformLayout();
                 Check(handle!=IntPtr.Zero);
@@ -942,7 +1008,7 @@ namespace OrbitSetup
                 Check(!Package.SafeName(invalid));
             Check(Package.SafeName("星轨6.0使用指南.md")&&Package.SafeName("web/index.html"));
             Check(Package.SafeName("docs/legacy4/星轨使用指南.md"));
-            Check(Package.FolderName=="Orbit5-7.1.9"&&Package.Shortcut=="星轨.lnk");
+            Check(Package.FolderName=="Orbit5-7.3.9"&&Package.Shortcut=="星轨.lnk");
             Check(Program.Main(new[]{"--install-current-user","--verify"})==2);
             Check(Program.Main(new[]{"--verify"})==0);
             CheckRegistration(target);
@@ -992,18 +1058,20 @@ namespace OrbitSetup
                 var original=File.GetLastWriteTimeUtc(binary);
                 deploy();
                 Check(original==File.GetLastWriteTimeUtc(binary));
-                Check(AssemblyName.GetAssemblyName(binary).Version.ToString()=="7.1.9.0");
-                Check(System.Diagnostics.FileVersionInfo.GetVersionInfo(binary).FileVersion=="7.1.9.0");
+                Check(AssemblyName.GetAssemblyName(binary).Version.ToString()=="7.3.9.0");
+                Check(System.Diagnostics.FileVersionInfo.GetVersionInfo(binary).FileVersion=="7.3.9.0");
                 using(var pinned=LoginImage.Pin(binary,verifiedHash))Check(pinned!=null);
                 Reject(()=>{using(LoginImage.Pin(binary,null)){}});
                 Reject(()=>{using(LoginImage.Pin(binary,new string('0',64))){}});
                 Check(AssemblyName.GetAssemblyName(helper).Name=="Uninstall");
-                Check(AssemblyName.GetAssemblyName(helper).Version.ToString()=="7.1.9.0");
-                Check(System.Diagnostics.FileVersionInfo.GetVersionInfo(helper).FileVersion=="7.1.9.0");
+                Check(AssemblyName.GetAssemblyName(helper).Version.ToString()=="7.3.9.0");
+                Check(System.Diagnostics.FileVersionInfo.GetVersionInfo(helper).FileVersion=="7.3.9.0");
                 CheckPreviousBundle(target,verifiedHash,"6.8.9");
                 CheckPreviousBundle(target,verifiedHash,"6.9.10");
                 CheckPreviousBundle(target,verifiedHash,"6.9.9");
                 CheckPreviousBundle(target,verifiedHash,"7.0.9");
+                CheckPreviousBundle(target,verifiedHash,"7.1.9");
+                CheckPreviousBundle(target,verifiedHash,"7.2.9");
                 foreach(var image in images)CheckImageUpgrade(image,target,verifiedHash);
                 foreach(var earlier in new[]{previous,previous501,previous510,previous520,previous521,previous530}){
                     Check(ShortcutMigration.Publish(desktop,earlier,verifiedHash)==ShortcutResult.Failed);

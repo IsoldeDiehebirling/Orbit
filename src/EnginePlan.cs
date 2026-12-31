@@ -64,6 +64,11 @@ namespace Orbit
                         Rules = (string)map["rules"], Last = (string)map["last"], Port = (int)map["port"],
                         IPv6 = (bool)map["ipv6"],
                         CloseOld = map.ContainsKey("closeOld") && (bool)map["closeOld"] };
+                    // Older versions ignore the optional extension and save
+                    // only their own editable view. Never resurrect stale edits.
+                    object extra;
+                    if(map.TryGetValue("rulesWithFallback",out extra)&&extra is string&&
+                       RoutingRules.LegacyView((string)extra)==result.Rules)result.Rules=(string)extra;
                     if (map.ContainsKey("routeIds")) result.RouteIds=((System.Collections.IList)map["routeIds"]).Cast<string>().ToArray();
                     result.Check();
                     return result;
@@ -77,7 +82,8 @@ namespace Orbit
             string path = Path.Combine(root, "network-v1.dpapi"), tmp = path + "." + Guid.NewGuid().ToString("N");
             try {
                 Directory.CreateDirectory(root);
-                var data = new JavaScriptSerializer().Serialize(new {engineChoice=EngineChoice, mode=Mode, dns=Dns, dnsFilter=DnsFilter, rules=Rules, port=Port, ipv6=IPv6, closeOld=CloseOld, last=Last, routeIds=RouteIds});
+                string legacy=RoutingRules.LegacyView(Rules);
+                var data = new JavaScriptSerializer().Serialize(new {engineChoice=EngineChoice, mode=Mode, dns=Dns, dnsFilter=DnsFilter, rules=legacy, rulesWithFallback=Rules==legacy?null:Rules, port=Port, ipv6=IPv6, closeOld=CloseOld, last=Last, routeIds=RouteIds});
                 var buf = Utf.GetBytes(data);
                 try { File.WriteAllBytes(tmp, ProtectedData.Protect(buf, Salt, DataProtectionScope.CurrentUser)); }
                 finally { Array.Clear(buf,0,buf.Length); }

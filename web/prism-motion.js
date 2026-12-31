@@ -8,14 +8,14 @@ window.PrismMotion=function({root,read,view,blocked}){
   let live=false,prior='',theme='',first=true,blurred=false,glideFrame=0;
   function allowed(){
     return !blurred&&!document.hidden&&root.dataset.visible!=='0'&&root.dataset.steady!=='1'&&
-      !document.body.hasAttribute('data-prism-still')&&!document.body.classList.contains('compact');
+      !document.body.hasAttribute('data-prism-still');
   }
   function stop(){
     if(glideFrame)cancelAnimationFrame(glideFrame);
     glideFrame=0;
     for(const a of active)a.cancel();
     active.clear();
-    // CSS fill:both would replay old traffic deltas after a compact/restore.
+    // CSS fill:both would replay old traffic deltas after a minimize/restore.
     for(const digit of digits)digit.classList.remove('pc-d-up','pc-d-down');
     digits.clear();
   }

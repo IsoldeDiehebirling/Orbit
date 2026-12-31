@@ -77,7 +77,7 @@ window.PrismEngine=(()=>{
     const fallback=running&&automatic&&active==='native'&&issue;
     label(hint,fallback?'本次自动选择了星轨原生。'+issue:automatic||forced||active==='mihomo'?
       '规则或全局模式 · 系统 DNS。支持最多 256 个 HTTP 或 SOCKS5 节点，地址可用域名或 IP。仅限无 TLS 的 TCP。':
-      '支持规则分流和 TUN。');
+      '随星轨安装，独立转发。支持规则分流和 TUN。');
     const note=recovering?issue:running||supported?'':reason;
     label(notes,note);notes.hidden=!note;
   }

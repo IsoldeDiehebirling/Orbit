@@ -12,8 +12,8 @@ $root = Split-Path -Parent $PSScriptRoot
 if(!$AppDir){$AppDir = Join-Path $root 'build\bin5'}
 $bin = (Get-Item -LiteralPath $AppDir -Force).FullName
 $program = Join-Path $bin 'Orbit5.exe'
-if([Diagnostics.FileVersionInfo]::GetVersionInfo($program).FileVersion -ne '7.1.9.0'){
-    throw 'Build Orbit 7.1.9 before running the isolated WebView test.'
+if([Diagnostics.FileVersionInfo]::GetVersionInfo($program).FileVersion -ne '7.3.9.0'){
+    throw 'Build Orbit 7.3.9 before running the isolated WebView test.'
 }
 $work = Join-Path $root 'build\webviewQA'
 $run = Join-Path $work ('run-' + [guid]::NewGuid().ToString('N'))
@@ -62,7 +62,7 @@ $opts = @('/nologo','/langversion:5','/platform:x64','/codepage:65001','/optimiz
     "/win32manifest:$root\src\app.manifest",
     "/r:$run\Microsoft.Web.WebView2.Core.dll","/r:$run\Microsoft.Web.WebView2.WinForms.dll",
     "/out:$exe", (Join-Path $PSScriptRoot 'PrismWebViewTest.cs'),(Join-Path $PSScriptRoot 'PrismUpdateChecks.cs'),(Join-Path $PSScriptRoot 'PrismCenterChecks.cs'),
-    (Join-Path $PSScriptRoot 'PrismWorkspaceChecks.cs'))
+    (Join-Path $PSScriptRoot 'PrismWorkspaceChecks.cs'),(Join-Path $PSScriptRoot 'PrismPrivacyChecks.cs'))
 & $compiler @opts
 if($LASTEXITCODE -ne 0){throw 'Prism test compilation failed.'}
 $log = Join-Path $run 'result.log'

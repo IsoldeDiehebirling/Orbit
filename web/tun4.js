@@ -266,7 +266,7 @@ window.OrbitTun=(()=>{
         e.stopPropagation();
         if(e.isComposing||e.keyCode===229)return;
         if(e.key==='Escape'){e.preventDefault();if(!e.repeat)this.dismiss();return}
-        if(e.key==='F5'||e.key==='F11'||e.ctrlKey&&['KeyK','KeyM','Comma','Slash'].includes(e.code))e.preventDefault();
+        if(e.key==='F5'||e.key==='F11'||e.ctrlKey&&['KeyK','Comma','Slash'].includes(e.code))e.preventDefault();
       });
       d.oncancel=e=>{e.preventDefault();this.dismiss()};
       d.onclose=()=>{if(!d.open)this.control.setAttribute('aria-expanded','false')};

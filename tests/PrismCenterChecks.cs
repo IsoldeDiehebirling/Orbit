@@ -32,7 +32,7 @@ internal static partial class PrismWebViewTest
           const i=messages.find(m=>m.type==='independence');
           view.receive({type:'independenceResult',ticket:i.ticket,state:{lease:'external',owner:'verge',proxyOn:true,systemPort:7897,
             previousPort:7897,previousSource:'current',previousOwner:'verge',previousCount:3,previousNew:0,previousKept:3,
-            listenerKnown:true,listener:true,running:true,tun:false,checkedAt:Date.now(),login:'own',loginVersion:'7.1.9',port:s.port}});
+            listenerKnown:true,listener:true,running:true,tun:false,checkedAt:Date.now(),login:'own',loginVersion:'7.3.9',port:s.port}});
         })()");
         const string part="#ps-sandbox ";
         await Expect("document.querySelector('#ps-sandbox .xc-hero h3')?.textContent.includes('Clash Verge')&&__prismChecks.sandbox.messages.length===2","local observations only");
@@ -64,8 +64,8 @@ internal static partial class PrismWebViewTest
           const row=(key,version,current,previous)=>({id:key.repeat(32),version,current,previous,bytes:94*1048576,
             verified:true,canUninstall:!current,reason:current?'current':''});
           storage.handle({...messages.at(-1),type:'storageResult',ok:true,code:'ok',freedBytes:0,launched:false,data:{
-            current:'7.1.9',desktop:'current',snapshot:'a'.repeat(32),expiresAt:Date.now()+300000,
-            versions:[row('1','7.1.9',true,false),row('2','5.2.1',false,true),row('3','5.2.0',false,false)],
+            current:'7.3.9',desktop:'current',snapshot:'a'.repeat(32),expiresAt:Date.now()+300000,
+            versions:[row('1','7.3.9',true,false),row('2','5.2.1',false,true),row('3','5.2.0',false,false)],
             cache:{count:1,bytes:46*1048576,archived:1,staged:0,archivedBytes:46*1048576,stagedBytes:0,skipped:0},limited:false}});
         })()");
         await Expect("!document.querySelector('#ps-sandbox .psv-report').hidden&&document.querySelector('#ps-sandbox .psv-report').textContent.includes('5.2.1')","storage includes previous release");

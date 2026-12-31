@@ -18,7 +18,7 @@ const active=(p,s)=>p.locator(s).first().waitFor({state:'visible'});
 const gone=(p,s)=>p.locator(s).first().waitFor({state:'hidden'});
 const nav=['ppOverview','profilesNav','atlasNav','nodesNav','connectionsNav','analyticsNav','logNav'];
 const navButtons=nav.map(id=>'#'+id);
-const toolbar=['#overview','#ppTheme','#ppSidebar','#openCommands','#compactToggle','#options',
+const toolbar=['#overview','#ppTheme','#ppSidebar','#openCommands','#options',
   '#top [data-win="minimize"]','#top [data-win="maximize"]','#top [data-win="close"]'];
 const pages=['overviewBody','profilesPage','atlasPage','connectionsPage','analyticsPage'];
 const state=(p,overrides)=>p.evaluate(v=>qa.send({type:'windowState',hidden:false,fullscreen:false,
@@ -92,8 +92,8 @@ async function inspectBridge(p,before){
   // reach the synthetic controller. Reject a node switch, probe or OS write.
   const disallowed=await p.evaluate(()=>{
     const allow={client:['state','nodes','connections','trace'],
-      window:['appearance','backgroundMemory','minimize','maximize','compact','compactKey',
-        'pin','close','fullscreen','fullscreenKey','exitFullscreen','sleepReady']};
+      window:['appearance','backgroundMemory','minimize','maximize',
+        'close','fullscreen','fullscreenKey','exitFullscreen','sleepReady']};
     return qa.calls.filter(m=>m.type!=='ready'&&!allow[m.type]?.includes(m.action)).map(m=>[m.type,m.action]);
   });
   eq(disallowed,[],'unexpected messages');
@@ -465,8 +465,8 @@ async function editor(p){
   await tap(p,'#flatMode');await tap(p,'#globeMode');
   await p.fill('#pointName','临时选择');
   await capture(p,p.viewportSize().width<940?'edit-origin-narrow':'edit-origin');
-  await tap(p,'#compactToggle');await active(p,'#mini');
-  await tap(p,'#miniRestore');await active(p,'#mapEditor #mapSpace #earth');
+  await key(p,'Control+m');eq(await p.locator('#mini,#compactToggle').count(),0);
+  await active(p,'#mapEditor #mapSpace #earth');
   eq(await p.locator('#pointName').inputValue(),'临时选择','restore unsaved editor draft');
   await tap(p,'#cancelMap');await gone(p,'#mapEditor');
   eq(await p.locator('#earth').count(),1,'only one globe after cancelling');
@@ -506,13 +506,7 @@ async function windows(p){
   }
   await windowRequest(p,'minimize',()=>tap(p,'#top [data-win=minimize]'));
   await p.evaluate(()=>qa.restore());await checkPage(p,'overviewBody','ppOverview');
-  await windowRequest(p,'compactKey',()=>key(p,'Control+m'));
-  await active(p,'#mini');await gone(p,'#top');
-  await windowRequest(p,'pin',()=>tap(p,'#miniPin'));
-  eq(await attr(p,'#miniPin','aria-pressed'),'true');
-  await key(p,'Escape');await gone(p,'#mini');await checkPage(p,'overviewBody','ppOverview');
-  await windowRequest(p,'compact',()=>tap(p,'#compactToggle'));await active(p,'#mini');
-  await tap(p,'#miniRestore');await gone(p,'#mini');await checkPage(p,'overviewBody','ppOverview');
+  await key(p,'Control+m');eq(await p.locator('#mini,#compactToggle').count(),0);await checkPage(p,'overviewBody','ppOverview');
   await windowRequest(p,'close',()=>tap(p,'#top [data-win=close]'));
 }
 async function idle(p){

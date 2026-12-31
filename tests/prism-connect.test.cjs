@@ -15,6 +15,26 @@ const {launch,open,click,assert}=require('./prism-host.cjs');
   const question=p=>p.locator('#clientDialog[open] #clQuestion:visible').waitFor();
   const closed=p=>p.locator('#clientDialog[open]').waitFor({state:'detached'});
   try{
+    const split=await page({state:'live',lease:'owned'});
+    await split.evaluate(()=>{
+      qa.send({type:'windowState',ruleLab:true,hidden:false,compact:false,fullscreen:false});
+      Object.assign(qa.s,{defaultTarget:'group',defaultPath:['group','DIRECT']});
+      qa.s.applied.useProvider=true;qa.update();
+    });
+    await split.locator('.pm-node strong',{hasText:'默认直连'}).waitFor();
+    assert.equal(await split.innerText('.pm-status'),'系统代理 · 规则分流');
+    await split.click('.pm-node');
+    await split.locator('#pmRuleLab[open]').waitFor();
+    assert.equal(await split.inputValue('#rlaTargets'),'github.com:443 TCP');
+    assert.equal(await split.evaluate(()=>qa.calls.filter(c=>c.type==='ruleLab').length),0);
+    await split.keyboard.press('Escape');
+    await split.evaluate(()=>{Object.assign(qa.s,{defaultTarget:'REJECT',defaultPath:[]});qa.update()});
+    await split.locator('.pm-node strong',{hasText:'默认拒绝'}).waitFor();
+    await split.evaluate(()=>{qa.s.mode='direct';qa.update()});
+    await split.locator('.pm-node strong',{hasText:'直连模式'}).waitFor();
+    assert.deepEqual(await writes(split),[]);
+    await split.close();
+    console.log('PASS rule fallback, reject, local preview and direct mode');
     const p=await page();
     await expect(p,'连接');
     assert.equal(await p.locator('.pm-status').getAttribute('role'),'status');

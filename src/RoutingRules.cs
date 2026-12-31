@@ -1006,8 +1006,10 @@ namespace Orbit
                         string domain=Domain(exact?fields[0].Substring(1):fields[0],line);
                         test=new Condition{Kind=exact?"DOMAIN":"DOMAIN-SUFFIX",Value=domain,Label=exact?"精确域名":"域名后缀"};
                     }
-                    if (action!="DIRECT" && action!="PROXY" && action!="REJECT" && action!="REJECT-DROP")
-                        throw Error(line,"处理方式仅支持 DIRECT、PROXY、REJECT 或 REJECT-DROP");
+                    if(action==FallbackProxy) {
+                        if(test.Kind!="DOMAIN")throw Error(line,"兜底代理仅支持完整域名");
+                    } else if (action!="DIRECT" && action!="PROXY" && action!="REJECT" && action!="REJECT-DROP")
+                        throw Error(line,"处理方式无效，请选择代理、直连、拒绝、丢弃或完整域名兜底代理");
                     if ((test.Kind=="DOMAIN" || test.Kind=="DOMAIN-SUFFIX") && IsLocal(test.Value))
                         throw Error(line,"本地域名由内置直连规则保护");
                     if (!keys.Add(test.Kind+","+test.Value)) throw Error(line,"同一条件的匹配方式重复");
@@ -1036,13 +1038,39 @@ namespace Orbit
             return libraries;
         }
 
-        internal static List<string> Prefix(string text)
+        // Conditional exact-domain exceptions are a separate tier. They
+        // never precede local rules, provider policies, or a deny decision.
+        private const string FallbackProxy="FALLBACK-PROXY";
+        internal static int LocalCount(string text){return Parse(text).Count;}
+        internal static string LegacyView(string text)
+        {
+            if(text.IndexOf(FallbackProxy,StringComparison.OrdinalIgnoreCase)<0)return text;
+            var omit=new HashSet<int>();
+            foreach(var entry in Parse(text))if(entry.Action==FallbackProxy)omit.Add(entry.Line);
+            if(omit.Count==0)return text;
+            var result=new StringBuilder(text.Length);
+            int line=1;
+            for(int i=0;i<text.Length;i++){
+                char ch=text[i];
+                if(ch=='\n'||ch=='\r'){
+                    result.Append(ch);
+                    if(ch=='\r'&&i+1<text.Length&&text[i+1]=='\n')result.Append(text[++i]);
+                    line++;
+                } else if(!omit.Contains(line))result.Append(ch);
+            }
+            return result.ToString();
+        }
+
+        internal static List<string> Prefix(string text,List<string> fallback=null)
         {
             var rules = new List<string>();
             foreach (string suffix in LocalSuffixes) rules.Add("DOMAIN-SUFFIX," + suffix + ",DIRECT");
             foreach (var network in LocalNetworks) rules.Add(network.Rule);
-            foreach (var entry in Parse(text))
-                rules.Add(entry.Test.Serialize(entry.Action=="PROXY"?"ORBIT":entry.Action));
+            foreach (var entry in Parse(text)){
+                if(entry.Action==FallbackProxy){
+                    if(fallback!=null)fallback.Add(entry.Test.Serialize("ORBIT"));
+                } else rules.Add(entry.Test.Serialize(entry.Action=="PROXY"?"ORBIT":entry.Action));
+            }
             return rules;
         }
 
@@ -1062,8 +1090,10 @@ namespace Orbit
             try {
                 // Parse enforces uniqueness of each (kind, canonical domain).
                 // Invalid or duplicate input must not yield a partial index.
+                // A provider may have decided an identical host before the
+                // fallback tier. A payload-only tracker cannot prove which won.
                 foreach (var entry in Parse(appliedRules))
-                    if(entry.Test.Kind=="DOMAIN" || entry.Test.Kind=="DOMAIN-SUFFIX")
+                    if(entry.Action!=FallbackProxy&&(entry.Test.Kind=="DOMAIN" || entry.Test.Kind=="DOMAIN-SUFFIX"))
                         (entry.Test.Kind=="DOMAIN"?exact:suffix).Add(entry.Test.Value, entry.Line);
             }
             catch (FormatException) { return delegate { return 0; }; }
@@ -1089,14 +1119,17 @@ namespace Orbit
             return new {match=label,action=action,certain=certain};
         }
 
-        internal static object TestLocal(string text, Query query)
+        internal static object TestLocal(string text, Query query,bool fallbackOnly=false)
         {
+            if(fallbackOnly&&(String.IsNullOrEmpty(text)||text.IndexOf(FallbackProxy,StringComparison.OrdinalIgnoreCase)<0))return null;
             var entries=Parse(text);
-            if (query.Builtin!=null) return Answer(query.Builtin,"DIRECT");
+            if (!fallbackOnly&&query.Builtin!=null) return Answer(query.Builtin,"DIRECT");
             foreach(var entry in entries) {
+                if((entry.Action==FallbackProxy)!=fallbackOnly)continue;
                 bool? result=entry.Test.Matches(query);
                 if (result==false) continue;
                 string label="第 "+entry.Line.ToString(CultureInfo.InvariantCulture)+" 行 · "+entry.Test.Label;
+                if(fallbackOnly)return Answer(label+" · 兜底代理","PROXY");
                 return result==true ? Answer(label,entry.Action) : Answer(label+" · 缺少匹配信息","待确认",false);
             }
             return null;

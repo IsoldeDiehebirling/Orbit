@@ -3,11 +3,11 @@
 const {launch,open,shot,click,assert}=require('./prism-host.cjs');
 let checks=0;
 const ok=(a,msg)=>{assert.ok(a,msg);checks++},eq=(a,b,msg)=>{assert.deepEqual(a,b,msg);checks++};
-const base={current:'7.1.9',phase:'available',version:'7.1.10',title:'本次更新',bytes:47860213,official:'https://example.invalid/stable/latest.json',
+const base={current:'7.3.9',phase:'available',version:'7.3.10',title:'本次更新',bytes:47860213,official:'https://example.invalid/stable/latest.json',
   notes:['优化地球旋转时的流畅度','切换线路时保留当前搜索结果','修复深色外观下部分文字对比度偏低的问题'],
   received:0,published:'2026-12-30T09:05:00Z',lastChecked:'2026-12-30 17:06',url:'',offer:false,message:''};
 const send=(p,m)=>p.evaluate(m=>window.qa.send(m),m);
-const win=(p,state)=>send(p,{type:'windowState',appUpdates:true,compact:false,hidden:false,fullscreen:false,...state});
+const win=(p,state)=>send(p,{type:'windowState',appUpdates:true,hidden:false,fullscreen:false,...state});
 const update=(p,state)=>send(p,{type:'appUpdateState',state:{...base,...state}});
 const actions=(p,name)=>p.evaluate(name=>window.qa.calls.filter(c=>c.type==='appUpdate'&&(!name||c.action===name)),name);
 const tick=async p=>p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))));
@@ -92,7 +92,9 @@ const fit=async p=>{
    eq(await q('h3').innerText(),note);eq(await q('li img,h3 img').count(),0);
    await p.keyboard.press('Escape');await none(p);
    await click(p,'softwareUpdate');await show(p);
-   await win(p,{compact:true});await none(p);await win(p,{});await none(p);
+   await win(p,{compact:true});await tick(p);
+   ok(await p.locator('dialog.pm-updater').isVisible(),'retired compact flag cannot close the main update view');
+   await win(p,{fullscreen:true});await none(p);await win(p,{});await none(p);
    eq(p.errors,[],'desktop console');await p.close();
    const d=await open(b,{dark:true,freeze:true,write:true});await win(d,{});await tick(d);
    await click(d,'quick');await update(d,{offer:true});await none(d);
@@ -112,10 +114,10 @@ const fit=async p=>{
    await press(d,'later');await none(d);eq(d.errors,[]);await d.close();
    const u=await open(b,{freeze:true,write:true,width:760,height:510});
    await win(u,{});await tick(u);
-   const jump={current:'6.9.10',version:'7.1.9',offer:true,offerDay:'2030-01-01',title:'星轨 7.1.9 · 澄境'};
+   const jump={current:'6.9.10',version:'7.3.9',offer:true,offerDay:'2030-01-01',title:'星轨 7.3.9 · 澄境'};
    await update(u,jump);await show(u);await fit(u);
    const detail=u.locator('.pm-up-detail'),hint=u.locator('.pm-up-message');
-   ok((await detail.innerText()).includes('6.9.10 → 7.1.9'),'full upgrade path');
+   ok((await detail.innerText()).includes('6.9.10 → 7.3.9'),'full upgrade path');
    ok((await hint.innerText()).includes('可直接升级'),'upgrade without a separate download');
    await shot(u,'unified-bridge');
    await press(u,'primary');await event(u,'install',{confirmed:true,version:jump.version});
@@ -125,15 +127,15 @@ const fit=async p=>{
    await press(u,'primary');await event(u,'restart',{confirmed:true,version:jump.version});
    await update(u,{phase:'current',version:''});await press(u,'later');await none(u);
    await u.setViewportSize({width:1152,height:712});await tick(u);await click(u,'settings');await click(u,'softwareUpdate');await show(u);
-   await press(u,'source');const delayed={current:'7.1.9',version:'8.0.0',offer:true,offerDay:'2030-01-02'};
+   await press(u,'source');const delayed={current:'7.3.9',version:'8.0.0',offer:true,offerDay:'2030-01-02'};
    await update(u,delayed);await tick(u);
    eq((await actions(u,'seen')).length,1,'source editing does not count as a visible offer');
    await press(u,'later');await tick(u);await event(u,'seen',{version:delayed.version});
    await button(u,'primary').dispatchEvent('pointerdown');
-   await update(u,{current:'7.1.9',version:'10.0.0',title:'星轨 10',notes:Array(6).fill('长'.repeat(100))});
+   await update(u,{current:'7.3.9',version:'10.0.0',title:'星轨 10',notes:Array(6).fill('长'.repeat(100))});
    await button(u,'primary').dispatchEvent('click',{detail:1});
    eq((await actions(u,'install')).length,1,'changed package requires a fresh click');
-   ok((await detail.innerText()).includes('7.1.9 → 10.0.0'),'future multi-digit version');
+   ok((await detail.innerText()).includes('7.3.9 → 10.0.0'),'future multi-digit version');
    await u.setViewportSize({width:760,height:510});await fit(u);await shot(u,'unified-long');
    await press(u,'primary');await event(u,'install',{confirmed:true,version:'10.0.0'});
    eq(u.errors,[]);await u.close();
@@ -142,7 +144,8 @@ const fit=async p=>{
    ok(!await t.locator('[data-act=softwareUpdate]').isVisible(),'hidden on read-only shell');
    await t.locator('.pa-in').fill('软件更新');
    ok(!await t.locator('[data-act=softwareUpdate]').isVisible(),'search respects update capability');
-   await t.locator('.pa-in').fill('悬浮窗');
+   await t.locator('.pa-in').fill('悬浮窗');await tick(t);
+   eq(await t.locator('[data-act=mini]:visible').count(),0,'retired window is not a settings result');
    await win(t,{});await tick(t);eq((await actions(t,'appear')).length,0,'not on the home screen');
    ok(!await t.locator('[data-act=softwareUpdate]').isVisible(),'host refresh respects filter');
    await t.locator('.pa-in').fill('');
@@ -151,6 +154,41 @@ const fit=async p=>{
    await t.mouse.click(48,70);await none(t);
    eq((await actions(t,'install')).length,0);eq((await actions(t,'restart')).length,0);
    eq(t.errors,[]);await t.close();
+   const inbox=await open(b,{freeze:true,write:true,width:990,height:640});
+   const inboxOffer={current:'7.2.9',version:'7.3.9',title:'星轨 7.3.9',offer:true,offerDay:'2030-04-08'};
+   const inboxData={enabled:false,admin:false,phase:'off',detail:'',baseline:'',current:'',checkedAt:0,
+      interval:180,apps:[],paused:false,armed:false,notice:true,revision:'0',
+      messages:[{id:'abc',kind:'update',title:'发现新版本',body:'星轨 7.3.9 可用',time:Date.now(),read:false}],
+      updateOffer:'7.3.9',updateMessageId:'abc'};
+   const inboxState=(data={},page='')=>send(inbox,{type:'privacy73',data:{...inboxData,...data},page});
+   const noPop=async count=>{
+     await tick(inbox);await none(inbox);
+     eq((await actions(inbox,'seen')).length,count,'inbox receipts and daily suppression');
+   };
+   await inboxState({messages:[],updateOffer:'',updateMessageId:''});
+   await win(inbox,{});await update(inbox,inboxOffer);await noPop(0);
+   await inboxState({updateOffer:'7.3.8'});await noPop(0);
+   await inboxState({updateMessageId:'missing'});await noPop(0);
+   await inboxState({messages:[{...inboxData.messages[0],kind:'network'}]});await noPop(0);
+   await win(inbox,{hidden:true});await inboxState();await noPop(0);
+   await win(inbox,{fullscreen:true});await noPop(0);
+   await win(inbox,{});await noPop(1);
+   await event(inbox,'seen',{version:inboxOffer.version});
+   eq((await inbox.evaluate(()=>window.qa.calls.filter(m=>m.type==='privacy73'&&m.action==='read'))).length,0,'acknowledgement does not mark messages read');
+   await inboxState();await update(inbox,inboxOffer);await noPop(1);
+   await update(inbox,{...inboxOffer,offerDay:'2030-04-09'});await noPop(1);
+   await click(inbox,'settings');
+   const second={messages:[{...inboxData.messages[0],id:'def'},...inboxData.messages],updateMessageId:'def'};
+   await inboxState(second);await noPop(1);
+   await click(inbox,'home');await noPop(2);
+   await inboxState(second,'inbox');
+   await inbox.locator('[data-pv=go-abc]').click({timeout:5000});await show(inbox);
+   ok((await inbox.locator('.pm-up-detail').innerText()).startsWith('星轨 7.3.9'),'7.2.9 inbox shows 7.3.9 update');
+   const reads=await inbox.evaluate(()=>window.qa.calls.filter(m=>m.type==='privacy73'&&m.action==='read'&&m.id==='abc').length);
+   eq(reads,1,'one read receipt only');
+   eq((await actions(inbox,'install')).length,0,'no implicit install on message click');
+   eq((await actions(inbox,'restart')).length,0,'no implicit restart on message click');
+   eq(inbox.errors,[]);await inbox.close();
    console.log('PASS software update UI '+checks+' checks');
  }finally{await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

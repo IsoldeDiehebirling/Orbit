@@ -178,7 +178,17 @@ namespace Orbit
                 "2F874E6B972D975A748158E7FB0CADCB835184515915A77E2D6C191387D2F6DD",
                 "9019798537247BA2483B995FC73D10CF949362894CC13875D6730F1B766DA43C",
                 "F0C4D64E80425D7167F11C84118B514AF16434732ECD1A807E3E7845359C6979",
-                "AECDE520A0661DCF3099255CED97E686B03D5FAA7356470EDD7055EF686E1A56",48717824)
+                "AECDE520A0661DCF3099255CED97E686B03D5FAA7356470EDD7055EF686E1A56",48717824),
+            new Release("7.1.9",
+                "750DEB14D0D64428DD8B2F43A851D7E8A37F0FA203B59C55F7175D80BE765253",
+                "28ECD700192E74E4125A6D6FAA08D220DFEC55B0D764E3A78627F030F640A24D",
+                "77702B3D4C62235881BB408E8D0858DB54817C42285363BD1DC864B49AA76163",
+                "0D774A4896E8D2FB729FC5CC9D196024D054FB6298FDD7E95591D5252517C11A",48730112),
+            new Release("7.2.9",
+                "06F18BE74188D19AB771D0C6F1FC70C1A8D6FAB98DD59C416E67C6999782F213",
+                "9E411FD50AABCE862F194BB029E27208536FFA13739041551EB1C64CA45329C7",
+                "153072500234F91B5AB11CA62599F7F16436F054511188C9F10C9B0F9482B6EA",
+                "EA96C909541198AFC9B4AFF46C4493422ABF010F5082B0A1359915711930866C",48741888)
         };
         internal VersionStorage(string dataRoot)
         {
@@ -268,6 +278,8 @@ namespace Orbit
             void GetDescription([Out,MarshalAs(UnmanagedType.LPWStr)] StringBuilder text,int size);
             void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string text);
             void GetWorkingDirectory([Out,MarshalAs(UnmanagedType.LPWStr)] StringBuilder path,int size);
+            void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string path);
+            void GetArguments([Out,MarshalAs(UnmanagedType.LPWStr)] StringBuilder text,int size);
         }
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [DllImport("shlwapi.dll",ExactSpelling=true)]
@@ -277,6 +289,33 @@ namespace Orbit
             string desktop=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
             return ReadShortcut(desktop,name);
         }
+        private const string LoginArgument="--login";
+        // GetArguments returns a NUL-terminated string. Check the counted
+        // Unicode field too, so hidden suffixes cannot express consent.
+        private static bool ExactLogin(byte[] bytes,uint flags)
+        {
+            using(var reader=new BinaryReader(new MemoryStream(bytes,false))){
+                var stream=reader.BaseStream;
+                stream.Position=76;
+                int ids=reader.ReadUInt16();
+                if(ids>stream.Length-stream.Position-4)return false;
+                stream.Position+=ids;
+                uint info=reader.ReadUInt32();
+                if(info<0x1C||info-4>stream.Length-stream.Position)return false;
+                stream.Position+=info-4;
+                for(uint flag=4;flag<=16;flag<<=1){
+                    if((flags&flag)==0)continue;
+                    if(stream.Length-stream.Position<2)return false;
+                    int length=reader.ReadUInt16();
+                    stream.Position+=2*length;
+                }
+                if(stream.Length-stream.Position<2+2*LoginArgument.Length)return false;
+                if(reader.ReadUInt16()!=LoginArgument.Length)return false;
+                foreach(char c in LoginArgument)if(reader.ReadUInt16()!=c)return false;
+                return true;
+            }
+        }
+
         private static string ReadShortcut(string directory,string name)
         {
             using(var pins=new Pins()){
@@ -284,15 +323,22 @@ namespace Orbit
                 string path=Path.Combine(directory,name);
                 try{File.GetAttributes(path);}catch(FileNotFoundException){return "";}
                 byte[] b=pins.Pin(path,false,false,65536).Bytes();
-                // Reject arguments, expandable targets, RunAs and links
-                // outside the known 5.x, 6.x and 7.x shell formats, including non-links.
-                if(b.Length<76||BitConverter.ToUInt32(b,0)!=76||(BitConverter.ToUInt32(b,20)&~0x4008U)!=0xD7U)return null;
+                // Recognize the exact auto-connect opt-in accepted by the installer.
+                // Never resolve targets or use the link to launch a program.
+                if(b.Length<76||BitConverter.ToUInt32(b,0)!=76)return null;
+                uint flags=BitConverter.ToUInt32(b,20);
+                if((flags&~0x4028U)!=0xD7U)return null;
+                bool login=(flags&0x20U)!=0;
+                if(login&&!ExactLogin(b,flags))return null;
                 var link=(Link)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046"),true));
                 try{
                     var stream=SHCreateMemStream(b,(uint)b.Length);
                     if(stream==null)return null;
                     try{((Persist)link).Load(stream);}finally{Marshal.FinalReleaseComObject(stream);}
                     var target=new StringBuilder(1024);var working=new StringBuilder(1024);
+                    var args=new StringBuilder(1024);
+                    link.GetArguments(args,1024);
+                    if(args.ToString()!=(login?LoginArgument:""))return null;
                     link.GetPath(target,1024,IntPtr.Zero,4);
                     link.GetWorkingDirectory(working,1024);
                     return target.Length>0&&Paths.Equals(working.ToString(),Path.GetDirectoryName(target.ToString()))?

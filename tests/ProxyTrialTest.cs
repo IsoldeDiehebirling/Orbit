@@ -26,8 +26,9 @@ namespace Orbit
             {
                 throw new Exception("unreachable");
             }
-            internal static Task Verify(Func<CancellationToken,Task<Stream>> open,CancellationToken ct)
+            internal static Task Verify(Func<CancellationToken,Task<Stream>> open,CancellationToken ct,Func<bool> canRetry=null)
             {
+                if(canRetry!=null)throw new InvalidOperationException("Trial requests cannot borrow cold-start retries.");
                 return FakeTrialPreflight(ct);
             }
         }

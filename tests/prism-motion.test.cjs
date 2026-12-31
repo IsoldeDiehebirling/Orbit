@@ -56,7 +56,7 @@ const {launch,open,click,assert}=require('./prism-host.cjs');
     assert.equal(await p.evaluate(()=>document.activeElement.matches('.pa-in')),true);
     const search=p.locator('.pa-in');
     await search.fill('悬浮窗');
-    assert.deepEqual(await p.locator('.pm-screen .pm-listrow:visible').evaluateAll(rows=>rows.map(r=>r.dataset.act)),['mini']);
+    assert.deepEqual(await p.locator('.pm-screen .pm-listrow:visible').evaluateAll(rows=>rows.map(r=>r.dataset.act)),[]);
     await search.fill('没有这项设置');assert.ok(await p.locator('.pa-none').isVisible());
     await search.press('Escape');assert.equal(await search.inputValue(),'');
     await p.setViewportSize({width:390,height:760});

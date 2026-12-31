@@ -80,6 +80,15 @@ namespace Orbit
             t.Record(false,route,null);
             Verify(!t.StandbyFailures(start,Now())&&t.StandbyRecovered(start),"successful flow");
             Verify(!StandbyPolicy.Text("a\u202eb",80)&&!StandbyPolicy.Text("a\nb",80),"prompt injection");
+            var busy=new NativeTrace();
+            var burst=new NativeTrace.Attempt{Rule="Match",Protocol="socks5",DefaultRevision=41};
+            for(int i=0;i<20;i++)busy.RecordAt(false,burst,new TimeoutException(),100+i*100);
+            Verify(!busy.StandbyFailures(0,2100,41),"short burst still coalesced");
+            busy.RecordAt(false,burst,new TimeoutException(),2100);
+            Verify(busy.StandbyFailures(0,2100,41)&&!busy.StandbyFailures(0,2100,42)&&
+                !busy.StandbyFailures(2000,2100,41),"sustained identical TCP failures cross burst boundary but not revisions or watermark");
+            busy.RecordAt(false,burst,null,2101);
+            Verify(!busy.StandbyFailures(0,2102,41),"success cancels sustained burst");
         }
         private Map Op(string op)
         {
@@ -686,6 +695,165 @@ namespace Orbit
                 "maximum smart session labels shown in full");
         }
 
+        private void SmartSystemChecks()
+        {
+            var a=Fake("Standalone","Primary","Backup");
+            a.Content=a.Content.Replace("proxy-groups:",
+                "  - {name: Other, type: http, server: 127.0.0.1, port: 10525}\nproxy-groups:");
+            store.Save(a);
+            var log=new List<string>();
+            Action<string> grant=delegate(string mode){
+                Send(Op("stop"));
+                options=new PlanOptions{Mode=mode,Dns="system"};
+                Interlocked.Exchange(ref smartAfter,0);
+                Start(store.Get(a.Id),false,active).GetAwaiter().GetResult();
+                log.Clear();
+                Verify(StandbyReason(active)!="ready"&&StandbyReason(active,true)=="ready"&&
+                    new JavaScriptSerializer().Serialize(StandbySnapshot(active)).Contains("\"smartReason\":\"ready\""),
+                    "system DNS available only for smart selector "+mode);
+                var m=Arm(a,a);m.Add("smart","session");
+                Send(m,text=>text.Contains("系统 DNS")&&text.Contains("占两次额度"));
+                Verify(standby!=null&&standby.Continuous&&standby.Smart&&log.Count==0,
+                    "system DNS consent without hidden probes "+mode);
+            };
+            foreach(var mode in new[]{"global","rule"}){
+                grant(mode);
+                var s=active;
+                StandbyFixture=(engine,node,ct)=>{
+                    log.Add(node);
+                    return Task.FromResult(log.Count==3||node=="Other"?2:0);
+                };
+                long now=Now();
+                standby.Since=now-3000;
+                var ours=new NativeTrace.Attempt{Rule=mode=="rule"?"Match":"Global",Protocol="socks5",DefaultRevision=standby.Stamp};
+                for(int i=0;i<20;i++)s.Native.Trace.RecordAt(false,ours,new TimeoutException(),now-2000+i*100);
+                CheckSmartPulse(s);
+                Verify(log.Count==0&&standbyRun==null,"short burst sends no early probe "+mode);
+                s.Native.Trace.RecordAt(false,ours,new TimeoutException(),now);
+                Interlocked.Exchange(ref busy,1);
+                CheckSmartPulse(s);
+                Interlocked.Exchange(ref busy,0);
+                Verify(log.Count==0&&standbyRun==null,"fast path yields to the foreground "+mode);
+                StandbyFixtureNetwork++;
+                CheckSmartPulse(s);
+                Verify(log.Count==0&&standbyRun==null,"fast path ignores previous generation "+mode);
+                StandbyFixtureNetwork--;
+                CheckSmartPulse(s);CheckSmartPulse(s);WaitStandby();
+                Verify(log.SequenceEqual(new[]{"Primary","Primary","Backup","Backup","Primary","Other","Other"})&&
+                    s.Selected=="Other"&&standby.Transfers==2&&standbyPhase=="cooldown"&&standbyDetail.Contains("备用 2"),
+                    "outage on a newly switched line uses only the remaining approved reserve "+mode);
+                Verify(s.Applied.Dns=="system"&&options.Dns=="system"&&options.Mode==mode&&
+                    store.Get(a.Id).Selected=="Primary"&&standby.Choices[0].Node=="Primary"&&standby.Choices[1].Node=="Backup"&&
+                    s.Api.CurrentAsync(mode=="rule"?"GLOBAL":"ORBIT",s.Token).GetAwaiter().GetResult()=="Primary",
+                    "DNS, saved selection and unrelated selector preserved "+mode);
+                ours.DefaultRevision=standby.Stamp;
+                standby.Since=Now()-1;
+                s.Native.Trace.Record(false,ours,new TimeoutException());
+                s.Native.Trace.Record(false,ours,new IOException());
+                CheckSmartPulse(s);
+                Verify(standbyRun==null&&log.Count==7,"fast path cannot bypass cooldown "+mode);
+            }
+            grant("rule");
+            StandbyFixture=(engine,node,ct)=>{log.Add(node);return Task.FromResult(0);};
+            TryStandby();TryStandby();
+            Verify(log.Count==4&&standby.Attempts==1&&standby.Retrying&&
+                !new JavaScriptSerializer().Serialize(StandbySnapshot(active)).Contains("\"retryMs\":0"),
+                "pending retry is visible and rate limited");
+            standby.Next=StandbyClock()-1;
+            CheckStandby(active);CheckStandby(active);
+            Verify(!standby.Retrying&&standbyPhase=="armed"&&log.Count==4,"retry interval expires without speculative probes");
+            foreach(string stop in new[]{"budget","partial","success","cancel","network","rewind"}){
+                grant("rule");
+                if(stop=="budget")standby.Transfers=2;
+                StandbyFixture=(engine,node,ct)=>{
+                    log.Add(node);
+                    int n=log.Count;
+                    if(n==6){
+                        if(stop=="success")engine.Trace.Record(false,new NativeTrace.Attempt{
+                            DefaultRevision=standby.Stamp,Protocol="http",Rule="Match"},null);
+                        if(stop=="cancel")Send(Op("stop"));
+                        if(stop=="network")StandbyFixtureNetwork++;
+                    }
+                    return Task.FromResult(n==3||n==6||n==8?2:stop=="partial"&&n==5?1:0);
+                };
+                TryStandby();
+                Verify(log.Count==(stop=="budget"||stop=="partial"?5:stop=="rewind"?8:6)&&
+                    active.Selected==(stop=="rewind"?"Primary":"Backup")&&standby==null&&SmartRemaining()>0,
+                    "secondary rescue respects "+stop);
+            }
+        }
+
+        // Trigger from real outbound failures, independently of injected journal
+        // entries. Only the two health targets are mocked. The local HTTP proxy
+        // answers CONNECT itself and never resolves or contacts a destination.
+        private static async Task ReplyToGuard(TcpListener listener,bool ready)
+        {
+            using(var peer=await listener.AcceptTcpClientAsync())
+            using(var wire=peer.GetStream()){
+                var bytes=new byte[1024];int size=0;
+                using(var timeout=new CancellationTokenSource(4000))
+                using(timeout.Token.Register(()=>peer.Close())){
+                    while(size<bytes.Length){
+                        int count=await wire.ReadAsync(bytes,size,bytes.Length-size,timeout.Token);
+                        if(count==0)throw new IOException();
+                        size+=count;
+                        if(System.Text.Encoding.ASCII.GetString(bytes,0,size).EndsWith("\r\n\r\n",StringComparison.Ordinal))break;
+                    }
+                    if(!System.Text.Encoding.ASCII.GetString(bytes,0,size).StartsWith("CONNECT route.invalid:443 HTTP/1.1\r\n",StringComparison.Ordinal))
+                        throw new IOException();
+                    var reply=System.Text.Encoding.ASCII.GetBytes(ready?"HTTP/1.1 200 OK\r\n\r\nB":"HTTP/1.1 502 Offline\r\n\r\n");
+                    await wire.WriteAsync(reply,0,reply.Length,timeout.Token);
+                }
+            }
+        }
+        private void SmartLoopbackCheck()
+        {
+            var dead=new TcpListener(IPAddress.Loopback,0);
+            var good=new TcpListener(IPAddress.Loopback,0);
+            try{
+                dead.Start();good.Start();
+                var a=Fake("Loopback","Primary","Backup");
+                a.Content=a.Content.Replace("socks5","http")
+                    .Replace("10523",((IPEndPoint)dead.LocalEndpoint).Port.ToString())
+                    .Replace("10524",((IPEndPoint)good.LocalEndpoint).Port.ToString());
+                store.Save(a);
+                options=new PlanOptions{Mode="rule",Dns="system",Rules="route.invalid PROXY\nblocked.invalid REJECT"};
+                Interlocked.Exchange(ref smartAfter,0);
+                Start(store.Get(a.Id),false,active).GetAwaiter().GetResult();
+                var log=new List<string>();
+                StandbyFixture=(engine,node,ct)=>{log.Add(node);return Task.FromResult(node=="Backup"?2:0);};
+                var grant=Arm(a,null);grant.Add("smart","session");
+                Send(grant,text=>true);
+                Verify(standby!=null&&log.Count==0,"loopback grant ready");
+                standby.Since=Now()-1;
+                var s=active;
+                for(int i=0;i<2;i++){
+                    if(i>0)Thread.Sleep(1050); // distinct bursts
+                    bool refused=false;
+                    var server=ReplyToGuard(dead,false);
+                    using(var limit=new CancellationTokenSource(4000)){
+                        try{using(s.Native.Open("route.invalid",443,"tcp",null,limit.Token).GetAwaiter().GetResult()){}}
+                        catch(IOException){refused=true;}
+                    }
+                    Verify(refused&&server.Wait(4000),"proxy received fixture and refused CONNECT");
+                    CheckSmartPulse(s);WaitStandby();
+                    if(i==0)Verify(log.Count==0&&s.Selected=="Primary","no probe after one real failure");
+                }
+                Verify(log.SequenceEqual(new[]{"Primary","Primary","Backup","Backup"})&&s.Selected=="Backup",
+                    "real HTTP 502 failures trigger validated automatic selection");
+                using(var limit=new CancellationTokenSource(4000)){
+                    var server=ReplyToGuard(good,true);
+                    using(var stream=s.Native.Open("route.invalid",443,"tcp",null,limit.Token).GetAwaiter().GetResult())
+                        Verify(server.Wait(4000)&&stream.ReadByte()=='B',"new CONNECT reached backup");
+                    bool rejected=false;
+                    try{using(s.Native.Open("blocked.invalid",443,"tcp",null,limit.Token).GetAwaiter().GetResult()){}}
+                    catch(UnauthorizedAccessException){rejected=true;}
+                    Verify(rejected&&!dead.Pending()&&!good.Pending(),"reject still wins after transfer");
+                }
+                Send(Op("stop"));
+            }finally{dead.Stop();good.Stop();}
+        }
+
         private void Exercise(Func<string> lastList)
         {
             watch.Dispose();
@@ -879,6 +1047,8 @@ namespace Orbit
             DualSmartChecks();
             SmartRecoveryChecks();
             SmartSessionChecks();
+            SmartSystemChecks();
+            SmartLoopbackCheck();
         }
         internal static int Main()
         {

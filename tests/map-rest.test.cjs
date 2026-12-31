@@ -122,7 +122,7 @@ async function guards(browser){
   const {page:p,id,click,key,done}=await setup(browser,{globe:false,motion:'reduce',manual:true});
   await native(p);await click('pickOrigin');
   await denied(p,30,'older host',{mapRest:false});
-  await denied(p,31,'compact',{compact:true});
+  await denied(p,31,'fullscreen',{fullscreen:true});
   await id('lat').fill('91');await denied(p,32,'invalid value');
   await id('lat').fill('12.4');await denied(p,33,'editing number');
   await id('pointName').focus();

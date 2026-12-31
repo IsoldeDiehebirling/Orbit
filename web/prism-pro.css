@@ -31,7 +31,7 @@ body[data-pro-ui="1"] {
   --pp-transition:180ms cubic-bezier(.18,.75,.3,1);
 }
 body[data-pro-ui="1"][data-pro-rail="icons"] {--pp-rail:72px}
-body[data-pro-ui="1"]:is([data-pro-rail="bar"],[data-pro-rail="float"],[data-pro-rail="popup"],.fullscreen,.compact) {--pp-rail:0px}
+body[data-pro-ui="1"]:is([data-pro-rail="bar"],[data-pro-rail="float"],[data-pro-rail="popup"],.fullscreen) {--pp-rail:0px}
 @media(max-width:939px){
   body.prism-ready {--pp-gap:13px}
   body[data-pro-ui="1"] {--pp-rail:0px}
@@ -46,7 +46,7 @@ body[data-pro-ui="1"]:is([data-pro-rail="bar"],[data-pro-rail="float"],[data-pro
 @media(max-height:660px){body[data-pro-ui="1"] {--pp-head:54px;--pp-foot:36px;--pp-gap:14px}}
 @media(max-height:540px){body[data-pro-ui="1"] {--pp-head:45px;--pp-foot:30px;--pp-gap:10px;--pp-round:17px}}
 /* Native height tracks remain in place for the virtual lists and full screen. */
-body[data-pro-ui="1"]:not(.fullscreen):not(.compact) #shell {
+body[data-pro-ui="1"]:not(.fullscreen) #shell {
   --bar:var(--pp-head);--foot:var(--pp-foot);--gutter:var(--pp-gap);
   grid-template-columns:minmax(0,1fr);grid-template-rows:var(--bar) minmax(0,1fr) var(--foot);
   padding-inline-start:var(--pp-rail);
@@ -113,7 +113,6 @@ body[data-pro-ui="1"] #shell #top {
   & nav .nav-line,& nav button::after{display:none!important}
   & .pp-bottom{display:flex;align-items:center;gap:5px;margin-top:auto;padding-top:6px;border-top:1px solid var(--pp-stroke)}
   & .pp-bottom #options{flex:1;min-width:0}
-  & .pp-bottom [data-win=minimize]{padding:0;width:36px;height:36px;justify-content:center}
   & .pp-bottom #options svg{width:21px;height:21px;color:light-dark(#52637b,#acbbd2)}
   & .pp-back{height:34px;padding:0 11px 0 7px;gap:5px;display:flex;align-items:center;
     color:var(--pp-blue);font-size:14px;border-radius:12px;font-weight:550}
@@ -131,7 +130,7 @@ body[data-pro-ui="1"] #shell #top {
   & .pp-controls button:before{content:"";position:absolute;width:13px;height:13px;border-radius:50%;background:var(--dot);
     box-shadow:inset 0 0 0 .6px var(--ring),inset 0 1px .8px var(--shine)}
   & .pp-controls [data-win=close]{--dot:#ff5e57;--ring:#8e262f44;--shine:#ffffff39}
-  & .pp-controls [data-win=compact]{--dot:#ffbd2f;--ring:#b28b294f;--shine:#fffff655}
+  & .pp-controls [data-win=minimize]{--dot:#ffbd2f;--ring:#b28b294f;--shine:#fffff655}
   & .pp-controls [data-win=maximize]{--dot:#27c940;--ring:#05732944;--shine:#ffffff28}
   & .pp-controls [data-win] svg{width:10px;height:10px;opacity:0;z-index:1;transition:opacity .13s;stroke-width:3px;color:#2b1a1bba}
   & .pp-controls:is(:hover,:focus-within) button svg{opacity:1}
@@ -205,7 +204,6 @@ body[data-pro-rail="bar"] #shell #top {
   & .title-buttons{order:4;gap:6px}
   & .pp-bottom{order:5;gap:1px;margin:0;padding:0;flex:none;border:0}
   & .pp-bottom #options{width:32px;flex:none}
-  & .pp-bottom [data-win=minimize]{width:30px}
   & .title-buttons #openCommands{width:34px;height:34px;padding:0}
 }
 @media(max-width:725px){
@@ -249,7 +247,7 @@ body[data-pro-ui="1"].fullscreen #shell #bottom{grid-row:3}
 body[data-pro-ui="1"] #shell:has(>#mapEditor:not([hidden])) #top{display:none!important}
 body[data-pro-ui="1"] #shell:has(>#mapEditor:not([hidden])) #overviewBody{grid-row:2}
 body[data-pro-ui="1"] #shell:has(>#mapEditor:not([hidden])) #bottom{grid-row:3}
-body[data-pro-ui="1"][data-parallel] #shell :is(#compactToggle,#connectionsNav,#analyticsNav,#channelDetail,#todayTraffic){display:none!important}
+body[data-pro-ui="1"][data-parallel] #shell :is(#connectionsNav,#analyticsNav,#channelDetail,#todayTraffic){display:none!important}
 body[data-pro-ui="1"] #shell :is(#overviewBody,#bottom) {
   --ink:var(--pp-ink);--sub:var(--pp-sub);--dim:var(--pp-sub);--stroke:var(--pp-stroke);
   --mint:var(--pp-green);--yellow:var(--pp-amber);--red:var(--pp-red);

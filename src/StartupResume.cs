@@ -180,7 +180,20 @@ namespace Orbit
                         if(!sameNetwork())throw new FormatException("网络或线路已变化，请重新确认接管。");
 #endif
                         cap.Token.ThrowIfCancellationRequested();
-                        var current=await s.Native.CheckProxyRoute(mode,selected,cap.Token).ConfigureAwait(false);
+                        Func<bool> retry=null;
+                        if(login&&expected=="off"&&!String.IsNullOrEmpty(reviewed)){
+                            retry=delegate{
+                                RequireProxyReady(s,generation,mode,selected);
+                                authorize();
+                                return !cap.IsCancellationRequested&&!touchedProxy&&!reconciledAtStartup&&
+                                    listener==s.Port&&lease.Status==expected&&lease.TakeoverKey(expected)==reviewed
+#if ORBIT_TUN_NATIVE
+                                    &&sameNetwork()
+#endif
+                                    ;
+                            };
+                        }
+                        var current=await s.Native.CheckProxyRoute(mode,selected,cap.Token,retry).ConfigureAwait(false);
                         Func<bool> unchanged=()=>listener==s.Port && current()
 #if ORBIT_TUN_NATIVE
                             && sameNetwork()
@@ -193,7 +206,8 @@ namespace Orbit
 #endif
                             cap.Token.ThrowIfCancellationRequested();
                             if(!unchanged())throw new FormatException("当前规则已变化，已保留原代理。");
-                            try{await s.Native.CheckRuleProxy(listener,cap.Token).ConfigureAwait(false);}
+                            try{await s.Native.CheckRuleProxy(listener,cap.Token,
+                                retry==null?null:new Func<bool>(()=>retry()&&unchanged())).ConfigureAwait(false);}
                             catch(FormatException){
 #if ORBIT_TUN_NATIVE
                                 if(!cap.IsCancellationRequested&&unchanged())RememberRuleHandoff(s,proofNetwork,proofRevision,true);
@@ -268,8 +282,8 @@ namespace Orbit
         private readonly Func<int,CancellationToken,Task> loginDelay=Task.Delay;
 
         // A ready mixed listener at sign-in does not mean DHCP has finished.
-        // Wait only for local evidence; no listener check, DNS lookup, HTTPS
-        // request or lease transaction is retried. A changed OS generation
+        // Wait only for local evidence. A later socket-open retry, if any,
+        // stays within the preflight budget. A changed OS generation
         // cannot complete a pair even when the address is unchanged.
         private async Task<long> WaitForLoginNetwork(Session s,string review,Func<bool> allowed)
         {

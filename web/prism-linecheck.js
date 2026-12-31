@@ -420,7 +420,7 @@ window.PrismLineCheck=({root,post,model,make,art,nice,icon,search,action,schedul
   function receive(m){
     if(m?.type==='windowState'){
       if(Object.hasOwn(m,'lineCheck'))supported=m.lineCheck===true;
-      foreground=!m.hidden&&!m.compact&&!m.fullscreen;
+      foreground=!m.hidden&&!m.fullscreen;
       if(box.open&&(!foreground||!supported))dismiss(false);
       return false;
     }

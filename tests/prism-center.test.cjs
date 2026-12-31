@@ -26,7 +26,7 @@ const ready=async(p,extra={})=>{
     const s=qa.s,owned=s.lease==='owned',off=s.lease==='off';
     const state={checkedAt:Date.now(),running:s.running,port:s.port,listener:s.running,listenerKnown:s.running,lease:s.lease,stale:false,desktopOnly:false,
       proxyOn:!off,managed:false,autoDetect:false,pac:false,owner:owned?'orbit':off?'off':'verge',systemPort:owned?s.port:off?0:7897,
-      tun:!!s.tun?.active,login:'own',loginVersion:'7.1.9',vergeRunning:true,mihomoRunning:true,previousOwner:'verge',clientCount:6,
+      tun:!!s.tun?.active,login:'own',loginVersion:'7.3.9',vergeRunning:true,mihomoRunning:true,previousOwner:'verge',clientCount:6,
       previousPort:7897,previousSource:owned?'lease':'current',previousCount:12,previousNew:0,previousKept:12,...extra};
     qa.send({type:'independenceResult',ticket,state});
   },{ticket:request.ticket,extra});
@@ -233,7 +233,7 @@ async function proof(b){
   await event(p,{type:'clientResult',action:'trialStart',requestId:req.requestId,ok:false,message:'已取消检查'});
   await click(p,'advanced');await p.locator('#ppCenter').click();await ready(p);
   ok(await p.locator('#pmCenter').isVisible(),'professional shortcut');
-  await event(p,{...flags,compact:true});ok(!await p.locator('#pmCenter').isVisible(),'compact hides sheet');
+  await event(p,{...flags,fullscreen:true});ok(!await p.locator('#pmCenter').isVisible(),'fullscreen hides sheet');
   await event(p,flags);await set(p,{parallel:true});ok(await p.locator('.pm-center-entry').evaluate(el=>el.hidden),'secondary window has no access');
   await end(p);
 }

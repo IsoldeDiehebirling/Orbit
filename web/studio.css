@@ -13,7 +13,7 @@
 }
 #shell #observerDialog[data-integrated][data-exploring]{grid-template-rows:var(--bar) minmax(0,1fr) auto auto}
 .st-main #top{grid-row:1;gap:clamp(9px,1.25vw,25px);padding-left:var(--pad);background:var(--top);border-bottom:1px solid var(--line)}
-.st-main #top nav,.st-main #top .title-buttons>:is(#openCommands,#options,#compactToggle){display:none!important}
+.st-main #top nav,.st-main #top .title-buttons>:is(#openCommands,#options){display:none!important}
 .st-main #top .brand{flex:none;gap:10px}
 .st-main #top .brand span{font-size:14px;letter-spacing:.025em}
 .st-main #top .brand svg{width:39px}

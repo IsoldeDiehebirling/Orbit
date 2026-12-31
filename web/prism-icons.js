@@ -22,7 +22,6 @@ const glyphs={
  power:'<path d="M12 2v10M6.1 5.8a9 9 0 1 0 11.8 0"/>',
  plus:'<path d="M12 4v16M4 12h16"/>',
  more:'<g fill="currentColor" stroke="none"><circle cx="4.8" cy="12" r="1.85"/><circle cx="12" cy="12" r="1.85"/><circle cx="19.2" cy="12" r="1.85"/></g>',
- mini:'<rect x="2" y="4" width="20" height="16" rx="4"/><rect x="12" y="11" width="7" height="6" rx="1.5" fill="currentColor" stroke="none"/>',
  arrow:'<path d="M5 12h14m-6-6 6 6-6 6"/>',
  tray:'<path d="M5 12h14"/>',
 

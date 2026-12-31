@@ -339,7 +339,7 @@ window.PrismIndependence=({root,post,icon,make,model,action,schedule})=>{
   function receive(m){
     if(m?.type==='windowState'){
       capable=m.localCheck===true;
-      if(box.open&&(!capable||m.hidden||m.compact||m.fullscreen))dismiss(false);
+      if(box.open&&(!capable||m.hidden||m.fullscreen))dismiss(false);
       return false;
     }
     if(m?.type==='independenceAppsResult'){showApps(m);return true}

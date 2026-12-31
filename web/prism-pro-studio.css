@@ -1,7 +1,7 @@
 /* 澄境 · 监控星图
    The integrated workspace temporarily adopts #top and #earth. Reuse the
    original window buttons and the map's own theme, layers and coordinates. */
-body.prism-ready:not(.compact) #shell[data-monitor] {
+body.prism-ready #shell[data-monitor] {
   --pp-rail:0px;
   padding-inline-start:0;
 }
@@ -35,7 +35,7 @@ body.prism-ready #shell #observerDialog {
   &.st-main #top {
     padding:0 var(--pad);gap:3px;border:0;box-shadow:none;
     & :is(.pp-rail,.pp-bottom,.pp-controls) { display:contents;position:static }
-    & :is(.brand,.pp-caption,.title-buttons,#options,#overview,#ppSidebar,#ppDismissRail,#compactToggle) { display:none }
+    & :is(.brand,.pp-caption,.title-buttons,#options,#overview,#ppSidebar,#ppDismissRail) { display:none }
     & [data-win=close] { order:-3;--dot:#ff5f57 }
     & [data-win=minimize] { order:-2;--dot:#ffbc2e }
     & [data-win=maximize] { order:-1;--dot:#27c940 }

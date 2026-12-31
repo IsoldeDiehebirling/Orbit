@@ -8,7 +8,7 @@
   const qualityCache=new Map();
   const parallel=()=>client?.state?.parallel===true;
   const post=m=>{
-    if(parallel()&&(!['window','ready','observer'].includes(m.type)||['alert','compact','compactKey'].includes(m.action)))return;
+    if(parallel()&&(!['window','ready','observer'].includes(m.type)||m.action==='alert'))return;
     host?.postMessage(client?.state&&!['client','ready','settings','window','observer','appUpdate','independence','lineCheck','dnsPreview','storage','localDns','appTraffic','ruleLab','profileCompare','trayPrivacy'].includes(m.type)?{...m,epoch:client.state.epoch}:m);
   };
   const make=(tag,cls,label)=>{
@@ -69,7 +69,6 @@
   }
   const map=new LocationUI(notify);
   const chart=new TrafficChart();
-  const mini=new MiniMonitor(chart,()=>({state:client?.state,private:!!client?.private,practice:!!practice||!!sample}));
   const timeline=new OrbitHistory({notify});
   const comparison=new OrbitComparison(timeline,{full,choose:chooseCompared,measurements,onClose:()=>{pauseRender();atlas.wake()}});
   const analytics=new OrbitAnalytics($('analyticsPage'),timeline,{notify:message=>{
@@ -79,13 +78,13 @@
   const atlas=new OrbitAtlas(map,{openNodes,post,pickSurface});
   const observer=new OrbitObserver({post,notify,pipe:true,origin:()=>map.origin,earth:map.planet,
     owner:{read:()=>({state:client?.state,snapshot,gen,identity:identityRevision,serial:snapshotSerial,
-      visible:!!host&&!shellHidden&&!mini.active&&!atlas.full&&!map.isEditing&&!practice,
+      visible:!!host&&!shellHidden&&!atlas.full&&!map.isEditing&&!practice,
       busy:isBusy,selecting,ready:!!host&&manualAllowed()&&!selecting}),
       refresh:()=>refresh(),submit:(candidate,done)=>{
         if(!host||shellHidden||!observer.owned||selecting||!manualAllowed()||client?.state?.parallel||client?.state?.testing)return false;
         rememberPicker();submitNode(candidate,done);return true;
       }},
-    allowed:()=>!!client?.idle&&(!client.state.testing||observer.training)&&client.state.operation!=='start'&&!shellHidden&&!mini.active&&!atlas.full&&!map.isEditing,
+    allowed:()=>!!client?.idle&&(!client.state.testing||observer.training)&&client.state.operation!=='start'&&!shellHidden&&!atlas.full&&!map.isEditing,
     restore:()=>{prism?.schedule('observer');pauseRender();resolve();map.planet.resize();map.planet.invalidate();atlas.wake()}});
   const overlay=()=>{pauseRender();atlas.wake()};
   const insights=new OrbitInsights({full,data:insightModel,preview:sampleRoute,
@@ -109,16 +108,16 @@
   let selection=null,linkEdit=null,snapshotSerial=0,identityRevision=0,awaitSnapshot=false;
   let requestNumber=1+Math.floor(Math.random()*2147483645);
   function syncPolish(){
-    window.OrbitOverview43?.sync({client:client?.state,observer:observer.isOpen,probe:probes[port],snapshot,port,route,hidden:shellHidden,mini:mini.active,mainPage});
+    window.OrbitOverview43?.sync({client:client?.state,observer:observer.isOpen,probe:probes[port],snapshot,port,route,hidden:shellHidden,mainPage});
     polish.sync({client:client?.state,observer:observer.isOpen,probe:probes[port],
-      snapshot,port,route,hidden:shellHidden,mini:mini.active,mainPage});
+      snapshot,port,route,hidden:shellHidden,mainPage});
   }
   function ownedAvailable(){
     const s=client?.state;
     return !!s?.running&&!s.parallel&&!s.testing;
   }
   function openOwned(view){
-    if(!ownedAvailable()||shellHidden||mini.active||practice||map.isEditing||observer.isOpen||client.dialog.open)return;
+    if(!ownedAvailable()||shellHidden||practice||map.isEditing||observer.isOpen||client.dialog.open)return;
     if(mainPage!=='overview'||atlas.full)navigate('overview');
     observer.openOwned(view==='map'?'map':undefined);prism?.schedule('observer');
   }
@@ -205,7 +204,7 @@
   function resumeLinkEditor(){
     if(!linkEdit)return;
     const mark=linkEdit;linkEdit=null;
-    if(mini.active||observer.isOpen||$('drawer').open){dismiss();return}
+    if(observer.isOpen||$('drawer').open){dismiss();return}
     const changed=mark.context!==pickerKey();
     if(changed){
       selected='';nodeError=null;rememberPicker();
@@ -231,7 +230,7 @@
   }
   function openPractice(){
     if(practice||!client?.idle||client.state.busy||client.state.operation==='start'||shellHidden||
-       mini.active||observer.isOpen||map.isEditing||selecting||$('drawer').open)return;
+       observer.isOpen||map.isEditing||selecting||$('drawer').open)return;
     if(mainPage!=='overview')navigate('overview');
     const rows=OrbitInsights.practiceRows();
     const active=sample?.Name||rows[0].Name;
@@ -371,7 +370,7 @@
     const nativeRunning=s?.running&&s.engine==='native'&&!s.uncertain&&timeline.persistent!==false&&
       !client.inFlight&&!client.tests.size&&!client.connRequest;
     return (empty||nativeRunning)&&!(s.busy||s.operation||showPage||sample||practice||linkEdit||link.open||selection||
-      isBusy||measuring||selecting||observer.isOpen||mini.active||atlas.full||offer.compact||offer.fullscreen||
+      isBusy||measuring||selecting||observer.isOpen||atlas.full||offer.fullscreen||
       transientSettings||!map.originStored||document.querySelector('dialog[open]'));
   }
   function checkHiddenProfile(offer,wasHidden){
@@ -424,7 +423,6 @@
     if(low){
       qualityCache.clear();
       map.planet.setPaused(true);
-      for(const entry of mini.lines)entry.canvas.width=entry.canvas.height=1;
     }
     map.planet.setLowMemory(low);
   }
@@ -529,7 +527,7 @@
     const title=currentName();
     const changed=$('nodeTitle').textContent!==title;
     text('nodeTitle',title);$('nodeTitle').title=title;
-    if(changed&&!shellHidden&&mainPage==='overview'&&!mini.active&&!client?.idle)OrbitMotion.change($('nodeTitle'));
+    if(changed&&!shellHidden&&mainPage==='overview'&&!client?.idle)OrbitMotion.change($('nodeTitle'));
     $('nodeTitle').style.fontSize=title.length>12?'23px':title.length>7?'30px':'';
     const tier=grade(snapshot.Node);text('nodeTier',tier);$('nodeTier').hidden=!tier;
     text('delay',snapshot.ActiveDelay>0?snapshot.ActiveDelay:'—');
@@ -659,7 +657,7 @@
   }
   function pauseRender(){
     if(observer.isOpen)return;
-    const blocked=mini.active||shellHidden||comparison.isOpen||insights.isOpen||commands.isOpen;
+    const blocked=shellHidden||comparison.isOpen||insights.isOpen||commands.isOpen;
     const paused=blocked||!!prism?.showing()||(!link.open&&!['overview','atlas'].includes(mainPage)&&!map.isEditing);
     client?.visibility(mainPage,!blocked&&!map.isEditing);
     if(paused!==map.planet.paused)map.planet.setPaused(paused);
@@ -691,7 +689,7 @@
     if(!map.isEditing){
       const focused=document.activeElement.closest?.('#top nav');
       if(!focused)$('shell').focus({preventScroll:true});
-      if(previous!==name&&!mini.active){
+      if(previous!==name){
         const element={overview:client?.idle?'#launchHero':'.hero-info',atlas:'.atlas-head',analytics:'.an-heading',profiles:'.cl-head',connections:'.cn-head'}[name];
         OrbitMotion.change(document.querySelector(element));
       }
@@ -789,7 +787,7 @@
     $('nodeTabs').querySelector('.selected')?.scrollIntoView({block:'nearest',inline:'nearest'});
   }
   function openProfile(raw='',hours=24){
-    if(practice||comparison.isOpen||selecting||mini.active||map.isEditing)return;
+    if(practice||comparison.isOpen||selecting||map.isEditing)return;
     comparison.update(snapshot,selecting);comparison.open(raw,hours);pauseRender();
   }
   function chooseCompared(name){
@@ -875,7 +873,7 @@
       note:client?.state?.qualityScoped&&!keysReady?'身份信息暂不可用，评分已暂停。':note,coverage:timeline.coverageLimit};
   }
   function openInsights(){
-    if(practice||selecting||map.isEditing||mini.active||shellHidden||observer.isOpen)return;
+    if(practice||selecting||map.isEditing||shellHidden||observer.isOpen)return;
     const demo=!!client?.idle;
     insights.open({demo,mode:showPage==='nodes'?$('nodeOrder').value:'quality',name:demo?sample?.Name||'':''});
   }
@@ -1016,7 +1014,7 @@
     return actions;
   }
   function openCommands(){
-    if(shellHidden||mini.active||atlas.full||map.isEditing||selecting||document.querySelector('dialog[open]'))return;
+    if(shellHidden||atlas.full||map.isEditing||selecting||document.querySelector('dialog[open]'))return;
     clearNotice();commands.open();
   }
   function openObserver(){
@@ -1249,8 +1247,6 @@
     text('uptime',[Math.floor(secs/3600),Math.floor(secs/60)%60,secs%60].map(n=>String(n).padStart(2,'0')).join(':'));
     const left=Math.max(0,Math.ceil((nextCheck-Date.now())/1000));
     text('countdown',!host?'未连接宿主':isBusy?'刷新中':snapshot.Error?'正在重连':gen>=0&&!snapshot.MixedPort?'刷新状态':left?left+' 秒后检测':'检测中');
-    mini.refresh();
-    if(mini.active)return;
     if(client?.expireReadings()&&insights.isOpen&&!insights.demo)insights.refresh();
     client?.scores?.tick();
     window.OrbitOverview43?.tick();window.OrbitReadiness?.tick();
@@ -1324,10 +1320,10 @@
   }
   client=new OrbitClient({post,notify,record,navigate,origin:()=>map.open(),getOrigin:()=>map.origin.name+(map.origin.example?' · 示例':''),onSession:resetSession,onProfile:setProfile});
   client.scores=window.OrbitScores?.attach(client,{read:names=>timeline.assess(names,24,true,false),frame:()=>[keysReady,identityRevision,snapshotSerial]});
-  liveEarth=window.OrbitLiveEarth?.attach(map.planet,{client,read:()=>({snapshot,prefs,mainPage,shellHidden,showPage,blocked:!!prism?.showing()||mini.active||map.isEditing||observer.isOpen||!!practice}),navigate});
-  window.OrbitReadiness?.attach(client,{post,notify,navigate,read:()=>({shellHidden,mainPage,blocked:mini.active||map.isEditing||observer.isOpen||!!practice})});
+  liveEarth=window.OrbitLiveEarth?.attach(map.planet,{client,read:()=>({snapshot,prefs,mainPage,shellHidden,showPage,blocked:!!prism?.showing()||map.isEditing||observer.isOpen||!!practice}),navigate});
+  window.OrbitReadiness?.attach(client,{post,notify,navigate,read:()=>({shellHidden,mainPage,blocked:map.isEditing||observer.isOpen||!!practice})});
   const trace=window.OrbitTrace?.attach(client);
-  function syncTrace(){trace?.sync(showPage==='log'&&$('drawer').open&&!shellHidden&&!mini.active)}
+  function syncTrace(){trace?.sync(showPage==='log'&&$('drawer').open&&!shellHidden)}
   $('ownedStarMap')?.addEventListener('click',()=>openOwned());
   $('ownedFromProfile')?.addEventListener('click',()=>openOwned('map'));
   function receive(m){
@@ -1349,7 +1345,7 @@
     }
     if(m.type==='clientNavigate'&&['home','quick','startCore','independence','center','repair','hub'].includes(m.page)){
       const s=client?.state,start=m.page==='startCore';
-      if(!s||s.testing||s.parallel||!client.localCheck||shellHidden||mini.active||observer.isOpen||practice||
+      if(!s||s.testing||s.parallel||!client.localCheck||shellHidden||observer.isOpen||practice||
         sample||map.isEditing||document.querySelector('dialog[open]')){
         notify('请先回到主窗口，再从托盘打开。');return;
       }
@@ -1363,7 +1359,7 @@
       return;
     }
     if(m.type==='clientNavigate'&&m.page==='readiness'){
-      if(shellHidden||mini.active||observer.isOpen||practice||document.querySelector('dialog[open]')){
+      if(shellHidden||observer.isOpen||practice||document.querySelector('dialog[open]')){
         notify('请先关闭当前面板，再打开接管检查。');return;
       }
       const s=client?.state;
@@ -1505,22 +1501,18 @@
       case 'warning':record(m.text);notify(m.text,'warn');break;
       case 'windowState':{
         client.localCheck=m.localCheck===true;
-        if(m.hidden||m.compact||m.fullscreen||!client.localCheck)client.discardDnsPreview();
+        if(m.hidden||m.fullscreen||!client.localCheck)client.discardDnsPreview();
         for(const b of all('[data-win=close]')){
           b.title=m.closeToTray?'关闭到托盘':'退出';b.setAttribute('aria-label',b.title);
         }
-        const wasCompact=mini.active,wasHidden=shellHidden;
+        const wasHidden=shellHidden;
         checkHiddenProfile(m,wasHidden);
-        if(m.hidden||m.fullscreen||m.compact){observer.close();commands.close()}
-        if(m.compact){
-          if(client.dialog.open)client.close();
-          if(client.policies.dialog.open)client.policies.close();
-          dismiss();
-        }
+        if(m.hidden||m.fullscreen){observer.close();commands.close()}
+
         shellHidden=!!m.hidden;syncClock();
         link.suspend(shellHidden);
-        OrbitMotion.suspend(shellHidden||m.compact);
-        if(shellHidden||m.compact){clearNotice();hints.hide()}
+        OrbitMotion.suspend(shellHidden);
+        if(shellHidden){clearNotice();hints.hide()}
         windowResources(m);
         if(m.hidden&&m.lowMemory&&Number.isSafeInteger(m.sleepToken)&&m.sleepToken>0&&$('shell').classList.contains('low-memory')){
           let reply={canPark:false};
@@ -1532,7 +1524,7 @@
           }catch{reply={canPark:false}}
           post({type:'window',action:'sleepReady',sleepToken:m.sleepToken,...reply});
         }
-        mini.state(m);syncPolish();syncTrace();
+        syncPolish();syncTrace();
         if(atlas.full!==!!m.fullscreen){
           if(m.fullscreen){priorFull=mainPage;priorExpert=!!prism?.expert?.()}
           atlas.setFull(!!m.fullscreen);
@@ -1543,7 +1535,7 @@
           if(comparison.isOpen)comparison.update(snapshot,selecting);
           if(insights.isOpen)insights.refresh();
           renderHero();recentSuccess();setMeasuring(measuring);renderList(true);
-          statsTime=0;updateClock();mini.refresh(true);
+          statsTime=0;updateClock();
         }
         const sizeControl=document.querySelector('[data-win=maximize]');
         sizeControl.title=m.maximized?'还原窗口':'最大化';
@@ -1551,12 +1543,10 @@
         sizeControl.querySelector('rect').setAttribute('visibility',m.maximized?'hidden':'visible');
         sizeControl.querySelector('path').setAttribute('visibility',m.maximized?'visible':'hidden');
         if(!map.planet.paused){map.planet.resize();map.planet.invalidate();chart.draw()}
-        if(mainPage==='analytics'&&!mini.active&&!shellHidden)analytics.refresh();
-        if(wasCompact!==mini.active)$(mini.active?'mini':'shell').focus({preventScroll:true});
+        if(mainPage==='analytics'&&!shellHidden)analytics.refresh();
         break;
       }
     }
-    if(mini.active&&m.type!=='windowState')mini.refresh();
   }
   $('applyNode').onclick=()=>{
     const candidate=listedNodes().find(n=>n.Name===selected);
@@ -1658,7 +1648,7 @@
     if(feedback.shortcut(e))return;
     if(!e.altKey&&!e.metaKey&&((e.ctrlKey&&!e.shiftKey&&e.code==='Slash')||
        (!e.ctrlKey&&e.key==='?'&&!e.target.isContentEditable&&!e.target.closest('input,textarea,select')))){
-      if(!shellHidden&&!mini.active&&!atlas.full&&!map.isEditing&&!selecting&&
+      if(!shellHidden&&!atlas.full&&!map.isEditing&&!selecting&&
         (!showPage||showPage==='keys'||['settings','nodes'].includes(showPage))){
         e.preventDefault();if(!e.repeat){if(showPage==='keys')drawerBack();else show('keys')}
       }
@@ -1666,11 +1656,8 @@
     }
     if(e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey&&e.code==='Comma'){
       e.preventDefault();
-      if(!e.repeat&&!shellHidden&&!mini.active&&!atlas.full&&!map.isEditing&&!selecting&&!$('drawer').open)show('settings');
+      if(!e.repeat&&!shellHidden&&!atlas.full&&!map.isEditing&&!selecting&&!$('drawer').open)show('settings');
       return;
-    }
-    if((e.ctrlKey&&!e.altKey&&!e.shiftKey&&e.code==='KeyM')||(e.key==='Escape'&&mini.active)){
-      e.preventDefault();if(!e.repeat)post({type:'window',action:e.key==='Escape'?'compact':'compactKey'});return;
     }
     if(e.key==='Escape'&&!$('drawer').open){
       if(map.isEditing){e.preventDefault();if(map.planet.aim)map.setAim(false);else map.close(false)}
@@ -1685,9 +1672,9 @@
   buildRegions();configure();updateClock();syncClock();record('星轨已启动');
   if(window.OrbitPrism){
     try{
-      prism=window.OrbitPrism.mount({client,map,chart,mini,prefs,notify,post,navigate,show,openCommands,openObserver,
+      prism=window.OrbitPrism.mount({client,map,chart,prefs,notify,post,navigate,show,openCommands,openObserver,
         pauseRender,nice,host:!!host,format:value=>TrafficChart.format(value),
-        read:()=>({mainPage,snapshot,serial:snapshotSerial,exit,route,shellHidden,prefs,measuring,mini:mini.active,
+        read:()=>({mainPage,snapshot,serial:snapshotSerial,exit,route,shellHidden,prefs,measuring,
           trendRevision:identityRevision,
           trendRead:(name,hours)=>keysReady&&client?.state?.qualityScoped===true&&!client.private&&
             !client.state.private&&[1,6,24].includes(hours)?{metrics:timeline.assess([name],hours,true,'timeline').get(name),

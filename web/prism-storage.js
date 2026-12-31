@@ -277,7 +277,7 @@ window.PrismStorage=({root,post,icon,make,art,dark,schedule})=>{
   }
   function handle(m){
     if(m?.type==='windowState'){
-      capable=m.storage===true;foreground=!m.hidden&&!m.compact&&!m.fullscreen;
+      capable=m.storage===true;foreground=!m.hidden&&!m.fullscreen;
       if(sheet.open&&(!capable||!foreground))dismiss(false);
       return false;
     }

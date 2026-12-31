@@ -46,7 +46,7 @@ async function residency(browser){
   await p.click('#profilesNav');await p.click('#overview');
   await p.waitForFunction(()=>document.querySelector('.pm-world').dataset.ready==='1');
  };
- const compact=value=>p.evaluate(compact=>qa.send({type:'windowState',hidden:false,lowMemory:false,compact}),value);
+ const tray=value=>p.evaluate(hidden=>qa.send({type:'windowState',hidden,lowMemory:hidden}),value);
  try{
   const start=await stats();
   assert.deepEqual([start.contexts,start.uploads,start.earth],[0,0,1],'unused professional globe on cold start');
@@ -57,11 +57,11 @@ async function residency(browser){
   assert.deepEqual([first.home,first.contexts,first.uploads],[1,1,3]);
   await home();await map();
   assert.equal((await stats()).contexts,1,'quick page round trip must reuse the map');
-  await compact(true);
+  await tray(true);
   await p.waitForFunction(()=>document.querySelector('.earth-render').width===1);
-  const mini=await stats();
-  assert.deepEqual([mini.home,mini.earth,mini.released],[1,1,first.uploads]);
-  await compact(false);await map();
+  const parked=await stats();
+  assert.deepEqual([parked.home,parked.earth,parked.released],[1,1,first.uploads]);
+  await tray(false);await map();
   const restored=await stats();
   assert.equal(restored.contexts,2,'map did not restore exactly once');
   await home();
@@ -72,7 +72,7 @@ async function residency(browser){
   assert.equal(rested.draws,homeAgain.draws,'hidden map drew after switching home');
   assert.equal(rested.projections,homeAgain.projections,'idle home projection repeated');
   assert.deepEqual(p.errors,[]);
-  console.log('PASS globe residency',JSON.stringify({start,first,mini,rested}));
+  console.log('PASS globe residency',JSON.stringify({start,first,parked,rested}));
  }finally{await p.close()}
 }
 (async()=>{

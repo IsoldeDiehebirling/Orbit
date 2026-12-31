@@ -31,7 +31,7 @@ window.OrbitNative=(()=>{
     function allowed(){
       const s=c.state;
       return !!(c.visible&&s?.engine==='native'&&!s.parallel&&!s.runtimeMissing&&!s.fault&&!s.busy&&!c.inFlight&&
-        !document.hidden&&!document.body.classList.contains('compact')&&
+        !document.hidden&&
         !document.querySelector('dialog[open]:not(#clientDialog)')&&
         (!c.dialog.open||c.panel==='clImport')&&['overview','profiles'].includes(c.page));
     }

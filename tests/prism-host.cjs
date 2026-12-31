@@ -5,7 +5,7 @@ const root=path.resolve(__dirname,'..'),qa=path.join(root,'build','qa'),web=proc
 fs.mkdirSync(qa,{recursive:true});
 async function launch(){return chromium.launch({headless:true,executablePath:process.env.BROWSER_EXE||'C:/Program Files/Google/Chrome/Application/chrome.exe',args:['--disable-background-networking','--disable-component-update','--no-first-run','--disable-default-apps','--no-default-browser-check','--enable-unsafe-swiftshader','--force-color-profile=srgb','--disable-features=OptimizationHints,OptimizationHintsFetching,MediaRouter,Translate','--hide-scrollbars']})}
 function host(opts){
-  let t=Date.now(),gen=1,compact=false,hidden=false,epoch=1,pinned=false;
+  let t=Date.now(),gen=1,hidden=false,epoch=1;
   const raw=Date.now,base=raw();Date.now=()=>t+(opts.freeze?0:raw()-base);
   if(!opts.first)localStorage.setItem('orbit.origin.v1',JSON.stringify({name:'青岛',lon:120.384,lat:36.067}));
   localStorage.setItem('orbit.prefs.v1',JSON.stringify({locate:!opts.unlocated,autoMeasure:false,grid:false}));
@@ -27,12 +27,12 @@ function host(opts){
     tun:{phase:'off',admin:false,integrated:true},network:{dns:'system',port:0,ipv6:false,rules:''},applied:{dns:'system'},
     canImportOrbit4:opts.state==='migrate',libraryClosed:opts.state==='locked',parallel:opts.state==='parallel',runtimeMissing:opts.state==='missing'};
   function update(){s.sequence++;send({type:'clientState',state:s})}
-  function state(){send({type:'windowState',compact,pinned,hidden,maximized:false,fullscreen:false,lowMemory:false})}
+  function state(){send({type:'windowState',hidden,maximized:false,fullscreen:false,lowMemory:false})}
   function snap(){
     if(!s.running)return;
     const rr=rows[+s.profileId.slice(-1)],r=rr.find(n=>n.name===s.selected)||rr[0],Node=r.name;
     const Regions=Array.from(new Set(rr.slice(0,8).map(r=>r.code))).map(Code=>({Code,Error:'',Nodes:rr.slice(0,8).filter(n=>n.code===Code).map(n=>({Name:n.name,Selected:n===r,Delay:n.delay,CanSelect:true,At:'/Date('+t+')/'}))}));
-    const data={Node,GlobalSelection:Node,Mode:s.mode,Error:'',Version:'7.1.9',MixedPort:17897,Regions,Tun:false,ActiveDelay:r.delay};
+    const data={Node,GlobalSelection:Node,Mode:s.mode,Error:'',Version:'7.3.9',MixedPort:17897,Regions,Tun:false,ActiveDelay:r.delay};
     send({type:'snapshot',epoch:s.epoch,generation:++gen,port:17897,enabled:true,route:{Kind:'Local',Port:17897},data});
     send({type:'probe',generation:gen,probe:{Port:17897,Status:'Up',Detail:'正常',Milliseconds:100}});
     if(!opts.unlocated)send({type:'exit',generation:gen,result:{Valid:true,City:r.city,Lat:r.lat,Lon:r.lon,Country:r.code}});
@@ -65,10 +65,7 @@ function host(opts){
       result(m);snap();return;
     }
     if(m.type!=='window')return;
-    if(['compact','compactKey'].includes(m.action)){compact=!compact;pinned=false}
-    if(m.action==='pin'&&compact)pinned=!pinned;
-    if(m.action==='minimize')hidden=true;
-    if(['compact','compactKey','pin','minimize'].includes(m.action))state();
+    if(m.action==='minimize'){hidden=true;state()}
   }
   window.chrome=window.chrome||{};
   Object.defineProperty(window.chrome,'webview',{value:{addEventListener(type,cb){if(type==='message')handlers.push(cb)},postMessage(m){calls.push(structuredClone(m));queueMicrotask(()=>consume(m))}}});

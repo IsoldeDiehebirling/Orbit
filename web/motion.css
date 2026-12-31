@@ -2,7 +2,7 @@
 :root{--swift:cubic-bezier(.2,.8,.2,1);--veil:color-mix(in srgb,var(--cyan) 14%,transparent)}
 :where(button,select,input,textarea,summary){-webkit-tap-highlight-color:transparent}
 button:enabled:active{opacity:.95}
-#shell :is(button,summary):focus-visible,#mini button:focus-visible,dialog button:focus-visible{
+#shell :is(button,summary):focus-visible,dialog button:focus-visible{
   outline:2px solid var(--cyan);outline-offset:2px
 }
 #shell :is(#top,#nodeTabs,.cl-row-wrap,#profileList,#nodeList,.title-buttons) button:focus-visible{outline-offset:-3px}

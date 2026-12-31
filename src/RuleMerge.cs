@@ -41,7 +41,7 @@ namespace Orbit
         private static int Count(string value)
         {
             // Use the production compiler and limits, including ambiguity checks.
-            try{return RoutingRules.Build(value).Length-RoutingRules.Build("").Length;}
+            try{return RoutingRules.LocalCount(value);}
             catch(FormatException e){throw new FormatException("无法合并。"+e.Message);}
         }
 

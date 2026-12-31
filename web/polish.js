@@ -107,8 +107,8 @@ const OrbitPolish=(()=>{
         {transform:'translateX(0) scaleX(1)'}
       ],Math.min(280,178+Math.abs(delta)*.26));
     }
-    sync({client,observer,probe,snapshot,route,hidden,mini,mainPage}={}){
-      if(hidden||mini){this.active=false;return}
+    sync({client,observer,probe,snapshot,route,hidden,mainPage}={}){
+      if(hidden){this.active=false;return}
       const chip=this.chip,running=!client||!!client.running;
       const target=running?$('mode'):$('launchStatus');
       const visible=!(observer||document.hidden)&&(!mainPage||mainPage==='overview');

@@ -19,6 +19,7 @@ namespace Orbit
     {
         Map Load();
         void Save(Map settings);
+        bool OpenActive();
         DesktopLogin Login();
         void SetLogin(DesktopLogin expected,bool on);
         bool Register(int id,int chord);
@@ -34,6 +35,7 @@ namespace Orbit
         private static readonly byte[] Salt=Encoding.ASCII.GetBytes("Orbit5.Desktop.v1");
         private readonly IntPtr window;
         private readonly string path, command;
+        private volatile string activeOpenFile;
 
         [DllImport("user32.dll",SetLastError=true)]
         [return: MarshalAs(UnmanagedType.Bool)]
@@ -68,39 +70,105 @@ namespace Orbit
             try { return Path.GetFullPath(file)==file; } catch { return false; }
         }
 
+        // Keep the legacy desktop file byte-format compatible with 7.1 on
+        // rollback. Bind a separate, opt-in grant to *this exact encrypted*
+        // preferences generation. Even a save by an older app invalidates it.
+        private string OpenFile(byte[] encrypted)
+        {
+            using(var sha=SHA256.Create())
+                return Path.Combine(Path.GetDirectoryName(path),"open-"+BitConverter.ToString(sha.ComputeHash(encrypted)).Replace("-","")+".dpapi");
+        }
+        private static byte[] Scope(string file)
+        {
+            // A portable copy must not inherit the installed application's
+            // consent. Match the conventional installer path across versions.
+            var entry=Assembly.GetEntryAssembly();
+            string exe=Path.GetFullPath(entry.Location);
+            string programs=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs");
+            string installed=Path.Combine(programs,"Orbit5-"+entry.GetName().Version.ToString(3),"Orbit5.exe");
+            string origin=String.Equals(exe,installed,StringComparison.OrdinalIgnoreCase)?"installed":exe.ToUpperInvariant();
+            return Encoding.UTF8.GetBytes("Orbit5.Desktop.Open.v1|"+origin+"|"+Path.GetFileName(file));
+        }
+        private static bool OpenApproved(string file)
+        {
+            try {
+                var info=new FileInfo(file);
+                if(!info.Exists||info.Length>4096||(info.Attributes&FileAttributes.ReparsePoint)!=0)return false;
+                var value=ProtectedData.Unprotect(File.ReadAllBytes(file),Scope(file),DataProtectionScope.CurrentUser);
+                return value.Length==1 && value[0]==1;
+            } catch { return false; }
+        }
+        private static void WriteNew(string file,byte[] bytes)
+        {
+            using(var stream=new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                stream.Write(bytes,0,bytes.Length);
+                stream.Flush(true);
+            }
+        }
+        private static void Retire(string file)
+        {
+            try { if(file!=null&&OpenApproved(file))File.Delete(file); } catch { }
+        }
+        public bool OpenActive()
+        {
+            var grant=activeOpenFile;
+            if(grant==null)return false;
+            try {
+                var info=new FileInfo(path);
+                return info.Exists&&info.Length<=16384&&(info.Attributes&FileAttributes.ReparsePoint)==0&&
+                    grant==OpenFile(File.ReadAllBytes(path))&&OpenApproved(grant)&&grant==activeOpenFile;
+            } catch { return false; }
+        }
         public Map Load()
         {
+            activeOpenFile=null;
             if (!File.Exists(path)) return null;
             var info=new FileInfo(path);
             if (info.Length>16384 || (info.Attributes&FileAttributes.ReparsePoint)!=0)
                 throw new InvalidDataException();
-            var raw=ProtectedData.Unprotect(File.ReadAllBytes(path),Salt,DataProtectionScope.CurrentUser);
+            var bytes=File.ReadAllBytes(path);
+            var raw=ProtectedData.Unprotect(bytes,Salt,DataProtectionScope.CurrentUser);
             try {
                 var json=new JavaScriptSerializer { MaxJsonLength=4096, RecursionLimit=3 };
                 var value=json.Deserialize<Map>(new UTF8Encoding(false,true).GetString(raw));
-                if (value==null) throw new InvalidDataException();
+                if(value==null||value.ContainsKey("openRuleHttps")||value.ContainsKey("connectOnOpen"))throw new InvalidDataException();
+                var file=OpenFile(bytes);
+                if(OpenApproved(file)){
+                    activeOpenFile=file;
+                    value["openRuleHttps"]=true;
+                }
                 return value;
             } finally { Array.Clear(raw,0,raw.Length); }
         }
 
         public void Save(Map settings)
         {
-            string temp=path+"."+Guid.NewGuid().ToString("N");
+            string temp=path+"."+Guid.NewGuid().ToString("N"),pending=null;
+            var legacy=new Map(settings);
+            bool approve=legacy.Remove("openRuleHttps");
+            if(approve&&!Object.Equals(settings["openRuleHttps"],true))throw new InvalidDataException();
             try {
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
-                var raw=Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(settings));
+                var raw=Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(legacy));
                 try {
                     var bytes=ProtectedData.Protect(raw,Salt,DataProtectionScope.CurrentUser);
-                    using (var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
-                        stream.Write(bytes,0,bytes.Length);
-                        stream.Flush(true);
+                    WriteNew(temp,bytes);
+                    if(approve){
+                        string file=OpenFile(bytes);
+                        WriteNew(file,ProtectedData.Protect(new byte[]{1},Scope(file),DataProtectionScope.CurrentUser));
+                        pending=file;
                     }
                 } finally { Array.Clear(raw,0,raw.Length); }
                 if (File.Exists(path)) {
                     if ((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0) throw new InvalidDataException();
                     File.Replace(temp,path,null);
                 } else File.Move(temp,path);
+                var previous=activeOpenFile;
+                activeOpenFile=pending;
+                pending=null;
+                Retire(previous);
             } finally {
+                Retire(pending);
                 try { if (File.Exists(temp)) File.Delete(temp); } catch { }
             }
         }
@@ -153,7 +221,7 @@ namespace Orbit
         private static readonly string[] Titles={"显示或隐藏星轨","快捷搜索","代理与配置","活动连接","刷新当前线路"};
         private sealed class Settings
         {
-            internal bool Launch,Minimized,Resume,Proxy,Close,RuleConsent;
+            internal bool Launch,Minimized,Resume,Proxy,Close,RuleConsent,OnOpen;
             internal int Mods=3;
             internal readonly string[] Keys={"","","","",""};
             internal int Chord(int i) { return Keys[i]=="" ? 0 : (Keys[i][0]<<16)|Mods; }
@@ -163,7 +231,7 @@ namespace Orbit
             internal Map Data()
             {
                 var map=new Map { {"launch",Launch},{"startMinimized",Minimized},{"resumeLast",Resume},
-                    {"resumeProxy",Proxy},{"closeToTray",Close},{"modifiers",Mods} };
+                    {"resumeProxy",Proxy},{"connectOnOpen",OnOpen},{"closeToTray",Close},{"modifiers",Mods} };
                 for(int i=0;i<Names.Length;i++) map[Names[i]]=Keys[i];
                 return map;
             }
@@ -176,15 +244,19 @@ namespace Orbit
                 // This stamp may only come from the native encrypted store.
                 // WebView requests cannot self-authorize a network check.
                 bool checkedRules=allowLegacy && o.ContainsKey("resumeRuleHttps");
-                if(o.Count!=(legacy?5:6)+Names.Length+(checkedRules?1:0)) throw new InvalidDataException();
+                bool approvedOpen=allowLegacy&&o.ContainsKey("openRuleHttps");
+                if(o.Count!=(legacy?5:6)+Names.Length+(checkedRules?1:0)+(approvedOpen||!allowLegacy?1:0))
+                    throw new InvalidDataException();
+                if(approvedOpen&&!Object.Equals(o["openRuleHttps"],true))throw new InvalidDataException();
                 var s=new Settings {Launch=(bool)o["launch"],Minimized=(bool)o["startMinimized"],
                     Resume=(bool)o["resumeLast"],Proxy=!legacy&&(bool)o["resumeProxy"],
+                    OnOpen=allowLegacy?approvedOpen:(bool)o["connectOnOpen"],
                     Close=(bool)o["closeToTray"],Mods=(int)o["modifiers"]};
                 if(checkedRules){
                     if(!s.Proxy||!Object.Equals(o["resumeRuleHttps"],true))throw new InvalidDataException();
                     s.RuleConsent=true;
                 }
-                if ((s.Minimized&&!s.Launch) || (s.Proxy&&(!s.Launch||!s.Resume)) ||
+                if ((s.Minimized&&!s.Launch) || (s.Proxy&&(!s.Launch||!s.Resume)) || (s.OnOpen&&!s.Resume) ||
                     (s.Mods!=3&&s.Mods!=6&&s.Mods!=7)) throw new InvalidDataException();
                 var used=new HashSet<string>(StringComparer.Ordinal);
                 for(int i=0;i<Names.Length;i++){
@@ -219,6 +291,12 @@ namespace Orbit
             if(!ResumeProxyAtLogin||grant!=saved)return null;
             return ()=>!disposed && grant==saved && env.Login()==DesktopLogin.Own &&
                 grant==saved && !disposed;
+        }
+        internal Func<bool> CaptureOpenGrant()
+        {
+            var grant=saved;
+            if(disposed||!grant.Resume||!grant.OnOpen||!env.OpenActive()||grant!=saved)return null;
+            return ()=>!disposed&&grant==saved&&env.OpenActive()&&grant==saved&&!disposed;
         }
         internal bool CloseToTray { get { return !disposed && saved.Close; } }
         internal bool StartMinimized { get {
@@ -322,9 +400,13 @@ namespace Orbit
             if(!next.Launch && viewed==DesktopLogin.Own) lines.Add("移除当前用户的星轨登录启动项。");
             if(next.Minimized && (!saved.Launch || !saved.Minimized)) lines.Add("登录时收进托盘，点击托盘图标即可打开。");
             if(next.Resume && !saved.Resume)
-                lines.Add("每次打开星轨时读取本机代理库，按已有更新设置检查订阅，尝试启动上次的配置。"+(next.Proxy?"":"系统代理和虚拟网卡保持原状。"));
-            if(next.Proxy && (!saved.Proxy || !saved.RuleConsent || viewed!=DesktopLogin.Own))
-                lines.Add("随 Windows 登录启动时，允许星轨接管当前用户的 HTTP 和 HTTPS 系统代理。全局和规则模式会先向 Cloudflare 发起 HTTPS 检查，规则可能让这个请求直连。直连模式只检查本机端口。检查失败或已有代理、自动配置、活动隧道时跳过。接管后再检查端口，失败时尝试恢复原设置。不会开启 TUN。正常退出或停止内核时尝试恢复原代理。");
+                lines.Add("每次打开星轨时读取本机代理库，按已有更新设置检查订阅，尝试启动上次的配置。"+(next.Proxy||next.OnOpen?"":"系统代理和虚拟网卡保持原状。"));
+            bool askOpen=next.OnOpen&&(!saved.OnOpen||!env.OpenActive());
+            bool askLogin=next.Proxy&&(!saved.Proxy||!saved.RuleConsent||viewed!=DesktopLogin.Own);
+            if(askLogin||askOpen){
+                string when=askOpen?(askLogin?"手动打开星轨或登录 Windows 启动时":"手动打开星轨时"):"随 Windows 登录启动时";
+                lines.Add(when+"，允许星轨接管当前用户的 HTTP 和 HTTPS 系统代理。全局和规则模式会先向 Cloudflare 发起 HTTPS 检查，规则可能让这个请求直连。直连模式只检查本机端口。检查失败或已有代理、自动配置、活动隧道时跳过。接管后再检查端口，失败时尝试恢复原设置。不会开启 TUN。正常退出或停止内核时尝试恢复原代理。");
+            }
             if(next.Close && !saved.Close)
                 lines.Add("点关闭按钮后保留托盘与运行中的内核。需要退出时，在托盘菜单中选择“退出”。");
             for(int i=0;i<Names.Length;i++)
@@ -368,6 +450,8 @@ namespace Orbit
                             if(env.Login()!=(next.Launch?DesktopLogin.Own:DesktopLogin.Off)) throw new IOException();
                         }
                         var record=next.Data();
+                        record.Remove("connectOnOpen");
+                        if(next.OnOpen)record["openRuleHttps"]=true;
                         // Preserve the legacy layout until a grant is actually
                         // enabled, and restore it when the grant is revoked.
                         if(!next.Proxy)record.Remove("resumeProxy");

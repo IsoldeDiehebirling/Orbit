@@ -12,7 +12,7 @@ namespace Orbit
     {
         private struct Item
         {
-            internal long Time,DefaultRevision;
+            internal long Time,Opened,DefaultRevision;
             internal string Kind,Network,Protocol,Rule;
             internal int Duration,Count;
         }
@@ -79,7 +79,15 @@ namespace Orbit
         }
         internal void Record(bool udp,Attempt probe,Exception error)
         {
-            long now=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            RecordAt(udp,probe,error,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        }
+#if STANDBY_QA
+        internal
+#else
+        private
+#endif
+        void RecordAt(bool udp,Attempt probe,Exception error,long now)
+        {
             string kind=Classify(error),network=udp?"udp":"tcp";
             var p=KnownProtocol(probe.Protocol);var r=KnownRule(probe.Rule);
             int duration=probe.Elapsed;
@@ -87,7 +95,12 @@ namespace Orbit
                 if(total!=0){
                     int last=(cursor+127)%128;
                     var row=journal[last];
-                    if(now>=row.Time&&now-row.Time<=1000&&row.Network==network&&row.Protocol==p&&
+                    // With a sliding 1 s merge window a busy failing outlet
+                    // could produce one row forever. Bound only default-route
+                    // TCP fault bursts. A brief burst is still just one event.
+                    bool sustained=!udp&&probe.DefaultRevision>=0&&
+                        (kind=="timeout"||kind=="unreachable"||kind=="failed")&&now-row.Opened>=2000;
+                    if(!sustained&&now>=row.Time&&now-row.Time<=1000&&row.Network==network&&row.Protocol==p&&
                         row.Kind==kind&&row.Rule==r&&row.DefaultRevision==probe.DefaultRevision&&row.Count<9999){
                         journal[last].Duration=duration;
                         journal[last].Time=now;
@@ -95,7 +108,7 @@ namespace Orbit
                         return;
                     }
                 }
-                journal[cursor]=new Item{DefaultRevision=probe.DefaultRevision,Kind=kind,Network=network,Protocol=p,Rule=r,Count=1,Time=now,Duration=duration};
+                journal[cursor]=new Item{DefaultRevision=probe.DefaultRevision,Kind=kind,Network=network,Protocol=p,Rule=r,Count=1,Opened=now,Time=now,Duration=duration};
                 cursor=(cursor+1)%128;
                 if(total<128)total++;
             }

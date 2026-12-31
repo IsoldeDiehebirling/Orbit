@@ -15,7 +15,7 @@ try{
         "/r:$bin\ZstdSharp.dll","/r:$bin\YamlDotNet.dll","/r:$bin\BouncyCastle.Cryptography.dll","/r:$bin\Microsoft.Web.WebView2.Core.dll",
         "/r:$bin\Microsoft.Web.WebView2.WinForms.dll",'/win32manifest:src/app.manifest',"/out:$bin\MemoryTest.exe")
     $source+=Join-Path $root 'quic\NativeQuicBridge.cs'
-    & $csc @opts @source tests\MemoryTest.cs
+    & $csc @opts @source tests\MemoryTest.cs tests\MemoryDesktop.cs
     if($LASTEXITCODE -ne 0){throw 'Cannot compile the isolated test host'}
     Copy-Item -LiteralPath "$bin\Orbit5.exe.config" -Destination "$bin\MemoryTest.exe.config" -Force
     Write-Output $bin

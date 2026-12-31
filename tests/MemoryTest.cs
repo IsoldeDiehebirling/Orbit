@@ -75,11 +75,11 @@ namespace Orbit
         private static long anchor,hiddenAt;
         private static bool ok;
         private const BindingFlags PrivateInstance = BindingFlags.Instance|BindingFlags.NonPublic;
-        private const string Ready="document.querySelector('#earth')?.dataset.ready==='globe' && document.querySelector('.earth-render')?.width>1 && document.getElementById('nodeTitle').textContent==='美国 03'";
+        private const string Ready="document.body.dataset.prismHome==='1' && document.querySelector('.pm-world')?.dataset.ready==='1' && document.querySelector('.pm-world')?.getBoundingClientRect().width>1 && document.querySelector('.pm-node strong')?.textContent==='美国 03'";
         private sealed class TestFailure : Exception { internal TestFailure(string message):base(message){} }
 #if STANDALONE
         private static readonly bool profilePage=Environment.GetEnvironmentVariable("ORBIT_TEST_PROFILE_PAGE")=="1";
-        private static TcpListener us,jp;
+        private static TcpListener us,jp,deny,destination;
         private static string sampleId;
         private static NativeRuntime core;
         private static int corePid;
@@ -100,6 +100,7 @@ namespace Orbit
                 chrome.webview.addEventListener('message',e=>{
                     const m=e.data;
                     if(m.type==='clientState') __mem.state=m.state;
+                    if(m.type==='windowState') __mem.frame={hidden:m.hidden,low:m.lowMemory};
                     if(m.type==='clientResult') __mem.reply={id:m.id,action:m.action,ok:m.ok};
                     if(m.type==='traffic') __mem.traffic++;
                     if(['probe','probing','exit','locating'].includes(m.type)) __mem.probes++;
@@ -110,8 +111,10 @@ namespace Orbit
             await Expect("document.body?.classList.contains('client-idle')","empty client",25000);
             var controller=(StandaloneController)typeof(OrbitWindow).GetField("controller",PrivateInstance).GetValue(window);
             if(!(bool)typeof(StandaloneController).GetField("test",PrivateInstance).GetValue(controller) ||
+                typeof(StandaloneController).GetField("lease",PrivateInstance).GetValue(controller)!=null ||
                 (string)typeof(StandaloneController).GetField("root",PrivateInstance).GetValue(controller)!=sandbox)
                 throw new TestFailure("Isolation failed");
+            Console.WriteLine("ControllerTest=True LeaseObject=False DataRootIsolated=True");
             core=(NativeRuntime)typeof(StandaloneController).GetField("core",PrivateInstance).GetValue(controller);
             await Attach();
             await Expect("__mem.state?.testing && !__mem.state.running && !__mem.state.busy && !__mem.state.fault"+
@@ -223,6 +226,8 @@ namespace Orbit
                 await view.CoreWebView2.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png,stream);
         }
         private static int[] monitoredIds=new int[0];
+        private static readonly System.Collections.Generic.Dictionary<int,long> knownStarts=
+            new System.Collections.Generic.Dictionary<int,long>();
         private static void MemoryFootprint(string key)
         {
             long total=0,ws=0,host=0,hostWs=0;
@@ -236,7 +241,12 @@ namespace Orbit
                     if(item==self.Id)continue;
                     try {
                         using(var p=Process.GetProcessById(item)){
-                            if(p.HasExited)continue; ++alive;
+                            if(p.HasExited)continue;
+                            if(view.IsDisposed) {
+                                long began;
+                                if(!knownStarts.TryGetValue(item,out began)||p.StartTime.Ticks!=began)continue;
+                            } else knownStarts[item]=p.StartTime.Ticks;
+                            ++alive;
                             total+=p.PrivateMemorySize64;
                             ws+=p.WorkingSet64;
                         }
@@ -267,13 +277,14 @@ namespace Orbit
                 client.ReceiveTimeout=4000;client.SendTimeout=4000;
                 client.Connect(IPAddress.Loopback,core.Current.Port);
                 var c=client.GetStream();
-                const string connect="CONNECT 127.0.0.1:19829 HTTP/1.1\r\nHost: 127.0.0.1:19829\r\n\r\n";
+                var end="127.0.0.1:"+((IPEndPoint)destination.LocalEndpoint).Port;
+                string connect="CONNECT "+end+" HTTP/1.1\r\nHost: "+end+"\r\n\r\n";
                 Bytes(c,connect);
                 if(!System.Threading.SpinWait.SpinUntil(us.Pending,4500))throw new TestFailure("loopback proxy did not forward in tray");
                 using(var server=us.AcceptTcpClient()) {
                     server.ReceiveTimeout=4000;server.SendTimeout=4000;
                     var upstream=server.GetStream();
-                    if(!ReadLineBlock(upstream).StartsWith("CONNECT 127.0.0.1:19829 "))throw new TestFailure("wrong destination");
+                    if(!ReadLineBlock(upstream).StartsWith("CONNECT "+end+" ") || destination.Pending())throw new TestFailure("wrong destination");
                     Bytes(upstream,"HTTP/1.1 200 OK\r\n\r\n");
                     if(!ReadLineBlock(c).StartsWith("HTTP/1.1 200 "))throw new TestFailure("unacknowledged proxy");
                     Bytes(c,"T");if(upstream.ReadByte()!='T')throw new TestFailure("upload");
@@ -318,7 +329,7 @@ namespace Orbit
             await Eval("__mem.before=__mem.traffic");
 #endif
             hiddenAt=0;
-            await Eval("document.querySelector('[data-win=minimize]').click()");
+            await Eval("document.querySelector('.pm-footerbar [data-act=minimize]').click()");
             var trayWait=Stopwatch.StartNew();
             // Minimize crosses the WebView message queue and a deferred WinForms Hide.
             while((window.Visible || window.WindowState!=FormWindowState.Minimized || hiddenAt==0) &&
@@ -331,7 +342,8 @@ namespace Orbit
             await WaitUntil(hiddenAt,13200);
             string target=view.CoreWebView2.MemoryUsageTargetLevel.ToString();
             if(!enabled && view.CoreWebView2.IsSuspended)throw new TestFailure("Unexpected suspend");
-            Console.WriteLine("TargetAt13s="+target);
+            Console.WriteLine("TargetAt13s="+target+" SuspendedAt13s="+view.CoreWebView2.IsSuspended);
+            MemoryFootprint("trayWarm");
             Mark("trayStable"+suffix,hiddenAt);
             // No JavaScript probes during the 15s and 60s observation windows.
             await WaitUntil(hiddenAt,14000+stableSeconds*1000);
@@ -362,16 +374,23 @@ namespace Orbit
                 await Eval("document.getElementById('overview').click()");
             }
 #endif
-            await Expect(Ready+" && !document.getElementById('shell').classList.contains('paused') && !document.getElementById('shell').classList.contains('low-memory')","restored globe");
+            await Expect(Ready+" && !document.hidden && !document.getElementById('shell').classList.contains('low-memory')","restored interface");
             Console.WriteLine("GlobeMs="+wake.ElapsedMilliseconds+" Target="+view.CoreWebView2.MemoryUsageTargetLevel);
-            if(view.CoreWebView2.MemoryUsageTargetLevel.ToString()!="Normal")throw new TestFailure("Normal target not restored");
-            if(!retired)await Expect("window.__memorySession===true && document.getElementById('down').textContent!=='—'","document continuity");
+            if(view.CoreWebView2.IsSuspended||view.CoreWebView2.MemoryUsageTargetLevel.ToString()!="Normal")throw new TestFailure("Normal target not restored");
+            if(!retired){
+                await Expect("window.__memorySession===true && __mem.traffic>__mem.before && __mem.state.testing && __mem.state.running && __mem.state.lease==='off'"+
+                    " && __mem.frame?.hidden===false && __mem.frame.low===false","document and meter continuity");
+                Console.WriteLine("DocumentRetained=True TrafficResumed=True NativeFrameVisible=True");
+            }
             else{
                 await Eval("window.__memorySession=true");
                 view.CoreWebView2.Environment.ProcessInfosChanged+=delegate { PublishProcesses(); };
+                if(!String.Equals(view.CoreWebView2.Environment.UserDataFolder.TrimEnd('\\'),Path.Combine(sandbox,"WebView2"),StringComparison.OrdinalIgnoreCase))
+                    throw new TestFailure("Unexpected re-created profile");
                 await Attach();
-                await Expect("__mem.state?.testing && __mem.state.running && __mem.state.profileId==='"+sampleId+"'","same session after re-creation");
+                await Expect("__mem.state?.testing && __mem.state.running && __mem.state.lease==='off' && __mem.state.profileId==='"+sampleId+"'","same session after re-creation");
                 await Expect("__mem.traffic>0","meter restored");
+                Console.WriteLine("RecreatedProfileIsolated=True TrafficResumed=True");
             }
 #if STANDALONE
             VerifyCore();
@@ -430,6 +449,9 @@ namespace Orbit
             if(!output.Equals(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'),StringComparison.OrdinalIgnoreCase) ||
                 !new DirectoryInfo(output).Parent.Name.Equals("memory-qa",StringComparison.OrdinalIgnoreCase) ||
                 cycles<1 || cycles>8 || stableSeconds<10 || stableSeconds>900)return 2;
+            var launch=MemoryDesktop.Enter(output,requested=="paired"?2*cycles:cycles,stableSeconds);
+            if(launch.HasValue)return launch.Value;
+            Console.WriteLine("WebViewRuntime="+Microsoft.Web.WebView2.Core.CoreWebView2Environment.GetAvailableBrowserVersionString());
             sandbox=Path.Combine(output,"data-"+Guid.NewGuid().ToString("N"));
             try {
                 foreach(string name in new[]{"WEBVIEW2_USER_DATA_FOLDER","WEBVIEW2_BROWSER_EXECUTABLE_FOLDER",
@@ -437,7 +459,7 @@ namespace Orbit
                     Environment.SetEnvironmentVariable(name,null,EnvironmentVariableTarget.Process);
                 Directory.CreateDirectory(sandbox);
 #if STANDALONE
-                us=Node();jp=Node();
+                us=Node();jp=Node();deny=Node();destination=Node();
 #endif
                 Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
                 using(window=new OrbitWindow(true,null,null)){
@@ -447,7 +469,14 @@ namespace Orbit
                     if((string)root.GetValue(window)!=sandbox)return 2;
                     view=window.Controls.OfType<WebView2>().Single();
                     view.CreationProperties.UserDataFolder=Path.Combine(sandbox,"WebView2");
-                    view.CreationProperties.AdditionalBrowserArguments="--disable-background-networking --disable-sync --no-first-run";
+                    var pagePath=typeof(OrbitWindow).GetField("pagePath",PrivateInstance);
+                    var isolated=typeof(OrbitWindow).GetMethod("IsolatedView",PrivateInstance);
+                    if((bool)isolated.Invoke(window,new object[]{pagePath.GetValue(window)}))return 2;
+                    pagePath.SetValue(window,view.CreationProperties.UserDataFolder);
+                    if(!(bool)isolated.Invoke(window,new object[]{pagePath.GetValue(window)}))return 2;
+                    Console.WriteLine("OriginalPagePathRejected=True FixturePagePathAccepted=True");
+                    window.ShowInTaskbar=false;
+                    view.CreationProperties.AdditionalBrowserArguments="--disable-background-networking --disable-sync --no-first-run --disable-extensions --disable-component-update --disable-features=OptimizationHints,Translate,MediaRouter --disable-quic --host-resolver-rules=\"MAP * ~NOTFOUND\" --proxy-server=http://127.0.0.1:"+((IPEndPoint)deny.LocalEndpoint).Port;
                     window.VisibleChanged+=delegate {
                         Console.WriteLine("Visibility="+window.Visible+" Window="+window.WindowState);
                         // The visibility event can precede the final WindowState transition.
@@ -465,12 +494,13 @@ namespace Orbit
                         items[0].Name==SampleName && items[0].Url=="")store.Remove(sampleId);
                     if(store.List().Count!=0)throw new TestFailure("Profile deletion not persisted");
                 }
+                Console.WriteLine("BrowserLoopbackSinkPending="+deny.Pending());
 #endif
                 return ok?0:1;
             } catch(Exception ex){ Console.WriteLine("Fixture failure "+ex.GetType().Name);return 1; }
             finally{
 #if STANDALONE
-                if(us!=null)us.Stop();if(jp!=null)jp.Stop();
+                if(us!=null)us.Stop();if(jp!=null)jp.Stop();if(deny!=null)deny.Stop();if(destination!=null)destination.Stop();
 #endif
             }
         }

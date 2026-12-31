@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net.Security;
+using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -41,9 +42,32 @@ namespace Orbit
             return false;
         }
 
-        private static async Task Check(Func<CancellationToken,Task<Stream>> open,CancellationToken ct)
+        // Only the cold-start preflight can re-open a socket. Never replay
+        // application traffic, a TLS handshake, a denial or an HTTP response.
+        internal static async Task<Stream> OpenPreflight(Func<CancellationToken,Task<Stream>> open,
+            CancellationToken ct,Func<bool> canRetry)
         {
-            using(var tunnel=await open(ct).ConfigureAwait(false)){
+            ct.ThrowIfCancellationRequested();
+            try{return await open(ct).ConfigureAwait(false);}
+            catch(SocketException error){
+                if(canRetry==null)throw;
+                switch(error.SocketErrorCode){
+                    case SocketError.NetworkDown:case SocketError.NetworkUnreachable:
+                    case SocketError.HostUnreachable:case SocketError.AddressNotAvailable:
+                    case SocketError.ConnectionReset:case SocketError.TryAgain:break;
+                    default:throw;
+                }
+            }
+            await Task.Delay(700,ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            if(!canRetry())throw new OperationCanceledException();
+            ct.ThrowIfCancellationRequested();
+            return await open(ct).ConfigureAwait(false);
+        }
+
+        private static async Task Check(Func<CancellationToken,Task<Stream>> open,CancellationToken ct,Func<bool> canRetry)
+        {
+            using(var tunnel=await OpenPreflight(open,ct,canRetry).ConfigureAwait(false)){
                 ct.ThrowIfCancellationRequested();
                 using(var tls=new SslStream(tunnel,false))
                 using(ct.Register(delegate{try{tunnel.Dispose();}catch{}})){
@@ -64,14 +88,14 @@ namespace Orbit
                 TaskContinuationOptions.OnlyOnFaulted|TaskContinuationOptions.ExecuteSynchronously,TaskScheduler.Default);
         }
 
-        internal static async Task Verify(Func<CancellationToken,Task<Stream>> open,CancellationToken ct)
+        internal static async Task Verify(Func<CancellationToken,Task<Stream>> open,CancellationToken ct,Func<bool> canRetry=null)
         {
             ct.ThrowIfCancellationRequested();
             try{
                 using(var cap=CancellationTokenSource.CreateLinkedTokenSource(ct)){
                     cap.CancelAfter(10000);
                     var limit=Task.Delay(Timeout.Infinite,cap.Token);
-                    var pending=Check(open,cap.Token);
+                    var pending=Check(open,cap.Token,canRetry);
                     // Framework TLS trust validation may finish after the
                     // caller's deadline. Such a result cannot authorize a write.
                     if(await Task.WhenAny(pending,limit).ConfigureAwait(false)!=pending){
@@ -102,14 +126,14 @@ namespace Orbit
     {
         // CheckProxyRoute captures a revision in rule mode. This extra,
         // consented check only proves reachability under the current rules.
-        internal Task CheckRuleProxy(int listener,CancellationToken token)
+        internal Task CheckRuleProxy(int listener,CancellationToken token,Func<bool> canRetry=null)
         {
             token.ThrowIfCancellationRequested();
             lock(gate){
                 if(!Running || mode!="rule" || listener!=Port)
                     throw new FormatException("当前规则或端口已变化，请重新确认接管。");
             }
-            return ProxyReadiness.Verify(t=>ProxyReadiness.MixedTunnel(listener,t),token);
+            return ProxyReadiness.Verify(t=>ProxyReadiness.MixedTunnel(listener,t),token,canRetry);
         }
 
         // A balance pool can choose a different member on the next request.
@@ -153,7 +177,7 @@ namespace Orbit
 
         // Capture the native selector under the routing lock and dial the same
         // outlet without consuming a round-robin turn or creating a session.
-        internal async Task<Func<bool>> CheckProxyRoute(string expectedMode,string selected,CancellationToken ct)
+        internal async Task<Func<bool>> CheckProxyRoute(string expectedMode,string selected,CancellationToken ct,Func<bool> canRetry=null)
         {
             ct.ThrowIfCancellationRequested();
             Func<bool> current;
@@ -166,7 +190,8 @@ namespace Orbit
             }
             if(outlet!=null){
                 using(var limit=CancellationTokenSource.CreateLinkedTokenSource(stop,ct))
-                    await ProxyReadiness.Verify(token=>Connect(outlet,443,token),limit.Token).ConfigureAwait(false);
+                    await ProxyReadiness.Verify(token=>Connect(outlet,443,token),limit.Token,
+                        canRetry==null?null:new Func<bool>(()=>canRetry()&&current())).ConfigureAwait(false);
             }
             return current;
         }

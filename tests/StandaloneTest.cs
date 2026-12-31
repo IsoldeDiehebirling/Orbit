@@ -471,7 +471,7 @@ namespace Orbit
                     return Get(data,"Mode")==mode && Get(data,"Node")==(mode=="global" ? selected : "");
                 }, "monitor snapshot of selected node", immediate ? 3500 : 22000);
                 Check(Get(data,"Error")=="" && (int)data["MixedPort"]==Port &&
-                    Get(data,"Version").TrimStart('v')=="7.1.9",
+                    Get(data,"Version").TrimStart('v')=="7.3.9",
                     "monitor disagrees with running core");
                 if (mode=="rule") Check(Get(data,"RuleSummary").Contains(selected), "rule targets wrong node");
                 if (mode!="global") return;
@@ -661,6 +661,37 @@ namespace Orbit
         private static void VerifyReadiness()
         {
             phase="proxy handoff checks";
+            int calls=0;
+            Func<CancellationToken,Task<Stream>> dial=delegate{
+                if(++calls==1)throw new SocketException((int)SocketError.NetworkUnreachable);
+                return Task.FromResult<Stream>(new MemoryStream());
+            };
+            using(var reopened=ProxyReadiness.OpenPreflight(dial,CancellationToken.None,()=>true).GetAwaiter().GetResult())
+                Check(calls==2&&reopened.CanRead,"one transient cold-start failure, then socket ready");
+            calls=0;
+            try{ProxyReadiness.OpenPreflight(dial,CancellationToken.None,()=>false).GetAwaiter().GetResult();
+                throw new Failure("revoked retry grant was used");}
+            catch(OperationCanceledException){Check(calls==1,"stale route cannot dial again");}
+            foreach(bool manual in new[]{false,true}){
+                calls=0;
+                try{ProxyReadiness.OpenPreflight(delegate{
+                    calls++;throw new SocketException((int)SocketError.ConnectionReset);
+                },CancellationToken.None,manual?null:new Func<bool>(()=>true)).GetAwaiter().GetResult();
+                    throw new Failure("permanent failure accepted");}
+                catch(SocketException){Check(calls==(manual?1:2),"bounded socket-open retries");}
+            }
+            calls=0;
+            try{ProxyReadiness.OpenPreflight(delegate{
+                calls++;throw new SocketException((int)SocketError.AccessDenied);
+            },CancellationToken.None,()=>true).GetAwaiter().GetResult();throw new Failure("access denial accepted");}
+            catch(SocketException){Check(calls==1,"authorization and policy failures never retried");}
+            using(var cancel=new CancellationTokenSource()){
+                calls=0;
+                var opening=ProxyReadiness.OpenPreflight(dial,cancel.Token,()=>true);
+                cancel.Cancel();
+                try{opening.GetAwaiter().GetResult();throw new Failure("canceled preflight continued");}
+                catch(OperationCanceledException){Check(calls==1,"cancellation preempts recovery");}
+            }
             foreach(var line in new[]{"HTTP/1.1 200 OK\r\n","HTTP/1.0 200 \r\nbody"}){
                 using(var plain=new MemoryStream(Encoding.ASCII.GetBytes(line)))
                     Check(ProxyReadiness.StatusOk(plain,CancellationToken.None).GetAwaiter().GetResult(),"expected HTTP 200");
@@ -709,7 +740,7 @@ namespace Orbit
             phase = "ready";
             using (var ui = new Browser(root)) {
                 Check(!(bool)ui.State["running"] && ui.Profiles.Length==0, "unexpected initial configuration");
-                Check((bool)ui.State["testing"] && Get(ui.State,"version")=="7.1.9", "wrong test environment");
+                Check((bool)ui.State["testing"] && Get(ui.State,"version")=="7.3.9", "wrong test environment");
                 phase = "legacy migration unavailable in isolated clients";
                 Check(Object.Equals(ui.State["canImportOrbit4"],false),"test client offered a real user library");
                 ui.Run("importOrbit4",false,"confirmed",false);
@@ -1005,6 +1036,24 @@ namespace Orbit
         }
 
 #if ORBIT_MIHOMO
+        private static void Independent(string root,Endpoint origin,Endpoint first,Endpoint other)
+        {
+            phase="independent startup without an optional worker";
+            using(var ui=new Browser(root)){
+                Check(!(bool)ui.State["mihomoAvailable"],"missing component does not resolve via other clients");
+                var id=ui.SingleForwarder("proxies:\n"+Node(First,first));
+                ui.Run("engineChoice",false,"confirmed",true,"choice","mihomo","previous","native");
+                ui.Run("engineChoice",true,"confirmed",true,"choice","auto","previous","native");
+                ui.Run("start",true,"id",id);
+                Check(Get(ui.State,"engineActive")=="native","auto starts native without a sidecar");
+                Relay(ui.Port,origin,first,other,first);
+                ui.Run("mode",true,"mode","rule");
+                Relay(ui.Port,origin,first,other,null);
+                ui.Run("stop",true,"confirmed",true);
+            }
+            Console.WriteLine("PASS independent startup, automatic native selection, global and rule delivery");
+        }
+
         private static void Dual(string root,Endpoint origin,Endpoint first,Endpoint other)
         {
             phase="engine selection";
@@ -1135,7 +1184,7 @@ namespace Orbit
             Console.WriteLine("PASS dual-engine startup, stale commands, persistence, auto, no forced fallback, relay and shutdown");
         }
 #endif
-        private static int Main()
+        private static int Main(string[] args)
         {
             try {
                 TrayResults();
@@ -1149,7 +1198,9 @@ namespace Orbit
                     Verify(root, origin, first, other);
                     Replacement(Path.Combine(root,"replace"),origin,first,other);
 #if ORBIT_MIHOMO
-                    Dual(Path.Combine(root,"dual"),origin,first,other);
+                    if(args.Length==1&&args[0]=="--without-mihomo")
+                        Independent(Path.Combine(root,"independent"),origin,first,other);
+                    else Dual(Path.Combine(root,"dual"),origin,first,other);
 #endif
                 }
                 Console.WriteLine("StandaloneTest PASS: {0} assertions, {1} loopback requests, initial starts, relaunches and hot profile replacement.", passed, relays);

@@ -61,7 +61,7 @@ function fixture() {
     await page.clock.install({time});
     await page.clock.pauseAt(new Date(time.getTime()+1500));
     const html = read('index.html');
-    const css = ['style.css','panels.css','mini.css','analytics.css','atlas.css','deep.css','compare.css','focus.css','connections.css','client.css']
+    const css = ['style.css','panels.css','analytics.css','atlas.css','deep.css','compare.css','focus.css','connections.css','client.css']
       .filter(file => fs.existsSync(path.join(orbit,'web',file))).map(read).join('\n');
     const icons = html.match(/<svg[^>]+class="symbols"[\s\S]*?<\/svg>/)[0];
     let top = html.match(/<header id="top"[\s\S]*?<\/header>/)[0].replace('class="active"','');

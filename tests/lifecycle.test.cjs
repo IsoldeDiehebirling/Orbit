@@ -5,9 +5,9 @@ async function welcome(browser){
  try{
    const calls=()=>p.evaluate(()=>sim.queue.filter(x=>x.action==='openLibrary'||x.action==='recover'));
    await click('launchMain');assert(await id('clientDialog').isVisible());
-   await p.evaluate(()=>sim.window(false,true));
+   await key('Control+m');assert(await id('clientDialog').isVisible());await key('Escape');
    assert.equal(await p.locator('dialog[open]').count(),0);
-   assert.equal(await p.evaluate(()=>document.activeElement===document.getElementById('mini')),true);
+   assert.equal(await p.locator('#mini').count(),0);
    await p.evaluate(()=>{sim.window(false);sim.state.lease='recoverable';sim.update()});
    assert(await id('launchProxy').isVisible());assert(!await id('hostShortcuts').isVisible());
    await click('launchProxy');assert.match(await id('clQuestion').textContent(),/核对/);

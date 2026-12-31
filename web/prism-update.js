@@ -44,9 +44,12 @@ window.PrismUpdates=({root,post,icon,make,art,dark,notify,schedule})=>{
     downloading:'正在下载',verifying:'正在验证安装包',installing:'正在安装',installed:'新版已就绪',
     restarting:'正在重新打开',error:'更新未完成'};
   const stateBusy=phase=>['checking','downloading','verifying','installing','restarting'].includes(phase);
-  let state={current:'7.1.9',phase:'idle'},capable=false,eligible=false,home=false,visited=false,requested=false;
+  let state={current:'7.3.9',phase:'idle'},capable=false,eligible=false,home=false,visited=false,requested=false;
   let row=null,sub=null,manual=false,editing=false,saving=false,waiting=false,seen='',notice='',operation='';
   let lastNotes='',frame=0,day='',ackFrame=0,pressed='';
+  // Once the native journal has announced itself, offers are messages. Only
+  // the desktop host can correlate an offered version with its actual entry.
+  let inbox=false,delivered='',receipt='',lastReceipt='';
   const localDate=()=>new Date().toDateString();
   const text=(el,value)=>{if(el.textContent!==value)el.textContent=value};
   const send=(action,extra={})=>{if(capable)post({type:'appUpdate',action,...extra})};
@@ -138,7 +141,12 @@ window.PrismUpdates=({root,post,icon,make,art,dark,notify,schedule})=>{
     cmd('source').title=url?'已连接在线更新来源':'当前使用本机更新';
   }
   function markShown(){
-    if(!sheet.open||editing||!displayed()||!state.offer||!state.version||state.phase!=='available')return;
+    if(editing||!displayed()||!homeWindow||!pending())return;
+    if(inbox){
+      if(!receipt||receipt===lastReceipt||delivered!==state.version)return;
+      if(!sheet.open&&(!home||document.querySelector('dialog[open]')))return;
+      lastReceipt=receipt;
+    }else if(!sheet.open)return;
     const key=impression();
     if(seen===key)return;
     seen=key;send('seen',{version:state.version});
@@ -174,7 +182,9 @@ window.PrismUpdates=({root,post,icon,make,art,dark,notify,schedule})=>{
     }
     if(pending()&&!frame)frame=requestAnimationFrame(()=>{
       frame=0;
-      if(home&&displayed()&&pending())open(false);
+      if(home&&displayed()&&pending()){
+        if(inbox)afterPaint();else open(false);
+      }
     });
   }
   function request(action,extra){
@@ -226,9 +236,21 @@ window.PrismUpdates=({root,post,icon,make,art,dark,notify,schedule})=>{
   window.addEventListener('focus',()=>{if(day!==localDate()){visited=false;schedule('updates')}});
   let homeWindow=false;
   function receive(m){
+    if(m?.type==='privacy73'&&Array.isArray(m.data?.messages)&&Array.isArray(m.data.apps)){
+      inbox=true;
+      if(sheet.open&&!manual)dismiss(false);
+      const {messages,updateOffer,updateMessageId}=m.data;
+      delivered=typeof updateOffer==='string'?updateOffer:'';
+      receipt=typeof updateMessageId==='string'&&updateMessageId&&
+        messages.some(x=>x?.kind==='update'&&x.id===updateMessageId)?updateMessageId:'';
+      if(pending()){
+        if(sheet.open)afterPaint();else schedule('updates');
+      }
+      return false;
+    }
     if(m?.type==='windowState'){
       capable=m.appUpdates===true;
-      homeWindow=!m.hidden&&!m.compact&&!m.fullscreen;
+      homeWindow=!m.hidden&&!m.fullscreen;
       if(!capable){requested=false;visited=false}
       labels();return false;
     }

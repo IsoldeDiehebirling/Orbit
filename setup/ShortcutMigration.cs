@@ -14,6 +14,7 @@ namespace OrbitSetup
     // follows a relative fallback, or launches an application during setup.
     internal static class OrbitShortcut
     {
+        private const string LoginArgument="--login";
         [ComImport,Guid("00000109-0000-0000-C000-000000000046"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         private interface Persist
         {
@@ -59,12 +60,13 @@ namespace OrbitSetup
             return Create(directory,Package.Version);
         }
 
-        internal static byte[] Create(string directory,string version)
+        internal static byte[] Create(string directory,string version,bool login=false)
         {
             string app=Path.Combine(directory,Package.App);
             var link=NewLink();
             try{
                 link.SetPath(app);
+                if(login)link.SetArguments(LoginArgument);
                 link.SetWorkingDirectory(directory);
                 link.SetDescription("星轨 "+version+" · 澄境");
                 link.SetIconLocation(app,0);
@@ -91,12 +93,45 @@ namespace OrbitSetup
         {
             if(String.IsNullOrEmpty(directory)||Path.GetFileName(directory)!="Orbit5-"+version)return false;
             string app=Path.Combine(directory,Package.App);
-            return Equal(path,app)&&String.IsNullOrEmpty(args)&&description=="星轨 "+version+" · 澄境"&&
+            return Equal(path,app)&&(String.IsNullOrEmpty(args)||args==LoginArgument)&&description=="星轨 "+version+" · 澄境"&&
                 Equal(working,directory)&&Equal(icon,app)&&index==0&&style==1&&hotkey==0;
         }
 
         internal static string VersionOf(FileStream source,string current)
         {
+            bool login;
+            return VersionOf(source,current,out login);
+        }
+
+        // GetArguments returns a NUL-terminated string. Check the counted
+        // Unicode field too, so hidden suffixes cannot express consent.
+        private static bool ExactLogin(byte[] bytes,uint flags)
+        {
+            using(var reader=new BinaryReader(new MemoryStream(bytes,false))){
+                var stream=reader.BaseStream;
+                stream.Position=76;
+                int ids=reader.ReadUInt16();
+                if(ids>stream.Length-stream.Position-4)return false;
+                stream.Position+=ids;
+                uint info=reader.ReadUInt32();
+                if(info<0x1C||info-4>stream.Length-stream.Position)return false;
+                stream.Position+=info-4;
+                for(uint flag=4;flag<=16;flag<<=1){
+                    if((flags&flag)==0)continue;
+                    if(stream.Length-stream.Position<2)return false;
+                    int length=reader.ReadUInt16();
+                    stream.Position+=2*length;
+                }
+                if(stream.Length-stream.Position<2+2*LoginArgument.Length)return false;
+                if(reader.ReadUInt16()!=LoginArgument.Length)return false;
+                foreach(char c in LoginArgument)if(reader.ReadUInt16()!=c)return false;
+                return true;
+            }
+        }
+
+        internal static string VersionOf(FileStream source,string current,out bool login)
+        {
+            login=false;
             if(source.Length<76||source.Length>65536)return null;
             var bytes=new byte[(int)source.Length];
             source.Position=0;
@@ -110,9 +145,11 @@ namespace OrbitSetup
             // also preserves an expandable copy of a local icon under
             // %USERPROFILE% (0x4000). The icon returned by the shell must
             // still be this exact installed EXE, at index zero. Do not
-            // accept an expandable launch target, arguments or RunAs.
+            // accept an expandable launch target, custom arguments or RunAs.
             uint flags=BitConverter.ToUInt32(bytes,20);
-            if(BitConverter.ToUInt32(bytes,0)!=76||(flags&~0x4008U)!=0xD7U)return null;
+            if(BitConverter.ToUInt32(bytes,0)!=76||(flags&~0x4028U)!=0xD7U)return null;
+            bool hasArgs=(flags&0x20U)!=0;
+            if(hasArgs&&!ExactLogin(bytes,flags))return null;
             var link=NewLink();
             try{
                 var stream=SHCreateMemStream(bytes,(uint)bytes.Length);
@@ -129,6 +166,8 @@ namespace OrbitSetup
                 int style,index;
                 link.GetPath(target,n,IntPtr.Zero,4); // SLGP_RAWPATH
                 link.GetArguments(args,n);
+                if(args.ToString()!=(hasArgs?LoginArgument:""))return null;
+                login=hasArgs;
                 link.GetDescription(description,n);
                 link.GetWorkingDirectory(working,n);
                 link.GetIconLocation(icon,n,out index);
@@ -193,7 +232,7 @@ namespace OrbitSetup
             return SetFileInformationByHandle(stream.SafeFileHandle,4,ref remove,1);
         }
 
-        private static readonly string[] Predecessors={"7.0.9","6.9.10","6.9.9","6.8.9","6.7.10"};
+        private static readonly string[] Predecessors={"7.2.9","7.1.9","7.0.9","6.9.10","6.9.9","6.8.9","6.7.10"};
 
         private static string BackupRoot(string directory)
         {
@@ -225,16 +264,17 @@ namespace OrbitSetup
             }
         }
 
-        private static FileStream Stage(string desktop,string directory,string version)
+        private static FileStream Stage(string desktop,string directory,string version,bool login)
         {
             string source=version==Package.Version?directory:Path.Combine(Path.GetDirectoryName(directory),"Orbit5-"+version);
-            byte[] bytes=OrbitShortcut.Create(source,version);
+            byte[] bytes=OrbitShortcut.Create(source,version,login);
             string file=Path.Combine(desktop,".Orbit5-"+Guid.NewGuid().ToString("N")+".lnk");
             var link=LoginImage.CreateShortcut(file);
             try{
                 link.Write(bytes,0,bytes.Length);
                 link.Flush(true);
-                if(OrbitShortcut.VersionOf(link,directory)!=version)throw new InvalidDataException();
+                bool actual;
+                if(OrbitShortcut.VersionOf(link,directory,out actual)!=version||actual!=login)throw new InvalidDataException();
                 return link;
             }catch{Discard(link);link.Dispose();throw;}
         }
@@ -252,7 +292,9 @@ namespace OrbitSetup
                 string source=Path.Combine(desktop,"星轨 "+version+" · 澄境.lnk");
                 if(!Package.Exists(source,false))return;
                 using(var held=LoginImage.PinShortcut(source)){
-                    if(OrbitShortcut.VersionOf(held,directory)!=version)return;
+                    // Never collect a separate, explicitly customized entry.
+                    bool login;
+                    if(OrbitShortcut.VersionOf(held,directory,out login)!=version||login)return;
                     using(PinVersion(directory,version))Archive(held,directory,version);
                 }
             }catch{
@@ -268,9 +310,10 @@ namespace OrbitSetup
             IDisposable priorApp=null;
             try{
                 string version=null;
+                bool login=false;
                 if(Package.Exists(file,false)){
                     prior=LoginImage.PinShortcut(file);
-                    version=OrbitShortcut.VersionOf(prior,directory);
+                    version=OrbitShortcut.VersionOf(prior,directory,out login);
                     if(version==Package.Version){
                         CollectOld(desktop,directory,unified);
                         return true;
@@ -278,7 +321,7 @@ namespace OrbitSetup
                     if(version==null||!unified)return false;
                     priorApp=PinVersion(directory,version);
                 }
-                using(var link=Stage(desktop,directory,Package.Version)){
+                using(var link=Stage(desktop,directory,Package.Version,login)){
                     bool published=false;
                     try{
                         if(prior!=null&&!Archive(prior,directory,version,link))return false;
@@ -321,7 +364,7 @@ namespace OrbitSetup
 
         // Recreate a clean shortcut, never move an untrusted .lnk back to
         // the desktop. The original backup remains available for recovery.
-        private static bool Restore(string desktop,string directory,FileStream current,Action<string> verify)
+        private static bool Restore(string desktop,string directory,FileStream current,bool login,Action<string> verify)
         {
             string folder=Path.Combine(BackupRoot(directory),"Previous");
             using(LoginImage.PinDirectory(folder)){
@@ -339,9 +382,11 @@ namespace OrbitSetup
                 string previous=Path.Combine(Path.GetDirectoryName(directory),"Orbit5-"+prior);
                 using(var archived=LoginImage.PinShortcut(file))
                 using(PinVersion(directory,prior)){
-                    if(OrbitShortcut.VersionOf(archived,directory)!=prior)return false;
+                    bool previousLogin;
+                    if(OrbitShortcut.VersionOf(archived,directory,out previousLogin)!=prior)return false;
                     verify(previous);
-                    using(var link=Stage(desktop,directory,prior)){
+                    // A backup alone cannot turn auto-connect back on.
+                    using(var link=Stage(desktop,directory,prior,login&&previousLogin)){
                         bool published=false;
                         try{
                             if(!Discard(current))return false;
@@ -372,9 +417,10 @@ namespace OrbitSetup
                         string file=Path.Combine(desktop,name);
                         if(!Package.Exists(file,false))continue;
                         using(var held=LoginImage.PinShortcut(file)){
-                            if(OrbitShortcut.VersionOf(held,directory)!=Package.Version)continue;
+                            bool login;
+                            if(OrbitShortcut.VersionOf(held,directory,out login)!=Package.Version)continue;
                             if(name==Package.Shortcut){
-                                try{recovered=Restore(desktop,directory,held,verify);}
+                                try{recovered=Restore(desktop,directory,held,login,verify);}
                                 catch{ /* A missing or modified predecessor stays archived. */ }
                             }
                             if(held.CanRead)complete&=Discard(held);

@@ -237,12 +237,32 @@ namespace Orbit
                     "unexpected persistence");
             }
         }
+        private static void FallbackLink(string dir,TcpListener first,TcpListener second)
+        {
+            var p=new OrbitProfile{Id=Guid.NewGuid().ToString("N"),Name="独立出口",Selected="Main",Content=
+                "proxies:\n"+Node("Main",first)+Node("Fixed",second)+
+                "rules:\n - DOMAIN,static.invalid,Fixed\n - MATCH,DIRECT\n"};
+            var pref=new PlanOptions{Mode="rule",Last=p.Id,
+                Rules="=updates.invalid FALLBACK-PROXY\n=static.invalid FALLBACK-PROXY"};
+            pref.UseProvider(p.Id,true);pref.Save(dir);
+            using(var ui=new Host(dir,p)){
+                ui.Send("start",true);
+                int port=(int)ui.State["port"];
+                Check((string)ui.State["defaultTarget"]=="DIRECT","provider MATCH must remain intact");
+                using(var target=new Tunnel(port,first,"updates.invalid"))target.Verify();
+                using(var pinned=new Tunnel(port,second,"static.invalid"))pinned.Verify();
+                ui.Send("pick",true,"previous","Main","node","Fixed");
+                using(var changed=new Tunnel(port,second,"updates.invalid"))changed.Verify();
+                ui.Send("stop",true);
+                Check(!first.Pending()&&!second.Pending(),"no extra requests during fallback");
+            }
+        }
         public static int Main()
         {
             string dir=Path.Combine(Path.GetTempPath(),"rule-link-"+Guid.NewGuid().ToString("N"));
             var a=new TcpListener(IPAddress.Loopback,0);var b=new TcpListener(IPAddress.Loopback,0);
             try{
-                Directory.CreateDirectory(dir);a.Start();b.Start();Run(dir,a,b);
+                Directory.CreateDirectory(dir);a.Start();b.Start();Run(dir,a,b);FallbackLink(dir,a,b);
                 Console.WriteLine("PASS rule-link: "+checks+" assertions, 2 loopback exits, no external requests");
                 return 0;
             }finally{

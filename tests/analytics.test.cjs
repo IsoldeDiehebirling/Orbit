@@ -97,7 +97,7 @@ function fixture() {
     page.setDefaultTimeout(4000);
     page.on('pageerror', e => errors.push(e.message));
     await page.route('**/*', r => { errors.push('Unexpected request ' + r.request().url()); return r.abort(); });
-    const css = ['style.css','panels.css','mini.css','analytics.css','deep.css','client.css','motion.css']
+    const css = ['style.css','panels.css','analytics.css','deep.css','client.css','motion.css']
       .filter(file => fs.existsSync(path.join(orbit, 'web', file))).map(read).join('\n');
     const html = read('index.html'), top = html.match(/<header id="top"[\s\S]*?<\/header>/)[0];
     const icons = html.match(/<svg[^>]+class="symbols"[\s\S]*?<\/svg>/)[0];

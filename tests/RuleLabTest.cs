@@ -304,10 +304,44 @@ namespace Orbit
             }
             Check(External==0,"no resolver, no transport");
         }
+        private static void Fallback()
+        {
+            const string patch="=github.com FALLBACK-PROXY";
+            var routes=Compile("MATCH,DIRECT");
+            var hit=Batch("github.com",patch,routes)[0];
+            Check(hit.before.kind=="proxy"&&hit.before.source=="local"&&hit.before.match.EndsWith("兜底代理")&&
+                hit.covered.kind=="direct"&&hit.covered.fallback,"fallback tier and superseded provider default");
+            foreach(string mode in new[]{"rule","global","direct"}){
+                var draft=Batch("github.com","",routes,patch,mode)[0];
+                Check(draft.after.kind=="proxy"&&draft.after.source=="draft","candidate applies to MATCH,DIRECT");
+                Check(Batch("github.com","",Compile("MATCH,"+Group),patch,mode)[0].after.target==Group,"provider named default preserved");
+                Check(Batch("github.com","",Compile("DOMAIN,github.com,REJECT","MATCH,DIRECT"),patch,mode)[0].after.kind=="reject","provider deny preserved");
+                Check(Batch("github.com","github.com REJECT-DROP",routes,patch,mode)[0].after.kind=="drop","local drop preserved");
+                Check(Batch("github.com","",Compile("PROCESS-NAME,client.exe,REJECT","MATCH,DIRECT"),patch,mode)[0].after.kind=="unknown","unknown process not bypassed");
+            }
+            var root=Path.Combine(Path.GetTempPath(),"orbit-rules-"+Guid.NewGuid().ToString("N"));
+            var path=Path.Combine(root,"network-v1.dpapi");
+            try{
+                var options=new PlanOptions{Rules="# home\r\n"+patch+"\r\nsite.test REJECT",Last=Id,Mode="rule"};
+                options.UseProvider(Id,true);
+                options.Save(root);
+                var saved=PlanOptions.Load(root);
+                Check(saved.Rules==options.Rules&&saved.UseProvider(Id),"new plan round-trip");
+                var salt=System.Text.Encoding.ASCII.GetBytes("Orbit3.Network.v1");
+                var scope=System.Security.Cryptography.DataProtectionScope.CurrentUser;
+                var map=Json.Deserialize<Map>(System.Text.Encoding.UTF8.GetString(System.Security.Cryptography.ProtectedData.Unprotect(File.ReadAllBytes(path),salt,scope)));
+                Check((string)map["rules"]=="# home\r\n\r\nsite.test REJECT","legacy plan safe view");
+                map["rules"]="other.test DIRECT";
+                File.WriteAllBytes(path,System.Security.Cryptography.ProtectedData.Protect(System.Text.Encoding.UTF8.GetBytes(Json.Serialize(map)),salt,scope));
+                Check(PlanOptions.Load(root).Rules=="other.test DIRECT","no stale restore after older edit");
+                options.Rules="";options.Save(root);
+                Check(PlanOptions.Load(root).Rules=="","delete remains deleted");
+            }finally{if(File.Exists(path))File.Delete(path);if(Directory.Exists(root))Directory.Delete(root);}
+        }
         public static int Main()
         {
             try {
-                Messages();Parsing();Simulations();Bounds();Controller();
+                Fallback();Messages();Parsing();Simulations();Bounds();Controller();
                 Console.WriteLine("PASS {0} RuleLab checks",checks);return 0;
             }catch(Exception e){Console.Error.WriteLine(e);return 1;}
         }

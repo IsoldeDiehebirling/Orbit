@@ -50,13 +50,13 @@ try{
         [IO.Compression.ZipFileExtensions]::ExtractToFile($app,$product,$false)
         [IO.Compression.ZipFileExtensions]::ExtractToFile($index,$list,$false)
         $identity=[Reflection.AssemblyName]::GetAssemblyName($product)
-        if($identity.Name -cne 'Orbit5' -or $identity.Version.ToString() -cne '7.1.9.0' -or
+        if($identity.Name -cne 'Orbit5' -or $identity.Version.ToString() -cne '7.3.9.0' -or
             [Diagnostics.FileVersionInfo]::GetVersionInfo($product).FileVersion -cne $identity.Version.ToString()){
             throw 'Mismatched Orbit application version.'
         }
     }finally{$zip.Dispose()}
     $xml=[IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'src\app.manifest'))
-    if(!$xml.Contains('version="7.1.9.0"') -or !$xml.Contains('name="Orbit.Five.Client"') -or !$xml.Contains('level="asInvoker"')){
+    if(!$xml.Contains('version="7.3.9.0"') -or !$xml.Contains('name="Orbit.Five.Client"') -or !$xml.Contains('level="asInvoker"')){
         throw 'Unexpected application manifest.'
     }
     $utf8=[Text.UTF8Encoding]::new($false)

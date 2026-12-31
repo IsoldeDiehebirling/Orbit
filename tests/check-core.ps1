@@ -115,7 +115,7 @@ try {
     Copy-OrbitTun $bin
     $model=@('ProfileParser','ProfileStore','PolicyGraph','ProviderCatalog','DnsFilterPolicy','EnginePlan','RoutingRules','SubscriptionRoutes')
     $backend=@(Get-ChildItem -LiteralPath src -File -Filter '*.cs' | Where-Object { $_.BaseName -notin @('Shell','WindowTools','VersionStorage','ProgramInfo','CoreProcess','DesktopPreferences','AppUpdateFeed','AppPackageInstaller','AppUpdater','UpdateRestart') } | Select-Object -ExpandProperty BaseName)
-    $backendOptions=@("/r:$yaml","/r:$bc",'/define:ORBIT_NATIVE,ORBIT_VMESS,ORBIT_MRS,ORBIT_QUIC,ORBIT_TUN_NATIVE,ORBIT_TUN_BROKER,ORBIT_PROXY_WATCH,ORBIT_LAN',
+    $backendOptions=@("/r:$yaml","/r:$bc",'/define:ORBIT_NATIVE,ORBIT_VMESS,ORBIT_MRS,ORBIT_QUIC,ORBIT_TUN_NATIVE,ORBIT_TUN_BROKER,ORBIT_PROXY_WATCH,ORBIT_LAN,ORBIT_PRIVACY_FLOW',
         '/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.Management.dll',"$root\quic\NativeQuicBridge.cs","/r:$bin\ZstdSharp.dll")
     if(!$requested.Count -or 'ShellTests' -in $requested){Copy-OrbitShellReferences}
     $shellOptions = @('/main:Orbit.ShellTests','/r:System.Windows.Forms.dll','/r:System.Drawing.dll',

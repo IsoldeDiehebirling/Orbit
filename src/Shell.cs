@@ -44,8 +44,8 @@ namespace Orbit
 #if ORBIT_PREVIEW
                 if(test && capture==null){
                     bool created;
-                    using(var signal=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Orbit71Preview.Show"))
-                    using(var instance=new Mutex(false,@"Local\Orbit71Preview.Instance",out created)){
+                    using(var signal=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Orbit72Preview.Show"))
+                    using(var instance=new Mutex(false,@"Local\Orbit72Preview.Instance",out created)){
                         if(!created){signal.Set();return 0;}
                         return Run(true,null,signal);
                     }
@@ -154,12 +154,19 @@ namespace Orbit
         {
             private readonly Func<long> clock;
             private long confirmed=-1;
+            internal bool Waited {get; private set;}
             internal UpgradeChoice(Func<long> now=null)
             {
                 var elapsed=System.Diagnostics.Stopwatch.StartNew();
                 clock=now??(()=>elapsed.ElapsedMilliseconds);
             }
-            internal void Request(bool yes){Interlocked.Exchange(ref confirmed,yes?clock():-1);}
+            internal void Request(bool yes){Waited=true;Interlocked.Exchange(ref confirmed,yes?clock():-1);}
+            // Only an ordinary first launch is eligible. A declined or
+            // expired version handoff must never fall back to a saved grant.
+            internal bool CanUseOpenGrant(bool login,bool returning,bool restart)
+            {
+                return !login&&!returning&&!restart&&!Waited;
+            }
             internal bool Valid {
                 get{
                     long prior=Interlocked.Read(ref confirmed),now=clock();
@@ -297,7 +304,7 @@ namespace Orbit
                 applied=(object)null,route=new string[0],choices=new object[0],pinsSupported=false,
                 qualityScoped=false,runtimeMissing=true,testing=false,libraryClosed=false,busy=false,
                 operation="",profileId="",preferred="",selected="",port=0,pending=false,uncertain=false,
-                automatic=false,changedProfile=false,balanced=false,version="7.1.9",canImportOrbit4=false,
+                automatic=false,changedProfile=false,balanced=false,version="7.3.9",canImportOrbit4=false,
                 fault="另一版本的星轨正在运行。当前窗口仅供查看。要使用配置或连接，请先从托盘退出另一版本，再重新打开星轨 7。"
             }};
         }
@@ -497,13 +504,6 @@ namespace Orbit
             return new Rectangle(
                 Math.Max(area.Left, Math.Min(desired.X, area.Right - w)),
                 Math.Max(area.Top, Math.Min(desired.Y, area.Bottom - h)), w, h);
-        }
-
-        internal static Rectangle Mini(Rectangle area, int dpi, Point? saved)
-        {
-            int w = Scale(408, dpi), h = Scale(176, dpi), inset = Scale(22, dpi);
-            Point anchor = saved ?? new Point(area.Right - w - inset, area.Bottom - h - inset);
-            return KeepVisible(area, new Rectangle(anchor.X, anchor.Y, w, h));
         }
 
         internal static Rectangle RestoreAfterFullscreen(Rectangle previous, Rectangle previousArea, int previousDpi,
@@ -730,7 +730,7 @@ namespace Orbit
 
     internal sealed partial class OrbitWindow : Form
     {
-        internal const string Caption = "ORBIT 7 · 星轨 7.1.9 · 澄境";
+        internal const string Caption = "ORBIT 7 · 星轨 7.3.9 · 澄境";
         private const string Host = "orbit.local";
         // A fresh entry point per release, with the same origin for stored preferences.
         private static readonly string Page = "https://orbit.local/index.html?v=" +
@@ -750,12 +750,14 @@ namespace Orbit
         private UpdateRestart updateRestart;
         private int updateDocument;
         private string requestedUpdate;
-        private bool checkUpdateResume;
+        private bool checkUpdateResume,updateRelaunch;
         internal void AttachUpdateRestart(UpdateRestart restart)
         {
             if(!test && !parallel && capture==null && wake!=null){
                 updateRestart=restart;
                 checkUpdateResume=Environment.GetEnvironmentVariable(UpdateRestart.ResumeKey)=="1";
+                updateRelaunch=checkUpdateResume||Environment.GetEnvironmentVariable(UpdateRestart.RelaunchKey)=="1";
+                if(updateRelaunch)Environment.SetEnvironmentVariable(UpdateRestart.RelaunchKey,null);
                 if(checkUpdateResume)Environment.SetEnvironmentVariable(UpdateRestart.ResumeKey,null);
             }
         }
@@ -768,7 +770,7 @@ namespace Orbit
         private readonly System.Windows.Forms.Timer parkTimer = new System.Windows.Forms.Timer();
         private readonly NotifyIcon tray;
         private readonly ContextMenuStrip menu;
-        private readonly ToolStripItem compactToggle,openHome,openQuick;
+        private readonly ToolStripItem openHome,openQuick;
         private readonly ToolStripMenuItem trayChecks;
         private readonly ToolStripItem trayStatus, openProfiles, openConnections, openReadiness, openInspection, openHub, openCenter, openRepair, copyAddress, takeoverProxy, restoreProxy, startCore, stopCore;
         private readonly ToolStripMenuItem trayModes, trayNodes, trayPinned, trayPolicy;
@@ -793,12 +795,12 @@ namespace Orbit
         private bool isReady, closing, capturing, lastMaximized, failed, choosing;
         private Size normalSize;
         private bool returningToNormal, wasMinimized;
-        private bool compact, changingView, fullWasMaximized;
+        private bool changingView, fullWasMaximized;
         private bool fullscreen, fullscreenMarked, fittingScreen, darkFrame;
-        private long lastCompactShortcut, lastFullscreenShortcut;
+        private long lastFullscreenShortcut;
         private Rectangle beforeScreenArea;
-        private Rectangle fullBounds, miniBounds;
-        private int fullDpi, miniDpi, viewRevision;
+        private Rectangle fullBounds;
+        private int fullDpi, viewRevision;
         internal int Result { get; private set; }
         private bool returningForTun;
         private Program.UpgradeChoice upgrade;
@@ -837,7 +839,6 @@ namespace Orbit
                     NavigateTo("quick");
             });
             openQuick.ToolTipText="打开线路列表，选定线路后再切换";
-            compactToggle = menu.Items.Add("迷你窗口", null, delegate { ToggleCompact(); });
             trayModes = new ToolStripMenuItem("代理模式");
             menu.Items.Add(trayModes);
             AddMode("规则分流", "rule");
@@ -902,12 +903,15 @@ namespace Orbit
             startCore.ToolTipText="确认启动选中的线路，保留系统代理设置";
             stopCore = menu.Items.Add("停止内核…", null, delegate { TrayCommand("stop", null); });
             menu.Items.Add(new ToolStripSeparator());
+#if ORBIT_PRIVACY_HOST
+            if(!parallel&&!test)menu.Items.Add("消息中心",null,delegate{ShowInbox73();});
+#endif
             menu.Items.Add("退出", null, delegate { Close(); });
             if (parallel) {
                 // The viewer never offers engine, clipboard or proxy actions.
                 foreach (ToolStripItem item in menu.Items)
                     if (item!=trayStatus && item.Text!="显示星轨" && item.Text!="退出") item.Available=false;
-                trayStatus.Text="星轨 7.1.9 · 并行只读";
+                trayStatus.Text="星轨 7.3.9 · 并行只读";
             }
             menu.Opening += delegate { RefreshTray(); };
             // Native menus can outlive a parked WebView. Release expanded
@@ -923,7 +927,7 @@ namespace Orbit
                 parallel ? "Orbit5-Viewer" : "Orbit5");
 #if ORBIT_PREVIEW
             if(test)dataRoot=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Orbit71Preview","Sandbox");
+                "Orbit72Preview","Sandbox");
 #else
             if (test) dataRoot = Path.Combine(dataRoot, "TestSandbox");
 #endif
@@ -948,7 +952,7 @@ namespace Orbit
                 DefaultBackgroundColor = BackColor,
                 CreationProperties = properties
             };
-            // WebView2 may consume Ctrl+M or F11 as an accelerator before the document
+            // WebView2 may consume F11 as an accelerator before the document
             // receives keydown. Handle it locally and return before resizing.
             view.KeyDown += delegate(object sender, KeyEventArgs e) {
                 if (!isReady) return;
@@ -958,9 +962,6 @@ namespace Orbit
                     OnUI(FullscreenShortcut);
                     return;
                 }
-                if (e.KeyData != (Keys.Control | Keys.M)) return;
-                e.Handled = true;
-                OnUI(CompactShortcut);
             };
             Controls.Add(view);
         }
@@ -1017,7 +1018,7 @@ namespace Orbit
         private void RefreshTray()
         {
             if (parallel) {
-                trayStatus.Text=parked ? "星轨 7.1.9 · 休眠中" : "星轨 7.1.9 · 并行只读";
+                trayStatus.Text=parked ? "星轨 7.3.9 · 休眠中" : "星轨 7.3.9 · 并行只读";
                 return;
             }
             bool ready = (isReady || parked) && !closing && controller != null;
@@ -1033,7 +1034,6 @@ namespace Orbit
             startCore.Available=!running;
             startCore.Enabled=openInspection.Enabled && !running;
             stopCore.Available=running;
-            compactToggle.Enabled = (ready || parked) && !fullscreen;
             bool pendingTrial=ready&&controller.TrialPending;
             stopCore.Enabled=running;
             trayModes.Enabled=running&&!pendingTrial;
@@ -1238,7 +1238,6 @@ namespace Orbit
                 return;
             }
             trayWake.Clear();
-            if (compact) ToggleCompact();
             Restore();
             Publish(new { type = "clientNavigate", page = page });
         }
@@ -1329,7 +1328,7 @@ namespace Orbit
 
         private void BackupPicker(Dictionary<string,object> data,string op,int requestId)
         {
-            Func<bool> available=()=>!test&&!parallel&&!closing&&isReady&&Visible&&!compact&&!fullscreen&&!exitPending&&
+            Func<bool> available=()=>!test&&!parallel&&!closing&&isReady&&Visible&&!fullscreen&&!exitPending&&
                 WindowState!=FormWindowState.Minimized&&controller!=null&&controller.LibraryAccessible;
             Action<string> cancel=message=>Publish(new {type="clientResult",action=op,requestId,id="",ok=false,message});
             if(!available()||choosing||requestId<1||!data.ContainsKey("confirmed")||!Object.Equals(data["confirmed"],true)){
@@ -1426,21 +1425,7 @@ namespace Orbit
                 OnUI(delegate { if (fullscreen) ToggleFullscreen(); });
                 return true;
             }
-            if (isReady && keyData == (Keys.Control | Keys.M))
-            {
-                if ((msg.LParam.ToInt64() & 0x40000000L) == 0) OnUI(CompactShortcut);
-                return true;
-            }
             return base.ProcessCmdKey(ref msg, keyData);
-        }
-
-        private void CompactShortcut()
-        {
-            long now = System.Diagnostics.Stopwatch.GetTimestamp();
-            // Some runtimes deliver the same accelerator to the host and the page.
-            if (lastCompactShortcut != 0 && now - lastCompactShortcut < System.Diagnostics.Stopwatch.Frequency / 4) return;
-            lastCompactShortcut = now;
-            ToggleCompact();
         }
 
         private void FullscreenShortcut()
@@ -1465,7 +1450,6 @@ namespace Orbit
                     return p;
                 }
                 p.Style |= 0x00CF0000; // WS_OVERLAPPEDWINDOW
-                if (compact) p.Style &= ~0x00050000; // WS_THICKFRAME | WS_MAXIMIZEBOX
                 return p;
             }
         }
@@ -1479,14 +1463,6 @@ namespace Orbit
             if (fullscreen)
             {
                 MinimumSize = Size.Empty;
-                Padding = Padding.Empty;
-                return;
-            }
-            if (compact)
-            {
-                Size fixedSize = WindowLayout.Mini(work, dpi, null).Size;
-                MinimumSize = fixedSize;
-                MaximumSize = fixedSize;
                 Padding = Padding.Empty;
                 return;
             }
@@ -1581,6 +1557,9 @@ namespace Orbit
                 }
                 SecureLocalPage(core, web);
                 if (!parallel && controller==null) controller = new StandaloneController(Publish, test, dataRoot);
+#if ORBIT_PRIVACY_HOST
+                Init73();
+#endif
                 // The service and tray run on native workers, independent of the web page.
                 allowSuspension=true;
                 core.WebMessageReceived += delegate(object sender, CoreWebView2WebMessageReceivedEventArgs a)
@@ -1755,7 +1734,7 @@ namespace Orbit
 
         private bool UpdateWindowShown
         {
-            get { return Visible && WindowState!=FormWindowState.Minimized && !compact && !fullscreen && !changingView; }
+            get { return Visible && WindowState!=FormWindowState.Minimized && !fullscreen && !changingView; }
         }
 
         private bool OnUpdatePage(WebView2 page,int generation)
@@ -1791,7 +1770,11 @@ namespace Orbit
                 if(!OnUpdatePage(page,generation))return;
                 if(!AcceptUpdateAction(action,confirmed)) {UpdateBlocked(retry);return;}
                 try {
+#if ORBIT_PRIVACY_HOST
+                    if(updater==null)updater=new AppUpdater(dataRoot,Update73,RequestUpdateRestart);
+#else
                     if(updater==null)updater=new AppUpdater(dataRoot,Publish,RequestUpdateRestart);
+#endif
                     // The service independently checks the installed release
                     // and invokes restart inside this exact confirmed request.
                     requestedUpdate=action=="restart" && data.Count==4 ? ShellBridge.Text(data,"version") : null;
@@ -1856,6 +1839,12 @@ namespace Orbit
             var data = ShellBridge.Parse(json, raw);
             if (data == null) return;
             string kind = ShellBridge.Text(data, "type");
+#if ORBIT_PRIVACY_HOST
+            if(kind=="privacy73"){
+                if(raw.Length<=512&&isReady)OnUI(delegate{Command73(data);});
+                return;
+            }
+#endif
             if(kind=="trayPrivacy"){
                 bool enabled;
                 if(!parallel&&isReady&&TrayShortcut.Privacy(data,out enabled)&&trayPrivate!=enabled){
@@ -1984,6 +1973,9 @@ namespace Orbit
                 pageObserver = new VergeObserver(item => PublishForPage(item,pageObserver),test);
                 observer = pageObserver;
                 isReady = true;
+#if ORBIT_PRIVACY_HOST
+                State73();
+#endif
                 if(trayPrivate)Publish(new{type="trayPrivacy",enabled=true});
                 if (!test && !parallel && mapRest.Pending) {
                     // Re-enter the editor before tray navigation or the first
@@ -1998,7 +1990,7 @@ namespace Orbit
             if (kind == "observer")
             {
                 if (observer == null) return;
-                if ((!parallel && !controller.CanObserve) || compact || fullscreen || !Visible || WindowState == FormWindowState.Minimized) {
+                if ((!parallel && !controller.CanObserve) || fullscreen || !Visible || WindowState == FormWindowState.Minimized) {
                     observer.Suspend();
                     object ticket;
                     string action=ShellBridge.Text(data,"action");
@@ -2016,7 +2008,7 @@ namespace Orbit
                 if((data.Count<=9||(action=="arm"&&data.Count==10))&&data.TryGetValue("epoch",out expected)&&expected is int&&ShellBridge.LocalAction(kind,action)){
                     OnUI(async delegate{
                         Func<bool> present=()=>!test&&!parallel&&isReady&&Visible&&WindowState!=FormWindowState.Minimized&&
-                            !exitPending&&!closing&&!compact&&!fullscreen&&controller!=null&&ActiveForm==this;
+                            !exitPending&&!closing&&!fullscreen&&controller!=null&&ActiveForm==this;
                         if((choosing&&action!="stop")||!present())return;
                         if(action=="arm")choosing=true;
                         try{await controller.StandbyWindowRequest(data,present,text=>
@@ -2034,7 +2026,7 @@ namespace Orbit
                 if(data.Count==3&&data.TryGetValue("epoch",out expected)&&expected is int&&ShellBridge.LocalAction(kind,action)){
                     OnUI(delegate{
                         Func<bool> present=()=>!test&&!parallel&&isReady&&Visible&&WindowState!=FormWindowState.Minimized&&
-                            !exitPending&&!closing&&!compact&&!fullscreen&&controller!=null;
+                            !exitPending&&!closing&&!fullscreen&&controller!=null;
                         if(choosing||!present()||ActiveForm!=this)return;
                         choosing=true;
                         try{controller.UdpCheckWindowRequest((int)expected,action,present,text=>
@@ -2054,7 +2046,7 @@ namespace Orbit
                     ShellBridge.LocalAction(kind,action)){
                     OnUI(delegate{
                         Func<bool> present=()=>!test&&!parallel&&isReady&&Visible&&WindowState!=FormWindowState.Minimized&&
-                            !exitPending&&!closing&&!compact&&!fullscreen&&controller!=null;
+                            !exitPending&&!closing&&!fullscreen&&controller!=null;
                         if(choosing||!present()||ActiveForm!=this)return;
                         choosing=true;
                         try{controller.LanWindowRequest(this,(int)expected,action,present);}
@@ -2071,7 +2063,7 @@ namespace Orbit
                     ShellBridge.LocalAction(kind,action)){
                     OnUI(delegate{
                         if(test||parallel||!isReady||!Visible||WindowState==FormWindowState.Minimized||ActiveForm!=this||
-                            choosing||exitPending||closing||compact||fullscreen||controller==null)return;
+                            choosing||exitPending||closing||fullscreen||controller==null)return;
                         choosing=true;
                         try {
                             bool oneShot=action=="allowOnce"||action=="showOnce";
@@ -2095,7 +2087,7 @@ namespace Orbit
                 if(desktop!=null)OnUI(delegate {
                     if(closing || !isReady) return;
                     bool previous=desktop.CloseToTray;
-                    desktop.Handle(data,Visible && WindowState!=FormWindowState.Minimized && !choosing && !exitPending && !compact && !fullscreen);
+                    desktop.Handle(data,Visible && WindowState!=FormWindowState.Minimized && !choosing && !exitPending && !fullscreen);
                     if(!closing && previous!=desktop.CloseToTray)PushState();
                 });
                 return;
@@ -2106,14 +2098,16 @@ namespace Orbit
                     controller.FreezePage(false);
                     var oneShot=upgrade==null?null:upgrade.Consume();
                     if(desktop!=null){
-                        bool checkGrant=login;
+                        bool checkGrant=login,restarted=false;
 #if ORBIT_NATIVE
+                        restarted=updateRelaunch;
                         checkGrant=login || (checkUpdateResume && !returningForTun && !parallel && !test);
                         checkUpdateResume=false;
 #endif
-                        var authorized=oneShot??(checkGrant?desktop.CaptureLoginGrant():null);
+                        bool manual=upgrade!=null&&upgrade.CanUseOpenGrant(login,returningForTun,restarted);
+                        var authorized=oneShot??(checkGrant?desktop.CaptureLoginGrant():manual?desktop.CaptureOpenGrant():null);
                         controller.ResumeLastAtStartup(oneShot!=null||(!returningForTun && desktop.ResumeLast),
-                            authorized!=null,oneShot!=null||(checkGrant&&desktop.RuleHttpsAtLogin),authorized);
+                            authorized!=null,oneShot!=null||(checkGrant&&desktop.RuleHttpsAtLogin)||(manual&&authorized!=null),authorized);
                     }
                 }
                 return;
@@ -2136,7 +2130,7 @@ namespace Orbit
 #endif
             if (op=="importOrbit4" &&
                 (test || !Visible || WindowState==FormWindowState.Minimized || ActiveForm!=this ||
-                 choosing || exitPending || closing || compact || fullscreen || data.Count!=4)) {
+                 choosing || exitPending || closing || fullscreen || data.Count!=4)) {
                 Publish(new {type="clientResult",action=op,id="",ok=false,requestId=0,
                     message="请回到星轨 7 主窗口重新确认本机导入。"});
                 return;
@@ -2150,7 +2144,7 @@ namespace Orbit
                 OnUI(delegate {
                     if(controller==null||closing)return;
                     Func<bool> available=()=>!test&&!parallel&&isReady&&Visible&&!closing&&ActiveForm==this&&
-                        WindowState!=FormWindowState.Minimized&&!choosing&&!exitPending&&!compact&&!fullscreen;
+                        WindowState!=FormWindowState.Minimized&&!choosing&&!exitPending&&!fullscreen;
                     controller.ProxyRescueRequest(data,available,
                         text=>MessageBox.Show(this,text,"星轨 · 崩溃恢复",MessageBoxButtons.YesNo,
                             MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes);
@@ -2162,7 +2156,7 @@ namespace Orbit
                 OnUI(delegate {
                     if(controller==null || closing)return;
                     Func<bool> available=()=>!test&&!parallel&&isReady&&Visible&&!closing&&
-                        WindowState!=FormWindowState.Minimized&&!choosing&&!exitPending&&!compact&&!fullscreen;
+                        WindowState!=FormWindowState.Minimized&&!choosing&&!exitPending&&!fullscreen;
                     controller.ProxyWatchRequest(data,available,
                         text=>MessageBox.Show(this,text,"星轨 · 单次代理守护",MessageBoxButtons.YesNo,
                             MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes);
@@ -2176,7 +2170,7 @@ namespace Orbit
                 OnUI(delegate {
                     if(controller==null||closing)return;
                     bool visible=!test&&!parallel&&isReady&&Visible&&
-                        WindowState!=FormWindowState.Minimized&&!choosing&&!exitPending&&!compact&&!fullscreen;
+                        WindowState!=FormWindowState.Minimized&&!choosing&&!exitPending&&!fullscreen;
                     if(op=="inspectHandoff")controller.InspectHandoff(data,visible);
                     else controller.RuleHttpsWindowRequest(data,visible);
                 });
@@ -2187,7 +2181,7 @@ namespace Orbit
                 OnUI(delegate{
                     if(controller==null||closing)return;
                     controller.TunInspectWindowRequest(data,!test&&!parallel&&isReady&&Visible&&
-                        WindowState!=FormWindowState.Minimized&&!choosing&&!exitPending&&!compact&&!fullscreen);
+                        WindowState!=FormWindowState.Minimized&&!choosing&&!exitPending&&!fullscreen);
                 });
                 return;
             }
@@ -2195,7 +2189,7 @@ namespace Orbit
                 OnUI(delegate {
                     if(controller==null || closing)return;
                     controller.TunWindowRequest(data,!test&&!parallel&&isReady&&Visible&&WindowState!=FormWindowState.Minimized&&
-                        !choosing&&!exitPending&&!compact&&!fullscreen,
+                        !choosing&&!exitPending&&!fullscreen,
                         text=>MessageBox.Show(this,text,"星轨 · 虚拟网卡",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,
                             MessageBoxDefaultButton.Button2)==DialogResult.Yes && !closing && isReady && Visible &&
                                 WindowState!=FormWindowState.Minimized);
@@ -2203,7 +2197,7 @@ namespace Orbit
                 return;
             }
             if ((op=="scanVerge" || op=="previewVerge" || op=="saveVerge" || op=="repairRules") &&
-                (!Visible || WindowState==FormWindowState.Minimized || choosing || exitPending || compact || fullscreen)) {
+                (!Visible || WindowState==FormWindowState.Minimized || choosing || exitPending || fullscreen)) {
                 controller.CancelMigration();
                 Publish(new {type="clientResult",action=op,id="",ok=false,requestId,message="请回到主窗口重新开始迁移。"});
                 return;
@@ -2365,7 +2359,7 @@ namespace Orbit
             } finally {
                 suspendPending=false;
                 if (!mapRest.Pending && token==idle.Token && idle.Accepted && CanSleep() &&
-                    !fullscreen && !compact && !exitPending && capture==null && memory.ParkDeadline>0 &&
+                    !fullscreen && !exitPending && capture==null && memory.ParkDeadline>0 &&
                     (canPark || (profiles && frozen) || mapRest.Stage(token,draft,frozen)))
                 {
                     parkToken=token;
@@ -2401,7 +2395,7 @@ namespace Orbit
             if (closing) return;
             parkTimer.Stop();
             if (parkAt<=0 || parkToken==0 || parkToken!=idle.Token || !idle.Accepted ||
-                !CanSleep() || suspendPending || compact || fullscreen || changingView ||
+                !CanSleep() || suspendPending || fullscreen || changingView ||
                 restoring || choosing || exitPending || capture!=null || failed)
             {
                 CancelPark();
@@ -2446,14 +2440,18 @@ namespace Orbit
             if (!isReady || changingView || closing) return;
             bool hidden = !Visible || WindowState == FormWindowState.Minimized;
 #if ORBIT_NATIVE
-            if(hidden || compact || fullscreen)requestedUpdate=null;
-            if(controller!=null)controller.SetLiveMapVisible(!hidden&&!compact);
+            if(hidden || fullscreen)requestedUpdate=null;
+            if(controller!=null)controller.SetLiveMapVisible(!hidden);
+#endif
+#if ORBIT_PRIVACY_HOST
+            if(!hidden&&(!oldVisible73||opening73))State73();
+            oldVisible73=!hidden;
 #endif
             if (restoring && hidden) return;
-            if ((hidden || compact || fullscreen) && observer != null) observer.Suspend();
-            if ((hidden || compact || fullscreen) && controller!=null)controller.CancelMigration();
+            if ((hidden || fullscreen) && observer != null) observer.Suspend();
+            if ((hidden || fullscreen) && controller!=null)controller.CancelMigration();
 #if ORBIT_TUN_NATIVE
-            if ((hidden || compact || fullscreen) && controller!=null){
+            if ((hidden || fullscreen) && controller!=null){
                 controller.CancelUdpCheck();
 #if ORBIT_NATIVE
                 controller.CancelLineCheck();
@@ -2467,7 +2465,7 @@ namespace Orbit
             if (!sleep) WakeIdle();
             if (sleep && idle.Accepted) return;
             int token=sleep ? idle.Offer() : 0;
-            EnqueuePageMessage(new { type = "windowState", maximized = !compact && !fullscreen && lastMaximized,
+            EnqueuePageMessage(new { type = "windowState", maximized = !fullscreen && lastMaximized,
 #if ORBIT_NATIVE
 #if ORBIT_PREVIEW
                 appUpdates=false,storage=AppUpdatesAvailable,
@@ -2482,7 +2480,6 @@ namespace Orbit
                 appUpdates=false,
 #endif
                 fullscreen = fullscreen,
-                compact = compact, pinned = compact && TopMost,
                 closeToTray=desktop!=null && desktop.CloseToTray && tray.Visible,
                 hidden = hidden, lowMemory = memory.Low, memorySupported = memory.Supported,
                 backgroundMemory = memory.Enabled, sleepToken=token,
@@ -2522,6 +2519,9 @@ namespace Orbit
             string message;
             ToolTipIcon iconType;
             if (test || !tray.Visible || !alerts.TryGet(kind, elapsed.ElapsedMilliseconds, out message, out iconType)) return;
+#if ORBIT_PRIVACY_HOST
+            if(journal!=null){Notify73(kind,true);return;}
+#endif
             try { tray.ShowBalloonTip(4500, Caption, message, iconType); }
             catch (System.ComponentModel.Win32Exception) { } // Explorer may be restarting.
         }
@@ -2565,12 +2565,12 @@ namespace Orbit
             var work=Screen.FromHandle(Handle).WorkingArea;
             SetScale(GetDpiForWindow(Handle),work);
             if (WindowState!=FormWindowState.Normal) return;
-            Bounds=compact ? WindowLayout.Mini(work,dpi,Location) : WindowLayout.KeepVisible(work,Bounds);
+            Bounds=WindowLayout.KeepVisible(work,Bounds);
         }
 
         private void ToggleFullscreen()
         {
-            if (closing || changingView || compact) return;
+            if (closing || changingView) return;
             if (!Visible || WindowState == FormWindowState.Minimized) Restore();
             changingView = true;
             ++viewRevision;
@@ -2614,75 +2614,11 @@ namespace Orbit
                         Padding = Padding.Empty;
                     }
                 }
-                compactToggle.Enabled = !fullscreen;
             }
             finally
             {
                 returningToNormal = false;
                 wasMinimized = false;
-                ResumeLayout(true);
-                changingView = false;
-            }
-            PushState();
-        }
-
-        private void ToggleCompact()
-        {
-            if (parallel) return;
-            if (closing || changingView || fullscreen) return;
-            if (!Visible || WindowState == FormWindowState.Minimized) Restore();
-            changingView = true;
-            ++viewRevision;
-            returningToNormal = false;
-            SuspendLayout();
-            try
-            {
-                TopMost = false;
-                if (!compact)
-                {
-                    var work = (miniBounds.IsEmpty ? Screen.FromHandle(Handle) : Screen.FromRectangle(miniBounds)).WorkingArea;
-                    fullWasMaximized = WindowState == FormWindowState.Maximized || IsZoomed(Handle);
-                    // Let Windows recover the pre-maximize position. Preserve the client size
-                    // recorded before the Framework adds its own frame during restoration.
-                    Size saved = normalSize;
-                    if (fullWasMaximized) WindowState = FormWindowState.Normal;
-                    fullBounds = new Rectangle(Location, fullWasMaximized && !saved.IsEmpty ? saved : Size);
-                    fullDpi = dpi;
-                    compact = true;
-                    lastMaximized = false;
-                    UpdateStyles();
-                    SetScale(miniDpi > 0 ? miniDpi : dpi, work);
-                    Point? location = miniBounds.IsEmpty ? (Point?)null : miniBounds.Location;
-                    Bounds = WindowLayout.Mini(work, dpi, location);
-                    // A monitor or its scale may have changed since the last visit.
-                    int actual = GetDpiForWindow(Handle);
-                    if (actual > 0 && actual != dpi)
-                    {
-                        SetScale(actual, work);
-                        Bounds = WindowLayout.Mini(work, dpi, location);
-                    }
-                }
-                else
-                {
-                    miniBounds = Bounds;
-                    miniDpi = dpi;
-                    compact = false;
-                    var work = Screen.FromRectangle(fullBounds).WorkingArea;
-                    SetScale(fullDpi, work);
-                    UpdateStyles();
-                    Bounds = WindowLayout.KeepVisible(work, fullBounds);
-                    normalSize = Size;
-                    if (fullWasMaximized)
-                    {
-                        WindowState = FormWindowState.Maximized;
-                        lastMaximized = true;
-                        Padding = Padding.Empty;
-                    }
-                }
-                compactToggle.Text = compact ? "恢复完整窗口" : "迷你窗口";
-            }
-            finally
-            {
                 ResumeLayout(true);
                 changingView = false;
             }
@@ -2700,13 +2636,8 @@ namespace Orbit
                 case "fullscreen": ToggleFullscreen(); break;
                 case "fullscreenKey": FullscreenShortcut(); break;
                 case "exitFullscreen": if (fullscreen) ToggleFullscreen(); break;
-                case "compact": ToggleCompact(); break;
-                case "compactKey": CompactShortcut(); break;
-                case "pin":
-                    if (compact) { TopMost = !TopMost; PushState(); }
-                    break;
                 case "maximize":
-                    if (compact || fullscreen) break;
+                    if (fullscreen) break;
                     WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
                     break;
                 case "minimize": WindowState = FormWindowState.Minimized; break;
@@ -2729,7 +2660,7 @@ namespace Orbit
                 if (isReady) UpdateMemory(false);
                 // Showing a tray-hidden form can dispatch a transient hidden
                 // state before it reaches its restored size. Suppress that state.
-                bool restoreMaximized = !compact && !fullscreen && lastMaximized;
+                bool restoreMaximized = !fullscreen && lastMaximized;
                 if (!Visible) Show();
                 if (WindowState == FormWindowState.Minimized || (restoreMaximized && WindowState != FormWindowState.Maximized))
                     WindowState = restoreMaximized ? FormWindowState.Maximized : FormWindowState.Normal;
@@ -2761,16 +2692,6 @@ namespace Orbit
                 PushState();
                 return;
             }
-            if (compact)
-            {
-                // Some desktop managers can maximize without sending SC_MAXIMIZE.
-                if (maximized) OnUI(delegate {
-                    if (compact && WindowState == FormWindowState.Maximized)
-                        WindowState = FormWindowState.Normal;
-                });
-                PushState();
-                return;
-            }
             if (!maximized && (lastMaximized || fromTray) && !normalSize.IsEmpty)
             {
                 // Both restore paths can report the real client size followed by a second
@@ -2779,7 +2700,7 @@ namespace Orbit
                 int revision = viewRevision;
                 returningToNormal = true;
                 OnUI(delegate {
-                    if (revision != viewRevision || compact || fullscreen) return;
+                    if (revision != viewRevision || fullscreen) return;
                     returningToNormal = false;
                     if (WindowState != FormWindowState.Normal) return;
                     if (Width > saved.Width && Height > saved.Height &&
@@ -2868,7 +2789,7 @@ namespace Orbit
         private async void RestartForTun(int expected)
         {
             if(test||parallel||!isReady||!Visible||WindowState==FormWindowState.Minimized||
-                closing||exitPending||choosing||compact||fullscreen||ActiveForm!=this||controller==null)return;
+                closing||exitPending||choosing||fullscreen||ActiveForm!=this||controller==null)return;
             choosing=true;
             try{
                 if(!controller.CanRelaunchForTun(expected)){
@@ -2988,6 +2909,9 @@ namespace Orbit
                 MarkFullscreen(false);
                 if (registration != null) registration.Unregister(null);
                 if (legacyRegistration != null) legacyRegistration.Unregister(null);
+#if ORBIT_PRIVACY_HOST
+                Dispose73();
+#endif
                 if (tray != null) { tray.Visible = false; tray.Dispose(); }
                 if (menu != null) menu.Dispose();
                 if (observer != null) { observer.Dispose(); observer = null; }
@@ -3022,7 +2946,6 @@ namespace Orbit
                                 else if(action=="search" || action=="refresh") {
                                     if(!isReady || parked) {trayWake.Select(action);Restore();return;}
                                     trayWake.Clear();
-                                    if(compact)ToggleCompact();
                                     Restore();
                                     Publish(new {type="desktopHotKey",action});
                                 }
@@ -3033,7 +2956,7 @@ namespace Orbit
                     break;
                 case 0x0112: // WM_SYSCOMMAND
                     int command = (int)(m.WParam.ToInt64() & 0xfff0);
-                    if (((compact || fullscreen) && (command == 0xF030 || command == 0xF000)) ||
+                    if ((fullscreen && (command == 0xF030 || command == 0xF000)) ||
                         (fullscreen && command == 0xF010))
                     {
                         m.Result = IntPtr.Zero;
@@ -3044,7 +2967,7 @@ namespace Orbit
                     if (fullscreen && m.WParam.ToInt64() == 2) { m.Result = IntPtr.Zero; return; }
                     break;
                 case 0x00A3: // WM_NCLBUTTONDBLCLK
-                    if ((compact || fullscreen) && m.WParam.ToInt64() == 2) { m.Result = IntPtr.Zero; return; }
+                    if (fullscreen && m.WParam.ToInt64() == 2) { m.Result = IntPtr.Zero; return; }
                     break;
                 case 0x0083: // WM_NCCALCSIZE: the WebView draws the title bar.
                     if (!fullscreen && m.LParam != IntPtr.Zero && IsZoomed(m.HWnd))
@@ -3061,7 +2984,7 @@ namespace Orbit
                     m.LParam = new IntPtr(-1);
                     break;
                 case 0x0084: // Native resize via the thin host gutter around the WebView.
-                    if (!compact && !fullscreen && WindowState == FormWindowState.Normal)
+                    if (!fullscreen && WindowState == FormWindowState.Normal)
                     {
                         int packed = unchecked((int)m.LParam.ToInt64());
                         var p = PointToClient(new Point((short)packed, (short)(packed >> 16)));
@@ -3087,11 +3010,6 @@ namespace Orbit
                     var limits = (MinMaxInfo)Marshal.PtrToStructure(m.LParam, typeof(MinMaxInfo));
                     limits.MaxPosition = new Point(area.Left - bounds.Left, area.Top - bounds.Top);
                     limits.MaxSize = new Point(area.Width, area.Height);
-                    if (compact)
-                    {
-                        Size fixedSize = WindowLayout.Mini(area, dpi, null).Size;
-                        limits.MinTrack = limits.MaxTrack = limits.MaxSize = new Point(fixedSize.Width, fixedSize.Height);
-                    }
                     Marshal.StructureToPtr(limits, m.LParam, false);
                     return;
                 case 0x007E: // WM_DISPLAYCHANGE
@@ -3105,7 +3023,7 @@ namespace Orbit
                     SetScale((int)(m.WParam.ToInt64() & 0xffff), dpiWork);
                     // Normal dragging across a seam must not snap the window
                     // back. Clamp only an oversized result on the new monitor.
-                    Bounds = fullscreen ? dpiWork : compact ? WindowLayout.Mini(dpiWork, dpi, target.Location) :
+                    Bounds = fullscreen ? dpiWork :
                         WindowState==FormWindowState.Normal &&
                         (target.Width>dpiWork.Width || target.Height>dpiWork.Height) ?
                             WindowLayout.KeepVisible(dpiWork,target) : target;

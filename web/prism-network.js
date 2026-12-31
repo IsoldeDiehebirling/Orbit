@@ -142,7 +142,7 @@ window.PrismNetwork=function({chart,client,read,root,make,btn,icon,label,format,
     m.refresh=()=>{if(!peek.hidden)draw()};m.clear=()=>{m.plot=null;m.last='';if(!peek.hidden)close()};
   }
   function sample(){
-    const {snapshot:s,serial:seq,shellHidden,mini}=read(),state=client.state;
+    const {snapshot:s,serial:seq,shellHidden}=read(),state=client.state;
     const cutoff=since(state);
     const id=[state?.epoch,state?.profileId,!!state?.running,state?.mode,state?.selected,s.Node].join('|');
     if(id!==stamp){for(const m of metrics)m.clear();history=[];stamp=id;cursor=pinnedAt=null;signature='';serial=-1;archive=plotted=null}
@@ -153,7 +153,7 @@ window.PrismNetwork=function({chart,client,read,root,make,btn,icon,label,format,
     }
     // The canonical raw log stays with TrafficChart. Drop this view's extra
     // buckets and hover references in the tray, miniature and expert views.
-    if(shellHidden||mini||document.hidden||root.hidden){
+    if(shellHidden||document.hidden||root.hidden){
       for(const m of metrics)if(m.plot)m.clear();
       archive=plotted=null;cursor=pinnedAt=null;signature='';
     }

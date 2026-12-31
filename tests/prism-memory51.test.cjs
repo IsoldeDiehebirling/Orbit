@@ -92,10 +92,10 @@ async function globe(browser,dark){
     const tray=await storage();
     assert.ok(idle-tray>1*mib&&Math.abs(tray-panel)<1.5*mib,'Tray should release map textures');
     await state(p,{});await restored(p,expected,'tray');
-    assert.deepEqual(await state(p,{compact:true}),[1,1],'Mini monitor should not keep the globe');
-    const mini=await storage();
-    assert.ok(idle-mini>1*mib&&Math.abs(mini-panel)<1.5*mib,'Mini monitor should release map textures');
-    await state(p,{});await restored(p,expected,'mini');
+    assert.deepEqual(await state(p,{hidden:true,lowMemory:true}),[1,1],'Low-memory mode should not keep the globe');
+    const lowMemory=await storage();
+    assert.ok(idle-lowMemory>1*mib&&Math.abs(lowMemory-panel)<1.5*mib,'Low-memory mode should release map textures');
+    await state(p,{});await restored(p,expected,'lowMemory');
     // Re-hide while texture promises from the previous restore are pending.
     await state(p,{hidden:true});await state(p,{});await state(p,{hidden:true});
     await p.waitForTimeout(450);
@@ -126,7 +126,7 @@ async function globe(browser,dark){
     assert.notEqual(await pixels(p),expected,'Rotation must work after idle release');
     await p.locator(canvas).press('Home');await restored(p,expected,'camera reset');
     assert.deepEqual(p.errors,[]);
-    return {dark,transfer,active,idle,panel,tray,mini,stable,resumed,routes,pixelSHA256:expected};
+    return {dark,transfer,active,idle,panel,tray,lowMemory,stable,resumed,routes,pixelSHA256:expected};
   }finally{await p.close()}
 }
 async function graph(browser){

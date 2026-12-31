@@ -5,17 +5,18 @@
   const $=id=>document.getElementById(id),host=window.chrome?.webview;
   if(window.OrbitDesktop)return;
   const actions=[
-    ['toggle','显示或隐藏星轨','compact','O'],
+    ['toggle','显示或隐藏星轨','expand','O'],
     ['search','快捷搜索','search','K'],
     ['profiles','代理与配置','stack','P'],
     ['connections','活动连接','list','J'],
     ['refresh','刷新当前线路','refresh','R']
   ];
   const switches=[
+    ['connectOnOpen','打开星轨时自动连接','恢复上次配置，无需开机自启。已有代理或隧道时跳过。'],
     ['launch','登录后启动星轨','仅为当前 Windows 账户开启。'],
     ['startMinimized','登录后收进托盘','手动打开星轨时仍显示主窗口。'],
     ['resumeLast','恢复上次的独立内核','打开星轨时加载上次配置，沿用订阅更新设置。'],
-    ['resumeProxy','登录时接管系统代理','全局及规则模式先检查 Cloudflare HTTPS，规则可能直连。已有代理或隧道时跳过。'],
+    ['resumeProxy','登录时接管系统代理','全局及规则模式先检查 Cloudflare HTTPS，规则可能直连。'],
     ['closeToTray','关闭窗口时保留托盘','点关闭按钮后内核继续运行。要完全退出，请使用托盘菜单。']
   ];
   const combos=[[3,'Ctrl + Alt'],[6,'Ctrl + Shift'],[7,'Ctrl + Alt + Shift']];
@@ -35,18 +36,18 @@
   const button=(id,copy,fn)=>{
     const el=make('button','',copy);el.type='button';el.id=id;el.onclick=fn;return el;
   };
-  const blank=()=>({launch:false,startMinimized:false,resumeLast:false,resumeProxy:false,closeToTray:false,modifiers:3,
+  const blank=()=>({launch:false,startMinimized:false,resumeLast:false,resumeProxy:false,connectOnOpen:false,closeToTray:false,modifiers:3,
     toggle:'',search:'',profiles:'',connections:'',refresh:''});
   const valid=value=>value&&typeof value==='object'&&switches.every(([key])=>typeof value[key]==='boolean')&&
     combos.some(([x])=>x===value.modifiers)&&(!value.startMinimized||value.launch)&&
-    (!value.resumeProxy||(value.launch&&value.resumeLast))&&
+    (!value.resumeProxy||(value.launch&&value.resumeLast))&&(!value.connectOnOpen||value.resumeLast)&&
     actions.every(([key])=>typeof value[key]==='string'&&/^[A-Z]?$/.test(value[key]));
   const eventTargets=new Set();
   let panel,caller,status,live,summary,loginNote,blocked,footer,save,cancel,close,grid,reset,applyPreset,retry,mods;
   const fields={};
   let attached=false,record=null,draft=null,dirty=false,saving=false,loading=false,reveal=false;
-  let sequence=0,pending=0,timer=0,parallel=false,testing=false,running=false,hidden=false,compact=false,full=false;
-  let activeEpoch=-1,stateId=-1;
+  let sequence=0,pending=0,timer=0,parallel=false,testing=false,running=false,hidden=false,full=false;
+  let activeEpoch=-1,stateId=-1,highlightOpen=false;
   function bind(el){
     if(!el||eventTargets.has(el))return;
     eventTargets.add(el);
@@ -54,7 +55,7 @@
     el.setAttribute('aria-controls','desktopDialog');
     if(el.id==='desktopSettings'&&!el.textContent.trim()){
       const info=make('span','dp-entry-text');
-      info.append(make('strong','','桌面与快捷键'),make('small','','登录启动、托盘、全局快捷键'));
+      info.append(make('strong','','桌面与快捷键'),make('small','','自动连接、登录启动、托盘与快捷键'));
       el.append(icon('screen'),info,icon('right'));
     }
     el.addEventListener('click',()=>open(el));
@@ -122,6 +123,7 @@
     });
     reset=button('dpReset','全部停用',()=>{for(const [key] of actions)draft[key]='';sync()});
     custom.append(applyPreset,reset);right.append(custom);
+    left.append(make('p','dp-footnote dp-login-help','带 --login 的桌面快捷方式沿用「登录时接管系统代理」设置。'));
     right.append(make('p','dp-footnote','星轨运行时可在其他应用中使用。刷新当前线路仅在独立内核运行时触发网络检测。'));
     grid.append(left,right);
     blocked=make('p','dp-alert');blocked.id='dpBlocked';
@@ -170,10 +172,10 @@
     fields.startMinimized.disabled=readOnly||!draft.launch;
     fields.resumeProxy.disabled=readOnly||!draft.launch||!draft.resumeLast;
     $('dph-resumeProxy').textContent=readOnly?'当前登录启动项无法使用。':
-      !draft.launch||!draft.resumeLast?'先开启登录启动和恢复上次的独立内核。':switches[3][2];
+      !draft.launch||!draft.resumeLast?'先开启登录启动和恢复上次的独立内核。':switches.find(([k])=>k==='resumeProxy')[2];
     for(const [key] of switches)fields[key].checked=draft[key];
     loginNote.textContent=record.login==='other'?'已有同名启动项，星轨会保留它。':
-      readOnly?'当前路径或账户无法管理登录启动。':switches[0][2];
+      readOnly?'当前路径或账户无法管理登录启动。':switches.find(([k])=>k==='launch')[2];
     mods.value=String(draft.modifiers);
     const prefix=combos.find(([id])=>draft.modifiers===id)[1];
     let total=0,firstDuplicate='';
@@ -226,6 +228,8 @@
   function edit(key,value){
     if(!record||loading||saving||!panel.open)return;
     draft[key]=value;
+    if(key==='connectOnOpen'&&value)draft.resumeLast=true;
+    if(!draft.resumeLast)draft.connectOnOpen=false;
     if(key==='launch'&&!value)draft.startMinimized=false;
     if(!draft.launch||!draft.resumeLast)draft.resumeProxy=false;
     sync();
@@ -289,14 +293,14 @@
       cancel.focus({preventScroll:true});
       if(typeof OrbitMotion!=='undefined')OrbitMotion.accent(cancel,'mint');
     }else{
-      const control=fields.launch.disabled?fields.resumeLast:fields.launch;
+      const control=highlightOpen?fields.connectOnOpen:fields.launch.disabled?fields.resumeLast:fields.launch;
       control.focus({preventScroll:true});
     }
   }
-  function open(from){
-    if(!host||testing||parallel||hidden||compact||full||panel?.open)return false;
+  function open(from,focusKey){
+    if(!host||testing||parallel||hidden||full||panel?.open)return false;
     if(document.querySelector('dialog[open]:not(#drawer),#observerDialog'))return false;
-    build();caller=from?.focus?from:document.activeElement;
+    build();caller=from?.focus?from:document.activeElement;highlightOpen=focusKey==='connectOnOpen';
     panel.showModal();$('dpViewport').scrollTop=0;
     cancel.textContent='取消';read();
     if(typeof OrbitMotion!=='undefined')OrbitMotion.play(panel,[{opacity:.6,translate:'0 6px'},{opacity:1,translate:'0 0'}],180);
@@ -315,10 +319,10 @@
       if((testing||parallel)&&panel?.open){panel.close();release()}
     }
     if(message.type==='windowState'){
-      hidden=!!message.hidden;compact=!!message.compact;full=!!message.fullscreen;
-      if((compact||full)&&panel?.open){panel.close();release()}
+      hidden=!!message.hidden;full=!!message.fullscreen;
+      if(full&&panel?.open){panel.close();release()}
     }
-    if(message.type==='desktopHotKey'&&!testing&&!parallel&&!compact&&!full&&!hidden&&
+    if(message.type==='desktopHotKey'&&!testing&&!parallel&&!full&&!hidden&&
        !document.querySelector('dialog[open],#observerDialog')){
       if(message.action==='search')$('openCommands')?.click();
       if(message.action==='refresh'&&running)$('refresh')?.click();

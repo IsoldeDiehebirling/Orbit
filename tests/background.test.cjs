@@ -31,8 +31,8 @@ function simulatedHost(noGL){
       data:{Error:'',MixedPort:7897,Node,GlobalSelection:Node,Regions,ActiveDelay:delays[index],Mode:'global',Tun:false}});
     emit({type:'exit',generation:epoch,result:{Valid:true,City,Lat,Lon,Country}});
   }
-  const state=(hidden,lowMemory,compact=false)=>emit({type:'windowState',hidden,lowMemory,maximized:false,
-    compact,pinned:false,fullscreen:false});
+  const state=(hidden,lowMemory)=>emit({type:'windowState',hidden,lowMemory,maximized:false,
+    fullscreen:false});
   const probe=(Status,restored=false,generation=epoch)=>emit({type:'probe',generation,restored,
     probe:{Port:7897,Status,Detail:Status==='Up'?'正常':'请求超时',Milliseconds:Status==='Up'?200:5000}});
   const tick=(ms=1000)=>{now+=ms};
@@ -128,16 +128,16 @@ async function run(browser,width,height,mode){
     assert.equal(surfaces.programs,0,'no retained program');
     assert.equal(surfaces.textures,0,'no retained textures');
   };
-  const windowState=async(hidden,low,expected=hidden&&low,compact=false)=>{
-    await p.evaluate(args=>bg.state(...args),[hidden,low,compact]);
+  const windowState=async(hidden,low,expected=hidden&&low)=>{
+    await p.evaluate(args=>bg.state(...args),[hidden,low]);
     await p.waitForFunction(on=>document.getElementById('shell').classList.contains('low-memory')===on,expected);
     if(hidden)assert.ok(await id('shell').evaluate(e=>e.classList.contains('paused')),'Earth paused while hidden');
     if(expected){
       await retiredEarth();
-      const charts=await p.locator('#mini canvas,#chart,#profileChart').evaluateAll(
+      const charts=await p.locator('#chart,#profileChart').evaluateAll(
         elements=>elements.map(c=>[c.width,c.height]));
-      assert.equal(charts.length,4);
-      assert.ok(charts.every(([w,h])=>w<=1&&h<=1),'mini, traffic and profile charts released');
+      assert.equal(charts.length,2);
+      assert.ok(charts.every(([w,h])=>w<=1&&h<=1),'traffic and profile charts released');
     }
   };
   const frames=()=>p.evaluate(()=>bg.draws.globe);
@@ -272,18 +272,14 @@ async function run(browser,width,height,mode){
     await windowState(true,false);await windowState(true,true);await windowState(false,false);
     assert.ok(await id('analyticsPage').isVisible());
     await retiredEarth();await click('overview');await enterProfessional(p);await waitEarth();
-    await windowState(false,false,false,true);await id('mini').waitFor({state:'visible'});
-    await windowState(true,false,false,true);await windowState(true,true,true,true);
+    await windowState(true,false);await windowState(true,true);
     await p.evaluate(()=>{bg.tick();bg.snapshot(1,[214,95]);bg.traffic(3*1048576,1048576)});
-    await windowState(false,false,false,true);
-    assert.equal(await text('miniNode'),'日本 02');assert.equal(await text('miniTo'),'约在东京');
-    assert.equal(await p.locator('#miniDown strong').textContent(),'3.00');
-    assert.ok(await p.locator('#mini canvas').evaluateAll(cs=>cs.length===2&&cs.every(c=>c.width>10&&c.height>2)));
     await retiredEarth();await windowState(false,false);await waitEarth();
+    assert.equal(await p.locator('#mini').count(),0);
     await checkVisible('日本 02','东京');
     await p.evaluate(()=>{bg.tick();bg.snapshot(0,[205,99])});
     await checkVisible('美国 03','洛杉矶');
-    console.log(mode,'Analysis and mini view resumed with the map still released');
+    console.log(mode,'Analysis and tray resumed after releasing the map');
 
     if(!flat){
       // Stall one image decode after the first GPU upload and invalidate the

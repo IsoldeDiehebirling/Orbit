@@ -254,6 +254,11 @@ namespace Orbit
                             new RoutingRules.Query(t.Host,t.Port,t.Process,t.Network,geo.Matches)):null;
                         after=temporary!=null?Decision(temporary,true,json):
                             rule?before:Preview(local,routes,t,geo,json);
+                        if(hasDraft&&after.source=="subscription"&&after.fallback&&after.kind=="direct"){
+                            object patch=RoutingRules.TestLocal(draft,
+                                new RoutingRules.Query(t.Host,t.Port,t.Process,t.Network,geo.Matches),true);
+                            if(patch!=null)after=Decision(patch,true,json);
+                        }
                     }
                     rows[i]=new Row(t.Line,"",before,after,covered);
                 }

@@ -812,7 +812,7 @@ window.PrismCenter=({root,client,post,make,btn,icon,label,model,action,notify,sc
     if(!m)return false;
     if(m.type==='windowState'){
       capable=m.center===true;canDns=m.localDns===true;
-      foreground=!m.hidden&&!m.compact&&!m.fullscreen;
+      foreground=!m.hidden&&!m.fullscreen;
       if(sheet.open&&(!capable||!foreground))dismiss(false);
       return false;
     }

@@ -800,7 +800,7 @@ window.PrismAppTraffic=({root,client,make,icon,label,post,schedule,action,canDia
   }
   function receive(m){
     if(m?.type==='windowState'){
-      enabled=m.appTraffic===true;canCenter=m.center===true;canInspect=m.localCheck===true;front=!m.hidden&&!m.compact&&!m.fullscreen;
+      enabled=m.appTraffic===true;canCenter=m.center===true;canInspect=m.localCheck===true;front=!m.hidden&&!m.fullscreen;
       if(pane.open&&!shown())dismiss(false);
       return false;
     }

@@ -203,7 +203,7 @@ const OrbitRefine=(()=>{
 
   function hints(){
     const tips={
-      openCommands:['快捷搜索','Ctrl K'],options:['设置','Ctrl ,'],compactToggle:['迷你监控','Ctrl M'],
+      openCommands:['快捷搜索','Ctrl K'],options:['设置','Ctrl ,'],
       openAtlas:['查看代理地区'],recenter:['回到航线'],expandMap:['在地图上选起点'],
       openFull:['全屏地球','F11'],atlasFull:[null,'F11'],refresh:['刷新通道状态','F5'],
       atlasCenter:['回到航线'],atlasNorth:['正北朝上'],atlasZoomIn:['放大'],atlasZoomOut:['缩小'],
@@ -306,7 +306,7 @@ const OrbitRefine=(()=>{
     const sections=[
       [document.body.classList.contains('prism-ready')?'专业视图':'主窗口',[
         ['快捷搜索功能、设置或节点','Ctrl','K'],['打开设置','Ctrl',','],['显示快捷键','Ctrl','/'],
-        ['全屏地图','F11'],['切换迷你监控','Ctrl','M'],['撤销提示中的操作','Ctrl','Z'],
+        ['全屏地图','F11'],['撤销提示中的操作','Ctrl','Z'],
         ['返回上一级面板','Alt','←']
       ]],
       ['节点列表',[
@@ -330,7 +330,6 @@ const OrbitRefine=(()=>{
     for(const [title,items] of sections){
       const group=el('dl');
       for(const [description,...values] of items){
-        if(parallel&&description==='切换迷你监控')continue;
         const name=el('dt','',description),keys=el('dd');
         for(const key of values)keys.append(el('kbd','',key));
         group.append(name,keys);

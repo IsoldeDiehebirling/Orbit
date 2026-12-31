@@ -76,7 +76,7 @@ async function ui(){
   await shot(p,'report');
   await copy.click();await p.waitForFunction(()=>testClipboard.length===1);
   const sent=await p.evaluate(()=>testClipboard[0]);
-  ok(sent.startsWith('星轨 7.1.9 · 诊断摘要\n系统仍使用其他代理'));
+  ok(sent.startsWith('星轨 7.3.9 · 诊断摘要\n系统仍使用其他代理'));
   ok(!sent.includes(secret)&&!sent.includes('7897')&&!sent.includes('17897'));
   await p.keyboard.press('Escape');ok(await p.locator('#pmCenter [data-key=showBrief]').isVisible(),'escape returns to diagnostic rows');
   await click('showBrief');await p.evaluate(()=>{window.rejectWrite=true});await copy.click();

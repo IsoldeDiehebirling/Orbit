@@ -16,7 +16,11 @@
     ['DOMAIN-WILDCARD',['域名通配符','*.example.org','用 * 匹配任意长度，用 ? 匹配一个字符。']],
     ['PROCESS-NAME-WILDCARD',['进程名通配符','Browser*.exe','支持 * 和 ?，仅填写文件名。']]
   ]);
-  const actions=new Map([['PROXY','所选代理'],['DIRECT','直连'],['REJECT','拒绝'],['REJECT-DROP','丢弃']]);
+  const fallback='FALLBACK-PROXY';
+  // Shared with the offline lab. Exact hosts only, never all githubusercontent.com.
+  const updateHosts=Object.freeze(['github.com','api.github.com','raw.githubusercontent.com',
+    'release-assets.githubusercontent.com','objects.githubusercontent.com','codeload.github.com']);
+  const actions=new Map([['PROXY','所选代理'],['DIRECT','直连'],['REJECT','拒绝'],['REJECT-DROP','丢弃'],[fallback,'兜底代理']]);
   const isIp=k=>k==='IP-CIDR'||k==='IP-CIDR6';
   const isDomain=k=>k==='DOMAIN'||k==='DOMAIN-SUFFIX';
   function trim(s){
@@ -67,6 +71,7 @@
     return ranges;
   }
   function inspect(kind,value,action,flag=''){
+    if(action===fallback&&kind!=='DOMAIN')return {error:'兜底代理只适用于完整域名。'};
     if(!kinds.has(kind)||!actions.has(action)||flag&&(!isIp(kind)||!['no-resolve','resolve'].includes(flag)))
       return {error:'请检查匹配条件和处理方式。'};
     if(!value)return {error:'请填写匹配内容。'};
@@ -168,7 +173,7 @@
         r.duplicate=true;r.note='与第 '+(seen.get(key)+1)+' 条重复';
       }else{
         seen.set(key,i);
-        const at=entries.findIndex((a,j)=>j<i&&covers(a,r));
+        const at=entries.findIndex((a,j)=>(j<i||r.action===fallback)&&a.action!==fallback&&covers(a,r));
         if(at!==-1)r.note='会被第 '+(at+1)+' 条先匹配';
         else if(isIp(r.kind)&&builtin.some(x=>x.six===(r.kind==='IP-CIDR6')&&r.bits.startsWith(x.bits)))
           r.note='内置直连优先';
@@ -237,7 +242,9 @@
           </div>
         </div>
         <div class="pre-editor">
-          <h3 id="preHeading"></h3>
+          <div class="pre-edit-head"><h3 id="preHeading"></h3>
+            <button type="button" id="prePreset" title="将 GitHub 与星轨更新的完整域名加入草稿，仅替代订阅的最终直连">+ GitHub 与更新</button>
+          </div>
           <div id="preOpaque" hidden>${icon('info',22)}<strong>保留原文</strong>
             <p>这个条件需要在文本框中编辑。其他规则可以移到它的前面或后面。</p></div>
           <div id="preFields">
@@ -283,7 +290,8 @@
       rules.isConnected&&c.dialog.contains(rules)&&!rules.disabled&&!rules.readOnly&&rules===document.getElementById('clientRules');
     const idle=()=>!c.inFlight&&!c.state.busy&&!c.state.operation&&!c.state.uncertain&&!c.state.fault;
     const stamp=()=>[c.state.epoch,c.state.profileId,c.id,c.profile?.revision,c.routeProfile?.id,c.routeProfile?.revision,
-      c.page,c.state.network.rules,rules.value];
+      c.page,c.state.network.rules,rules.value,c.state.mode,c.state.running,c.state.selected,
+      c.state.route?.at(-1),c.state.balanced,document.getElementById('clientRoutes')?.checked];
     const valid=()=>session&&eligible()&&stamp().every((v,i)=>v===session.stamp[i]);
     const current=()=>doc?.entries[index];
     const selected=()=>radios.querySelector(':checked').value;
@@ -329,7 +337,7 @@
       });
       const old=entries[exact],first=entries[before];
       action=action||old?.action||'PROXY';
-      if(!actions.has(action))return null;
+      if(!actions.has(action)||action===fallback)return null;
       const warnings=[];
       if(count>1)warnings.push('有 '+count+' 条同名规则，请检查顺序。');
       if(first&&before!==exact)warnings.push('第 '+(before+1)+' 条通配规则会先匹配（'+actions.get(first.action)+'）。请在编辑器中调整顺序。');
@@ -390,19 +398,44 @@
       else lines.splice(lines.length-(lines.at(-1)===''?1:0),0,raw);
       const error=limit(lines,doc.entries.length+(old?0:1));
       if(error)return {error};
-      const prior=doc.entries.findIndex((e,i)=>(index===-1||i<index)&&covers(e,r));
+      const prior=doc.entries.findIndex((e,i)=>i!==index&&(index===-1||i<index||r.action===fallback)&&e.action!==fallback&&covers(e,r));
       return {lines,prior};
     }
     function feedbackText(message,tone=''){
       feedback.textContent=message;feedback.dataset.tone=tone;
     }
+    function addPreset(){
+      if(!active()||dirty())return;
+      const missing=updateHosts.filter(host=>!doc.entries.some(r=>r.kind==='DOMAIN'&&r.key===host));
+      if(!missing.length){$('Hint').textContent='这组域名都已有完整规则，保留原设置。';return}
+      const lines=doc.lines.slice(),count=doc.entries.length;
+      lines.splice(lines.length-(lines.at(-1)===''?1:0),0,...missing.map(host=>'DOMAIN,'+host+','+fallback));
+      const error=limit(lines,count+missing.length);
+      if(error){$('Hint').dataset.warn='true';$('Hint').textContent=error;return}
+      change(lines,count);
+      $('Hint').textContent='已加入 '+missing.length+' 条草稿，保留已有规则。填入并保存后生效，可撤销。';
+    }
+    function describeFallback(){
+      const s=c.state,leaf=s.route?.at(-1);
+      if(!document.getElementById('clientRoutes')?.checked)return '未开启订阅分流，当前不会使用兜底代理。';
+      if(c.routeProfile?.routeInfo?.fallback!=='DIRECT')return '当前订阅没有以 MATCH,DIRECT 结尾，兜底代理不生效。';
+      if(s.mode!=='rule')return '请在规则模式下使用，其他模式跳过这些规则。';
+      if(!s.running||s.profileId!==c.routeProfile?.id||!s.selected||!leaf||s.balanced||s.automatic||s.pending||s.changedProfile)
+        return '主线尚未确认，请选择可用的代理节点并检查网络。';
+      if(['DIRECT','REJECT','REJECT-DROP'].includes(leaf))return '主线没有指向代理节点，请先切换线路。';
+      return '将使用所选主线。请在分流实验室查看哪些域名会命中。';
+    }
     function refresh(){
       const old=current(),pending=dirty(),blocked=!old?.kind||pending,opaque=old&&!old.kind;
       const count=doc.entries.length,duplicates=doc.entries.some(r=>r.duplicate),summary=limit(doc.lines,count);
       const k=kind.value,network=k==='NETWORK',ip=isIp(k);
+      $('Preset').disabled=pending;
+      const choice=radios.querySelector('input[value="FALLBACK-PROXY"]');
+      choice.parentElement.hidden=k!=='DOMAIN'&&!choice.checked;
       const [title,example,hint]=kinds.get(k);
       value.hidden=network;net.hidden=!network;flag.parentElement.hidden=!ip;
       value.placeholder=example;$('Help').textContent=hint;
+      if(choice.checked)$('Help').textContent='只替代订阅末尾的 MATCH,DIRECT。内置、本地和订阅的其他规则始终优先。';
       $('Label').htmlFor=network?net.id:value.id;$('Label').textContent=ip?'地址及前缀':network?'协议':'匹配内容';
       $('Undo').disabled=!undo.length||pending;$('Redo').disabled=!redo.length||pending;
       $('Up').disabled=blocked||index===0;$('Down').disabled=blocked||index>=count-1;
@@ -418,6 +451,7 @@
       $('Hint').dataset.warn=String(duplicates||!!summary);
       value.removeAttribute('aria-invalid');
       if(opaque)return;
+      if(choice.checked&&!pending&&!old?.note){feedbackText(describeFallback());return}
       if(!pending){
         feedbackText(old?.note||(!old?'新规则会排在列表末尾。':'按顺序匹配，命中一条即停止。'),old?.note?'warn':'');
         return;
@@ -554,6 +588,7 @@
     modal.onclose=()=>{if(!modal.open)discard()};
     $('Close').onclick=$('Cancel').onclick=close;finish.onclick=confirm;
     $('Undo').onclick=()=>history(undo,redo);$('Redo').onclick=()=>history(redo,undo);
+    $('Preset').onclick=addPreset;
     $('New').onclick=()=>{choose(-1,false);if(session)value.focus()};
     for(const choice of modal.querySelectorAll('.pre-start button'))choice.onclick=()=>{
       if(active()&&!dirty()){kind.value=choice.dataset.kind;refresh();value.focus()}
@@ -600,5 +635,5 @@
     document.addEventListener('visibilitychange',sync);
     sync();return {open,sync,dismiss,appPlan,validAppSeed};
   }
-  window.PrismRuleEdit={attach};
+  window.PrismRuleEdit={attach,updateHosts};
 })();

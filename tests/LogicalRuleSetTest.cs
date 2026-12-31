@@ -302,10 +302,45 @@ namespace Orbit
             Check(!Compile(doc).Usable,"one extra predicate record blocks the entire plan");
         }
 
+        private static void FallbackTier()
+        {
+            string[] hosts={"github.com","raw.githubusercontent.com","release-assets.githubusercontent.com",
+                "cdn.github.com","notgithub.com","github.com.intranet.test","localhost","127.0.0.1","192.168.0.10"};
+            const string patch="=github.com FALLBACK-PROXY\nDOMAIN,raw.githubusercontent.com,FALLBACK-PROXY\n=release-assets.githubusercontent.com FALLBACK-PROXY";
+            var plain=Compile(Doc(new Map(),"MATCH,DIRECT"));
+            Action<SubscriptionRoutes,string,string[]> verify=(routes,local,want)=>{
+                string[] plan=routes.Build(local);
+                Check(!plan.Any(s=>s.Contains("FALLBACK-PROXY")),"no private action in execution records");
+                using(var engine=new NativeRules(plan,null,null)){
+                    for(int i=0;i<hosts.Length;i++){
+                        string expected=i<want.Length?want[i]:i>=6?"DIRECT":routes.Fallback;
+                        var answer=Json.Deserialize<Map>(Json.Serialize(routes.Preview(local,hosts[i],443,"","TCP")));
+                        Check((bool)answer["certain"]&&(string)answer["action"]==(expected=="ORBIT"?"PROXY":expected),"preview "+hosts[i]);
+                        Check(Run(engine,hosts[i]).Action==expected,"native "+hosts[i]);
+                    }
+                }
+            };
+            verify(plain,patch,new[]{"ORBIT","ORBIT","ORBIT"});
+            verify(plain,patch+"\nDOMAIN-SUFFIX,github.com,REJECT\nDOMAIN-KEYWORD,raw,DIRECT",new[]{"REJECT","DIRECT","ORBIT","REJECT"});
+            verify(plain,"",new string[0]);
+            verify(Compile(Doc(new Map(),"MATCH,REJECT")),patch,new string[0]);
+            verify(Compile(Doc(new Map(),"MATCH,REJECT-DROP")),patch,new string[0]);
+            var nested=Doc(new Map{{"block",Set("domain","github.com")}},
+                "AND,((NETWORK,TCP),(RULE-SET,block)),REJECT","SUB-RULE,(DOMAIN,raw.githubusercontent.com),sub","MATCH,DIRECT");
+            nested["sub-rules"]=new Map{{"sub",new[]{"MATCH,REJECT-DROP"}}};
+            verify(Compile(nested),patch,new[]{"REJECT","REJECT-DROP","ORBIT"});
+            verify(Compile(Doc(new Map(),"DOMAIN,github.com,DIRECT","MATCH,DIRECT")),patch,new[]{"DIRECT","ORBIT","ORBIT"});
+            Check(RoutingRules.Build(patch).SequenceEqual(RoutingRules.Build("")),"without provider use normal default only");
+            Check(RoutingRules.IndexLines(patch)("Domain","github.com")==0,"do not misattribute a provider match");
+            foreach(string invalid in new[]{"github.com FALLBACK-PROXY","=localhost FALLBACK-PROXY","=foo.local FALLBACK-PROXY",
+                "DOMAIN-WILDCARD,*,FALLBACK-PROXY","DST-PORT,443,FALLBACK-PROXY","IP-CIDR,192.0.2.0/24,FALLBACK-PROXY",
+                patch+"\n=github.com DIRECT"})Reject<FormatException>(()=>RoutingRules.Build(invalid),"invalid fallback rule");
+        }
+
         public static int Main(string[] args)
         {
             try {
-                Branches();Addresses();Metadata(Path.GetFullPath(args[0]));PreviewMatrix();Framing();Indexes();
+                FallbackTier();Branches();Addresses();Metadata(Path.GetFullPath(args[0]));PreviewMatrix();Framing();Indexes();
                 Console.WriteLine("LogicalRuleSetTest PASS {0} checks, synthetic offline dispatch and preview.",checks);
                 return 0;
             } catch(Exception e) {Console.Error.WriteLine("After {0} checks: {1}",checks,e);return 1;}

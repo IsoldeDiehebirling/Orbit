@@ -252,6 +252,7 @@ async function run(browser,theme,width,height,full=false){
         {tun:{active:true}},{lanShare:{enabled:true}},{lease:'external'},{applied:{dns:'system'}}]){
         await patch({...cold(),...invalid});
         assert.ok(await id('sbSlot0').isDisabled());
+        if(invalid.applied?.dns==='system')assert.match(await id('standbyDialog').innerText(),/智能连接 → 自动切换/);
       }
       await patch({...cold(),lease:'off',applied:{dns:'cloudflare'}});
       await click('sbSlot0');await list(rows);await choices.nth(2).click();

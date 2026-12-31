@@ -151,6 +151,20 @@ check('https',sample({...rule,...ready({webMode:'rule',ruleReady:false})}),'unkn
 check('https',sample(ready({webAt:now-599999})),'good');
 check('https',sample(ready({webAt:now-600000})),'unknown');
 const connect=(extra={})=>inspect.connection({...state,...extra},now,true);
+for(const terminal of ['DIRECT','REJECT','REJECT-DROP']){
+  const label=terminal==='DIRECT'?'直连':'拒绝';
+  for(const choice of [{defaultTarget:terminal,defaultPath:[]},{defaultTarget:'group',defaultPath:['group',terminal]}]){
+    const fixture={...rule,...choice};
+    assert.equal(inspect.fallbackKind({...state,...fixture}),label);
+    assert.equal(connect(fixture).tone,'idle','a successful probe cannot prove the selected proxy works');
+    assert.match(connect(fixture).proof,new RegExp('默认'+label));
+    assert.equal(connect({...fixture,uncertain:true}).tone,'warn');
+    assert.equal(connect({...fixture,lease:'external'}).status,'其他代理生效');
+    assert.equal(connect({...fixture,...ready({webMode:'rule',ruleReady:true,webFailedAt:now-1})}).tone,'warn');
+    assert.equal(inspect.fallbackKind({...state,...fixture,mode:'global'}),'');
+    assert.equal(inspect.fallbackKind({...state,...fixture,defaultPath:['group','node']}),'');
+  }
+}
 assert.equal(connect().tone,'ok');
 assert.equal(connect({lease:'off'}).status,'系统代理已关闭');
 assert.equal(connect({lease:'external'}).tone,'warn');

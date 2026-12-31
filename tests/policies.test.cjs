@@ -55,7 +55,7 @@ function sample(){
     page.on('pageerror',e=>errors.push(e.message));
     await page.route('**/*',r=>{errors.push('Unexpected URL: '+r.request().url());return r.abort()});
     const html=read('index.html');
-    const css=['style','panels','mini','analytics','atlas','deep','compare','focus','connections','client','policies'].map(x=>read(x+'.css')).join('\n');
+    const css=['style','panels','analytics','atlas','deep','compare','focus','connections','client','policies'].map(x=>read(x+'.css')).join('\n');
     const icons=html.match(/<svg[^>]+class="symbols"[\s\S]*?<\/svg>/)[0];
     const top=html.match(/<header id="top"[\s\S]*?<\/header>/)[0].replace('class="active"','').replace('id="profilesNav"','id="profilesNav" class="active"');
     const body=html.slice(html.indexOf('<section id="profilesPage"'),html.indexOf('<section id="connectionsPage"'))

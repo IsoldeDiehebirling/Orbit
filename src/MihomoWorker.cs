@@ -31,10 +31,9 @@ namespace Orbit
 
         internal static string Executable {
             get {
+                // An optional sidecar belongs to this installation only.
+                // Never borrow an executable from a different desktop client.
                 string path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"mihomo","mihomo.exe");
-                if (!File.Exists(path))
-                    path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-                        "Clash Verge","verge-mihomo.exe");
                 var file=new FileInfo(path);
                 if (!file.Exists || file.Length!=46440448 || (file.Attributes&FileAttributes.ReparsePoint)!=0 ||
                     (file.Directory.Attributes&FileAttributes.ReparsePoint)!=0) throw new IOException();

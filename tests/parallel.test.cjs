@@ -57,7 +57,7 @@ async function parallel(browser,theme,[width,height],index){
   assert.equal(await id('launchStatus').textContent(),'并行只读');
   assert.match(await id('leaseStatus').innerText(),/并行只读/);
   assert.equal(await p.locator('.launch-actions button:visible').first().getAttribute('id'),'launchObserver');
-  for(const name of ['compactToggle','connectionsNav','analyticsNav','channelDetail','todayTraffic','serviceOpen','refresh'])
+  for(const name of ['connectionsNav','analyticsNav','channelDetail','todayTraffic','serviceOpen','refresh'])
     assert(await id(name).isHidden(),name);
   assert.deepEqual(await p.locator('#ppRail nav button:visible').evaluateAll(rows=>rows.map(r=>r.id)),
     ['ppOverview','profilesNav','atlasNav','nodesNav','logNav']);
@@ -131,7 +131,7 @@ async function normal(browser){
   assert.equal(await id('routeOwnership').getAttribute('data-lease'),'external');
   assert.deepEqual(await p.locator('.launch-actions button:visible').evaluateAll(nodes=>nodes.map(n=>n.id)),['launchObserver','launchStars']);
   await click('launchMain');assert(await id('policyDialog').isVisible());await p.keyboard.press('Escape');
-  assert(await id('connectionsNav').isVisible());assert(await id('compactToggle').isVisible());
+  assert(await id('connectionsNav').isVisible());assert.equal(await p.locator('#compactToggle').count(),0);
   await click('profilesNav');assert(await id('emptyControls').isVisible());
   assert.equal(await p.locator('.cl-examples button:visible').first().getAttribute('id'),'emptySample');
   assert.match(await id('clientBanner').innerText(),/未安装独立内核/);

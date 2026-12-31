@@ -102,11 +102,11 @@ window.OrbitOverview43=(()=>{
     text(el,value);
     if(el.dataset.tone!==tone)el.dataset.tone=tone;
   }
-  function sync({client:s,observer,snapshot,probe,mainPage,hidden,mini}={}){
+  function sync({client:s,observer,snapshot,probe,mainPage,hidden}={}){
     const eligible=!!s?.running&&s.engine==='native'&&Number.isSafeInteger(s.epoch)&&!s.testing&&!s.parallel;
     // The observer temporarily borrows the globe and may close between host
     // messages. Do not leave the navigation disabled until the next snapshot.
-    const show=eligible&&!hidden&&!mini&&(!mainPage||mainPage==='overview');
+    const show=eligible&&!hidden&&(!mainPage||mainPage==='overview');
     if(show&&!ui)install();
     if(!ui)return;
     const changed=epoch!==s?.epoch||profile!==s?.profileId||selected!==s?.selected||mode!==s?.mode;

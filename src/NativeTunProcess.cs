@@ -21,7 +21,7 @@ namespace Orbit
 
     internal sealed partial class NativeTunProcess : ITunCommand
     {
-        internal const string ProgramHash="AD0FC864D8D56A176DD5ACDBA10211DCC3C28D849C074155F9F4A29E6AEDC85E";
+        internal const string ProgramHash="D8E6AC7802BA36EE12D432E46FDB97C6B15F479EA80D96CF6AB7EA6933D23CA1";
         internal const string WintunHash="E5DA8447DC2C320EDC0FC52FA01885C103DE8C118481F683643CACC3220DAFCE";
         private static readonly string Folder=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"tun");
         private readonly BlockingCollection<string> lines=new BlockingCollection<string>(8);

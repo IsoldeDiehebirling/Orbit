@@ -335,7 +335,7 @@ window.PrismProfileCompare=({root,make,icon,client,model,action,post,schedule})=
   }
   function receive(m){
     if(m?.type==='windowState'){
-      capable=m.profileCompare===true;foreground=!m.hidden&&!m.compact&&!m.fullscreen;
+      capable=m.profileCompare===true;foreground=!m.hidden&&!m.fullscreen;
       if(sheet.open&&!active())dismiss(false);
       return false;
     }

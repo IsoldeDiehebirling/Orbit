@@ -37,7 +37,7 @@
 
 /* A second, read-only instance never queries the main instance's engine,
    proxy, configuration or traffic. Keep those controls out of the tab order. */
-body[data-parallel] :is(#connectionsNav,#analyticsNav,#compactToggle,#channelDetail,#todayTraffic),
+body[data-parallel] :is(#connectionsNav,#analyticsNav,#channelDetail,#todayTraffic),
 body[data-parallel] #profilesPage :is(.cl-library,.cl-head .cl-actions){display:none}
 #routeOwnership[data-lease=parallel]{--owner-fg:var(--cyan)}
 body[data-parallel] #launchTitle{line-height:1.36}

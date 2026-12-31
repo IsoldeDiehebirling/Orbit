@@ -496,8 +496,8 @@ async function layout(b){
   await p.emulateMedia({forcedColors:'active',reducedMotion:'reduce'});
   assert.equal(await pane.evaluate(el=>getComputedStyle(el).animationName),'none');
   await at('.at-footer button').click();assert(await at('#at-scope').isVisible());
-  await enabled(p,{compact:true});assert(!await pane.isVisible());
-  await enabled(p);await click(p,api);await enabled(p,{appTraffic:false});
+  await enabled(p,{fullscreen:true});assert(!await pane.isVisible());
+  await enabled(p);await p.keyboard.press('Control+4');await click(p,api);await enabled(p,{appTraffic:false});
   assert(!await pane.isVisible());
   await enabled(p);await click(p,api);
   await p.evaluate(()=>{qa.s.testing=true;qa.update()});
