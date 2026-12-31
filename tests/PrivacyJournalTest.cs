@@ -54,10 +54,10 @@ namespace Orbit
             j.ReadAll();j.ReadAll();j=open();
             Check(Get(j).All(r=>(bool)r["read"]),"all read durable");
             j.Clear();j=open();Check(j.Items().Length==0,"clear durable");
-            var keys="enabled disabled paused changedIP resumed unknown gateError review accepted offline recovered changed failed available installed updateFailed guardAdded guardRemoved watchChanged watchRestored".Split(' ');
+            var keys="enabled disabled paused changedIP resumed unknown gateError review accepted offline recovered changed failed available installed updateFailed guardAdded guardRemoved watchChanged watchRestored savedApps forgotApps restoreHeld restorePending restoreFailed".Split(' ');
             foreach(string key in keys){Check(j.Add(key),"known "+key);++now;}
             rows=Get(open());
-            Check(rows.Length==20,"20 templates");
+            Check(rows.Length==25,"25 templates");
             foreach(var row in rows){
                 Check(row.Count==6 && new[]{"id","time","kind","title","body","read"}.All(row.ContainsKey),"exact schema");
                 Check(new[]{"system","update","network","privacy"}.Contains(row["kind"]),"kind");

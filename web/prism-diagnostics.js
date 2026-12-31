@@ -454,7 +454,7 @@ window.PrismHandoffSummary=(()=>{
       const text=!live&&style==='good'?'待核实':details.get(id)||tones.get(style);
       return {id,title,text,tone:style};
     });
-    const text=['星轨 7.3.9 · 诊断摘要',conclusion,reason,'',...items.map(x=>x.title+'　'+x.text),'',
+    const text=['星轨 7.4.9 · 诊断摘要',conclusion,reason,'',...items.map(x=>x.title+'　'+x.text),'',
       '仅反映检查时的状态，未验证所有应用的实际出口。'].join('\n');
     return {title:conclusion,reason,items,tone,text,live};
   };

@@ -115,6 +115,34 @@ body[data-prism-theme="dark"] #prismRuleEdit{color-scheme:dark}
   & .pre-edit-head{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
   & #prePreset{padding:0 9px;font-size:13px;height:28px;color:var(--re-blue);background:var(--re-tint)}
   & #prePreset:hover:enabled{background:var(--re-press)}
+  & #preApps,& #preAppBack,& #preAppRead,& #preAppBrowse{
+    color:var(--re-blue);font-size:13px;border-radius:10px;padding:0 9px;height:29px;background:var(--re-tint)}
+  & #preApps{margin-left:auto}
+  & .pre-main:has(#preAppPane:not([hidden])) :is(.pre-tools,.pre-start,#preNew){display:none}
+  & .pre-main:has(#preAppPane:not([hidden])):has(#preEmpty:not([hidden])){
+    grid-template-columns:minmax(0,570px);justify-content:center;
+    & .pre-left{display:none}
+  }
+  & #preAppPane{gap:13px}
+  & #preAppPane p{overflow-wrap:anywhere;font-size:13px;line-height:1.52;color:var(--re-sub)}
+  & #preAppPane :is(.pre-app-pick,.pre-app-fetch,#preAppActions){display:flex;gap:9px;align-items:center}
+  & #preAppSelect{flex:1;text-overflow:ellipsis;font-size:14px}
+  & #preAppBrowse{height:38px;padding-inline:12px}
+  & #preAppRead{height:26px;font-size:12.5px}
+  & :is(#preApps,#preAppRead,#preAppBrowse,#preAppBack):enabled:hover{background:var(--re-press)}
+  & #preAppActions{gap:3px;padding:4px;background:var(--re-field);border-radius:13px}
+  & #preAppActions button{color:var(--re-sub);flex:1;font-size:14px;padding:0 6px}
+  & #preAppActions button[aria-pressed=true]{background:light-dark(white,#596477);color:var(--re-ink);font-weight:620;
+    box-shadow:0 1px 4px #081a4024,inset 0 1px 0 #ffffff15}
+  & #preAppActions button[aria-pressed=true][data-policy=REJECT]{color:var(--re-red)}
+  & #preAppActions button[aria-pressed=false]:enabled:hover{color:var(--re-blue)}
+  & #preAppReview{min-height:40px;color:var(--re-ink);unicode-bidi:isolate}
+  & #preAppReview[data-warn=true]{color:var(--re-warn)}
+  & .pre-app-scope{border-top:1px solid var(--re-line);padding-top:10px;display:grid;gap:5px}
+  & #preAppMode{color:var(--re-ink);font-weight:530}
+  & #preAppStage{margin-top:auto;min-height:36px;background:var(--re-tint);color:var(--re-blue)}
+  & #preAppStage:hover:enabled{background:var(--re-press)}
+  & #preAppPane>*{flex-shrink:0}
   & #preOpaque{position:static;flex:1;align-self:center;max-width:270px}
   & #preFields{display:flex;flex:1;flex-direction:column;gap:19px}
   & .pre-type,& #preLabel,& #preActionLabel{display:block;color:var(--re-sub);font-size:13px;font-weight:560}
@@ -162,6 +190,9 @@ body[data-prism-theme="dark"] #prismRuleEdit{color-scheme:dark}
 @media(max-height:550px){
   #prismRuleEdit{
     & .pre-editor,& #preFields{gap:8px}
+    & #preAppPane{gap:7px}
+    & #preAppPane p{font-size:12px}
+    & #preAppReview{min-height:19px}
     & #preValue,& #preNetwork,& #preKind,& #preStage{height:33px}
     & #preHelp,& #preActions,& #preValue,& #preNetwork{margin-top:3px}
     & #preActions label{min-height:27px}
@@ -172,6 +203,8 @@ body[data-prism-theme="dark"] #prismRuleEdit{color-scheme:dark}
     --re-pad:10px;--re-side:12px;
     & .pre-main{display:flex;flex-direction:column;overflow:auto;overscroll-behavior:contain}
     & .pre-left{flex:none;height:clamp(240px,36vh,330px)}
+    & .pre-main:has(#preAppPane:not([hidden])) .pre-left{display:none}
+    & #preAppPane{flex:1;min-height:min-content}
     & #preEmpty svg{display:none}
     & .pre-editor{flex:none}
     & .pre-head h2{font-size:16px}
@@ -189,7 +222,7 @@ body[data-prism-theme="dark"] #prismRuleEdit{color-scheme:dark}
     & :is(button,input,select,.pre-editor,.pre-left,#preActions label){border:1px solid ButtonText}
     & input[type=checkbox]{appearance:auto;width:18px;height:18px}
     & input[type=checkbox]::before{display:none}
-    & #preActions label:has(input:checked),& #preList [aria-selected=true]{outline:2px solid Highlight;outline-offset:-3px}
+    & #preActions label:has(input:checked),& #preList [aria-selected=true],& #preAppActions button[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-3px}
     & :is(button,input,select):disabled{opacity:1;color:GrayText;border-color:GrayText}
   }
 }

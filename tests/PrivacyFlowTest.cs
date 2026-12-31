@@ -48,12 +48,13 @@ namespace Orbit
             var other=new IPEndPoint(IPAddress.Loopback,40001);
             var unknown=new IPEndPoint(IPAddress.Loopback,40002);
             var foreign=new IPEndPoint(IPAddress.IPv6Loopback,40003);
-            const string dst="local.invalid";
+            const string dst="local.invalid",alt="alternate.invalid";
             var profile=new OrbitProfile{Id=Guid.NewGuid().ToString("N"),Name="Offline",Selected="Fixture",
                 Content="proxies:\n  - { name: Fixture, type: socks5, server: 127.0.0.1, port: 12345 }\n"+
                 "  - { name: Backup, type: http, server: 127.0.0.1, port: 12346 }\n"+
-                "proxy-groups:\n  - { name: Group, type: select, proxies: [Fixture, DIRECT] }\n"};
+                "proxy-groups:\n  - { name: Group, type: select, proxies: [Fixture, DIRECT] }\nrules:\n - DOMAIN,alternate.invalid,Backup\n - MATCH,DIRECT\n"};
             var options=new PlanOptions{Mode="rule",Dns="system",Rules="local.invalid DIRECT\nblocked.invalid REJECT"};
+            options.UseProvider(profile.Id,true);
             var plan=new EnginePlan(profile,new NodeList(profile),options,true);
             PrivacyFlow.Fixture=p=>p==app?file.ToLowerInvariant():p==other?@"C:\Other\Reader.exe":p==unknown?null:"";
             using(var rt=new NativeRuntime())
@@ -62,15 +63,22 @@ namespace Orbit
                 Check(stamp>=0,"leaf stamp");
                 Check(await e.FlowTarget(dst,app,true)=="DIRECT","ordinary before consent");
                 Check(await e.FlowTarget(dst,other,true)=="DIRECT","ordinary same basename");
-                Check(e.FixtureCount==2,"old flows");
+                Check(await e.FlowTarget(alt,unknown,true)=="Backup","unrestricted route before consent");
+                Check(e.FixtureCount==3,"old flows");
                 PrivacyFlow.Configure(paths,null,-1,null,null);
-                Check(e.FixtureCount==1,"only selected prior TCP closed");
+                Check(e.FixtureCount==1,"selected and unattributed old flows closed");
+                Check(await e.FlowTarget(alt,unknown)=="BLOCK","paused unknown alternate exit");
+                Check(await e.FlowTarget(alt,other)=="Backup","paused other app keeps alternate exit");
                 Check(await e.FlowTarget(dst,app)=="BLOCK","pause");
                 Check(await e.FlowTarget(dst,unknown)=="BLOCK","unknown direct refused");
                 Check(await e.FlowTarget(dst,foreign)=="DIRECT","other account");
                 Check(await e.FlowTarget(dst,other)=="DIRECT","other path");
                 Check(await e.FlowTarget(dst,null)=="DIRECT","internal sentinel");
                 PrivacyFlow.Configure(paths,e,stamp,"Fixture","rule");
+                Check(await e.FlowTarget(alt,unknown)=="BLOCK","unknown cannot use alternate exit");
+                Check(await e.FlowTarget(alt,app)=="Fixture","protected uses verified leaf");
+                Check(await e.FlowTarget(alt,other)=="Backup","other app retains alternate exit");
+                Check(await e.FlowTarget(alt,foreign)=="Backup","other user retains alternate exit");
                 Check(await e.FlowTarget("blocked.invalid",app)=="BLOCK","explicit reject retained");
                 Check(await e.FlowTarget(dst,app,true)=="Fixture","fixed leaf replaces DIRECT");
                 Check(await e.FlowTarget("192.168.44.8",app)=="BLOCK","no private IP sent upstream");
@@ -92,6 +100,16 @@ namespace Orbit
                 Check(await e.FlowTarget(dst,app)=="BLOCK","old revision invalidated");
                 PrivacyFlow.Configure(paths,e,e.StandbyStamp("Fixture","rule"),"Backup","rule");
                 Check(await e.FlowTarget(dst,app)=="BLOCK","wrong leaf");
+                Check(await e.FlowTarget(alt,unknown)=="BLOCK","unbound unknown blocked");
+                Check(await e.FlowTarget(alt,other)=="Backup","unbound unrelated app preserved");
+                bool approved=true;
+                PrivacyFlow.Configure(paths,e,e.StandbyStamp("Fixture","rule"),"Fixture","rule",()=>approved);
+                Check(await e.FlowTarget(alt,app)=="Fixture","live callback approves bound route");
+                approved=false;
+                Check(await e.FlowTarget(alt,app)=="BLOCK","revoked callback denies new flow");
+                Check(await e.FlowTarget(alt,other)=="Backup","revoked callback leaves unrelated routes");
+                approved=true;
+                Check(await e.FlowTarget(alt,app,false,()=>approved=false)=="STALE","callback revoked in flight");
                 for(int i=0;i<40;i++){
                     PrivacyFlow.Configure(paths,e,e.StandbyStamp("Fixture","rule"),"Fixture","rule");
                     Check(await e.FlowTarget(dst,app,true)=="Fixture","bind");
@@ -106,11 +124,22 @@ namespace Orbit
                 Check(await e.FlowTarget(dst,other,false,()=>PrivacyFlow.Configure(paths,null,0,null,null))=="DIRECT","unselected can complete pause");
                 PrivacyFlow.Configure(new string[0],null,-1,null,null);
                 Check(await e.FlowTarget(dst,unknown)=="DIRECT","default unchanged");
+                Check(await e.FlowTarget(alt,unknown,false,()=>PrivacyFlow.Configure(paths,null,0,null,null))=="STALE","unknown alternate in flight before pause");
+                PrivacyFlow.Configure(new string[0],null,-1,null,null);
+                Check(await e.FlowTarget(alt,unknown,false,()=>PrivacyFlow.Configure(paths,e,e.StandbyStamp("Fixture","rule"),"Fixture","rule"))=="STALE","unknown alternate in flight before grant");
+                Check(await e.FlowTarget(alt,other,false,()=>PrivacyFlow.Configure(paths,null,0,null,null))=="Backup","other app retains route across generation");
+                Check(await e.FlowTarget(alt,other,false,()=>{
+                    PrivacyFlow.Fixture=p=>null;
+                    PrivacyFlow.Configure(paths,e,e.StandbyStamp("Fixture","rule"),"Fixture","rule");
+                })=="STALE","owner unavailable at revalidation");
+                PrivacyFlow.Configure(new string[0],null,-1,null,null);
+                Check(await e.FlowTarget(alt,unknown)=="Backup","revocation restores independent routes");
             }
         }
         public static void Main()
         {
-            Run().GetAwaiter().GetResult();
+            try{Run().GetAwaiter().GetResult();}
+            catch(Exception ex){Console.Error.WriteLine(ex.GetType().Name+" "+ex.Message);Environment.ExitCode=1;return;}
             Console.WriteLine("PASS PrivacyFlow: "+count+" checks, simulated per-user socket ownership, real native routing, no listener or external requests.");
         }
     }

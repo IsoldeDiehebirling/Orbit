@@ -10,9 +10,10 @@ using System.Windows.Forms;
 namespace Orbit {
     internal class NativeEngine {}
     internal static class PrivacyFlow {
-        internal static bool allowed;
-        internal static void Configure(string[] paths,NativeEngine engine,long revision,string name,string mode){
-            allowed=paths.Length>0&&engine!=null;
+        internal static Func<bool> guard;
+        internal static bool allowed{get{return guard!=null&&guard();}}
+        internal static void Configure(string[] paths,NativeEngine engine,long revision,string name,string mode,Func<bool> valid=null){
+            guard=paths.Length>0&&engine!=null?valid:null;
         }
     }
     internal sealed class PrivacyGate {
@@ -40,12 +41,27 @@ namespace Orbit {
     internal static class ShellBridge {
         internal static string Text(Dictionary<string,object>d,string k){return d.ContainsKey(k)?d[k] as string:"";}
     }
+    internal class PrivacyPreferences {
+        internal bool valid=true,canClear=true,stored=true;
+        internal PrivacyPreferences(string root){}
+        internal bool Exists{get{return stored;}}
+        internal string[] Load(out int s,out bool n){
+            s=600;n=false;if(!valid)throw new System.IO.InvalidDataException();
+            return stored?new[]{"mock-A","mock-B"}:new string[0];
+        }
+        internal bool Save(string[] paths,int interval,bool notice){return stored=true;}
+        internal bool Clear(){if(!canClear)return false;stored=false;return true;}
+    }
     internal class MockController {
+        internal bool locked;internal int localReads;
+        internal void PrivacyStandby74(bool value){locked=value;}
         internal string path="r1",address="192.0.2.15";
         internal TaskCompletionSource<string> slow;
         internal int count;internal bool race;
-        internal string PrivacyPath(out int port){port=17897;return path;}
-        internal bool PrivacyBinding(string p,out NativeEngine e,out long stamp,out string selected,out string mode){
+        internal string PrivacyPath(out int port){++localReads;port=17897;return path;}
+        internal int generation;
+        internal bool PrivacyBinding(string p,out NativeEngine e,out long stamp,out string selected,out string mode,out Func<bool> valid){
+            int start=generation;valid=()=>generation==start;
             e=new NativeEngine();stamp=3;selected="test";mode="rule";return !race&&path==p;
         }
         internal Task<string> PrivacySample(string p,CancellationToken t){
@@ -85,6 +101,13 @@ namespace Orbit {
             Assert(PrivacyGate.hold&&!PrivacyFlow.allowed,"hold until confirmation");
             Consent();Assert(!PrivacyGate.hold&&PrivacyFlow.allowed,"grant pair");
             Tick73();WaitFor(()=>!work73);Assert(controller.count==1,"interval guard");
+            ++controller.generation;
+            Assert(!PrivacyFlow.allowed,"network generation invalidated before host clock");
+            Tick73();WaitFor(()=>!work73);
+            Assert(PrivacyGate.hold&&!watch73.Allow,"invalid generation enters hold");
+            Pulse();Assert(watch73.Allow&&PrivacyFlow.allowed,"verified network can bind again");
+            Interlocked.Increment(ref networkEvent74);
+            Assert(!PrivacyFlow.allowed,"network notification before UI dispatch");
             Reset73(false);Assert(PrivacyGate.hold&&!PrivacyFlow.allowed,"wifi interrupted");
             Pulse();Assert(watch73.Allow&&!PrivacyGate.hold&&PrivacyFlow.allowed,"same path and IP auto-resume");
             controller.address="192.0.2.16";Pulse();
@@ -128,6 +151,25 @@ namespace Orbit {
                 w.Observe("y","2001:db8::2",2);Assert(w.Phase=="changed"&&!w.Accept(id,"y",3),"old revision rejected");
                 w.Observe("x","2001:db8::1",4);Assert(w.Allow,"v6 same path");
             }
+            controller.slow=null;controller.path="r1";controller.race=false;
+            saved74=new PrivacyPreferences("");
+            admin73=false;RestoreApps74();WaitFor(()=>!loading74);
+            Assert(hasSaved74&&!watch73.Enabled&&!controller.locked&&restore74=="permission","no elevation or hidden protection");
+            admin73=true;saved74.valid=false;RestoreApps74();WaitFor(()=>!loading74);
+            Assert(!watch73.Enabled&&restore74=="failed"&&!PrivacyGate.active&&!controller.locked,"changed binary denied");
+            exitPending=true;saved74.valid=true;RestoreApps74();WaitFor(()=>!loading74&&!work73);exitPending=false;
+            Assert(watch73.Phase=="first"&&interval73==600&&!notice73&&controller.locked,"wait fresh consent, suppress standby");
+            Assert(clients73.Count==2&&PrivacyGate.active&&PrivacyGate.hold&&!PrivacyFlow.allowed,"held before first approval");
+            Consent();Assert(!PrivacyGate.hold&&PrivacyFlow.allowed&&restore74=="","confirmation accepted");
+            saved74.canClear=false;Assert(!Forget74()&&hasSaved74,"failed revocation honest");
+            saved74.canClear=true;Assert(Forget74()&&!hasSaved74&&controller.locked&&PrivacyGate.active,"forget only future");
+            Stop73();Assert(!controller.locked&&!PrivacyGate.active,"standby available after release");
+            RestoreApps74();WaitFor(()=>!loading74);Assert(!watch73.Enabled,"revoked stays off");
+            watch73.Enable();Pulse();Consent();int idle=controller.localReads;
+            for(int i=0;i<30;i++)Tick73();
+            Assert(controller.localReads==idle,"monitor-only idle checks coalesced");
+            Reset73(false);Pulse();Assert(controller.localReads>idle&&watch73.Allow,"change interrupts idle");
+            Stop73();
             Dispose73();tray.Dispose();view.Dispose();
             Console.WriteLine("PASS {0} C recovery host checks. Real watch, timer logic and native shell coordinator, fake transport, gate and notification journal.",checks);
         }

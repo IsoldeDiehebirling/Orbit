@@ -37,6 +37,20 @@ const safe=async p=>{
   await control(p,'accept').click();await call(p,'accept','r42');
   await sync(p,ok);await p.locator('.pv-view').evaluate(el=>el.scrollTop=0);
   await safe(p);await shot(p,'privacy73-ok');
+  await control(p,'saveApps').click();await call(p,'saveApps');
+  await sync(p,{...ok,saved:true});assert(await control(p,'add').isDisabled());assert(await control(p,'interval-30').isDisabled());
+  assert(await control(p,'notice').isDisabled());await control(p,'forgetApps').click();await call(p,'forgetApps');
+  await sync(p,{...ok,saved:true,restoring:true});assert.equal(await p.locator('.pv-view button:enabled').count(),0);
+  for(const startup of ['failed','permission']){
+    await sync(p,{...ok,saved:true,startup,armed:false,apps:[],enabled:false});
+    assert.match(await p.locator('.pv-hero h3').innerText(),/未生效/);
+    assert.equal(await p.locator('.pv-brief').innerText(),'需检查');
+    assert(await control(p,'forgetApps').isEnabled());
+  }
+  await sync(p,{...ok,baseline:'',apps:[{id:'x',name:'Claude.exe'},{id:'y',name:'msedge.exe'}],saved:true,startup:'held',paused:true,phase:'first'});
+  assert.equal(await p.locator('.pv-brief').innerText(),'已暂停');
+  await safe(p);await shot(p,'privacy74-held');
+  await sync(p,ok);
   for(const [button,action,id] of [['probe','probe'],['add','add'],['remove-app1','remove','app1'],['interval-30','interval','30'],['notice','notice'],['disable','disable']]){
     await control(p,button).click();await call(p,action,id);
   }

@@ -19,11 +19,12 @@ namespace Orbit
             private readonly HashSet<string> files=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             internal readonly object Token=new object();
             internal readonly NativeEngine Engine;
+            internal readonly Func<bool> Valid;
             internal readonly long Revision;
             internal readonly string Name,Mode;
-            internal Rule(string[] paths,NativeEngine engine,long revision,string name,string mode,Rule before)
+            internal Rule(string[] paths,NativeEngine engine,long revision,string name,string mode,Rule before,Func<bool> valid=null)
             {
-                Engine=engine;Revision=revision;Name=name;Mode=mode;
+                Engine=engine;Revision=revision;Name=name;Mode=mode;Valid=valid;
                 foreach(string path in paths){
                     Client match;
                     if(before==null||!before.clients.TryGetValue(path,out match))match=new Client();
@@ -41,7 +42,7 @@ namespace Orbit
             internal bool Bound(NativeEngine engine)
             {
                 return engine!=null&&engine==Engine&&Revision>=0&&(Mode=="rule"||Mode=="global")&&
-                    engine.StandbyStamp(Name,Mode)==Revision;
+                    engine.StandbyStamp(Name,Mode)==Revision&&(Valid==null||Valid());
             }
         }
         private static readonly object sync=new object();
@@ -52,11 +53,11 @@ namespace Orbit
         {
             lock(sync){instances.RemoveAll(w=>!w.IsAlive);instances.Add(new WeakReference(e));}
         }
-        internal static void Configure(string[] paths,NativeEngine engine,long revision,string name,string mode)
+        internal static void Configure(string[] paths,NativeEngine engine,long revision,string name,string mode,Func<bool> valid=null)
         {
             NativeEngine[] targets;
             lock(sync){
-                var next=paths==null||paths.Length==0?null:new Rule(paths,engine,revision,name,mode,rule);
+                var next=paths==null||paths.Length==0?null:new Rule(paths,engine,revision,name,mode,rule,valid);
                 Volatile.Write(ref rule,next);
                 if(next==null)return;
                 targets=instances.Select(w=>w.Target as NativeEngine).Where(e=>e!=null).ToArray();
@@ -92,7 +93,8 @@ namespace Orbit
                 if(transport!="tcp"||PrivacyPeer==null||active==null)return false;
                 if(active.Includes(Guarded))return true;
                 if(!active.MayInclude(application))return false;
-                return active.Resolve(PrivacyFlow.Image(PrivacyPeer,engine.port))!=null;
+                string image=PrivacyFlow.Image(PrivacyPeer,engine.port);
+                return image==null||active.Resolve(image)!=null;
             }
         }
         internal void RevokePrivacyFlows()
@@ -122,9 +124,9 @@ namespace Orbit
                 if(to.Guarded!=null)return false;
                 string image=PrivacyFlow.Image(to.PrivacyPeer,port);
                 if(current.Resolve(image)!=null||PrivacyFlow.Current!=current)return false;
-                return image!=null||to.Node!=null;
+                return image!=null;
             }
-            if(to.Guarded==null)return !to.Unknown73||to.Node!=null;
+            if(to.Guarded==null)return !to.Unknown73;
             return current.Includes(to.Guarded)&&current.Bound(this)&&to.Node!=null&&
                    to.Revision==current.Revision&&to.Name==current.Name;
         }

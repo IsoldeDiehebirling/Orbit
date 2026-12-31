@@ -200,7 +200,7 @@ try {
     Invoke-OrbitTest 'RuleLabTest' $backend ($backendOptions+@('/main:Orbit.RuleLabTest'))
     Invoke-OrbitTest 'UdpCheckTest' $backend $backendOptions
     Invoke-OrbitTest 'NetworkRecoveryTest' $backend ($backendOptions+@('/main:Orbit.NetworkRecoveryTest',"$PSScriptRoot\ProxyLeaseTest.cs"))
-    Invoke-OrbitTest 'StandbyTest' $backend ($backendOptions+@('/define:STANDBY_QA'))
+    Invoke-OrbitTest 'StandbyTest' $backend ($backendOptions+@('/define:STANDBY_QA,STANDBY_PRIVACY_QA,ORBIT_COMPAT,ORBIT_MIHOMO,ORBIT_PRIVACY','/main:Orbit.StandaloneController',"$PSScriptRoot\ProxyLeaseTest.cs"))
     Invoke-OrbitTest 'LineCheckTest' $backend ($backendOptions+@('/define:LINECHECK_QA'))
     Invoke-OrbitTest 'LiveEarthTest' $backend $backendOptions
     Invoke-OrbitTest 'ReadinessTest' $backend ($backendOptions+@('/main:Orbit.ReadinessTest',"$PSScriptRoot\ProxyLeaseTest.cs","$PSScriptRoot\UdpCheckTest.cs"))

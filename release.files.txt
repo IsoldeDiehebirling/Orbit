@@ -39,7 +39,7 @@ docs/开源选型7.3.md
 docs/星轨5.2使用指南.md
 docs/星轨5.3使用指南.md
 docs/星轨6.0使用指南.md
-docs/星轨7.3使用指南.md
+docs/星轨7.4使用指南.md
 docs/星轨版本说明.md
 docs/星轨使用指南.md
 docs/智能连接跨端约定.md
@@ -63,6 +63,9 @@ docs/screenshots/orbit-7.1.9-dark.png
 docs/screenshots/orbit-7.1.9-light.png
 docs/screenshots/orbit739-guard-dark.png
 docs/screenshots/orbit739-inbox.png
+docs/screenshots/orbit749-apps.png
+docs/screenshots/orbit749-held.png
+docs/screenshots/orbit749-optimize.png
 docs/screenshots/overview-dark.png
 docs/screenshots/overview-light.png
 docs/screenshots/professional-view.png
@@ -175,7 +178,9 @@ src/PrivacyFlow.cs
 src/PrivacyGate.cs
 src/PrivacyHost.cs
 src/PrivacyJournal.cs
+src/PrivacyPreferences.cs
 src/PrivacyProbe.cs
+src/PrivacyStartup.cs
 src/PrivacyWatch.cs
 src/ProfileBackup.cs
 src/ProfileCompare.cs
@@ -235,6 +240,7 @@ tests/check-privacy-flow.ps1
 tests/check-privacy-gate.ps1
 tests/check-privacy-host.ps1
 tests/check-privacy-journal.ps1
+tests/check-privacy-preferences.ps1
 tests/check-privacy-probe.ps1
 tests/check-ui.ps1
 tests/check-update-package.ps1
@@ -400,6 +406,7 @@ tests/PrivacyFlowTest.cs
 tests/PrivacyGateTest.cs
 tests/PrivacyHostTest.cs
 tests/PrivacyJournalTest.cs
+tests/PrivacyPreferencesTest.cs
 tests/PrivacyProbeTest.cs
 tests/process-rules.test.cjs
 tests/ProfileBackupTest.cs

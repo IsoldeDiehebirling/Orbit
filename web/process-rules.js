@@ -135,7 +135,7 @@
       const mode=c.state.mode;
       const instruction=mode==='global'?'当前为全局模式，请切到规则模式。':
         mode==='direct'?'当前为直连模式，请切到规则模式。':'仅规则模式生效。';
-      const text=instruction+'保存并应用后，所有配置共用。按文件名匹配同名程序的 TCP 和 UDP 新连接，本机和私网优先直连。';
+      const text=instruction+'保存并应用后，所有配置共用。按文件名匹配同名程序的 TCP 和 UDP 新连接，本机和私网优先直连。固定主线的受保护应用会阻止本机、私网和命中拒绝规则的连接，其他连接使用主线。';
       if(scope.textContent!==text)scope.textContent=text;
       const badge=choice?.app===names.value?'来自连接 · '+choice.network:'本地草稿';
       if(summary.lastChild.textContent!==badge)summary.lastChild.textContent=badge;
@@ -310,6 +310,6 @@
     root.addEventListener('toggle',()=>{if(!root.open){clear();target.value=''}else if(!pending&&!checked)update()});
     return {open,dismiss,sync,receive};
   }
-  window.OrbitProcessRules={attach};
+  window.OrbitProcessRules={attach,valid,key};
 })();
 

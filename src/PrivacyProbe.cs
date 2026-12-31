@@ -220,6 +220,7 @@ namespace Orbit
             internal string Key,Leaf,Mode;
             internal long Revision;
             internal Session Owner;
+            internal Func<bool> Valid;
         }
         private readonly ConditionalWeakTable<object,PrivacyId> privacyLeases=new ConditionalWeakTable<object,PrivacyId>();
         private int privacySampling;
@@ -231,7 +232,7 @@ namespace Orbit
                 if(test||ended||exiting||!Live(s)||!touchedProxy||proxy!="owned"||lease==null||
                     s.Updated||s.Automatic||s.Uncertain||s.Native.UsesMihomo||
                     s.Port<1024||s.Port>65535||s.Native.Port!=s.Port||s.Epoch!=Volatile.Read(ref epoch)||
-                    StandbyReason(s,true)!="ready"||NetworkSuspended(s))return null;
+                    FixedRouteReason(s,true)!="ready"||NetworkSuspended(s))return null;
                 string mode=options.Mode;
                 if(mode!="global"&&mode!="rule")return null;
                 var observer=Volatile.Read(ref networkObserver);
@@ -248,7 +249,7 @@ namespace Orbit
                 table.Capture();
                 var item=table.Get(s.Port,4);
                 using(var self=Process.GetCurrentProcess())if(!item.Known||item.Pid!=self.Id)return null;
-                if(!Live(s)||s.Updated||s.Uncertain||s.Selected!=selected||StandbyReason(s,true)!="ready"||
+                if(!Live(s)||s.Updated||s.Uncertain||s.Selected!=selected||FixedRouteReason(s,true)!="ready"||
                     s.Native.StandbyStamp(selected,mode)!=generation||profileRevision!=Need(s.ProfileId).Revision||
                     options.Mode!=mode||!touchedProxy||proxy!="owned"||marker!=lease.NetworkMarker||
                     sequence!=StableNetworkGeneration(s)||observer!=networkObserver||s.Token.IsCancellationRequested)return null;
@@ -263,6 +264,11 @@ namespace Orbit
                     writer.Write(mode);writer.Write(selected);writer.Write(generation);writer.Write(s.Port);writer.Write(key);
                     writer.Flush();
                     return new PrivacySnapshot{Owner=s,Leaf=selected,Revision=generation,Mode=mode,
+                        // Called from relay workers. Only inspect the already published
+                        // generation and ownership, never perform I/O on these threads.
+                        Valid=()=>observer==Volatile.Read(ref networkObserver)&&StableNetworkGeneration(s)==sequence&&
+                            s.Epoch==Volatile.Read(ref epoch)&&Volatile.Read(ref touchedProxy)&&proxy=="owned"&&
+                            lease.NetworkMarker==marker&&!s.Updated&&!s.Uncertain&&!s.Automatic,
                         Key=Convert.ToBase64String(sha.ComputeHash(bytes.ToArray()))};
                 }
             }catch{return null;}
@@ -279,11 +285,17 @@ namespace Orbit
         // compare the revision again when installing a binding in the engine.
         internal bool PrivacyBinding(string path,out NativeEngine engine,out long revision,out string name,out string mode)
         {
-            engine=null;revision=-1;name=null;mode=null;
+            Func<bool> valid;
+            return PrivacyBinding(path,out engine,out revision,out name,out mode,out valid);
+        }
+        internal bool PrivacyBinding(string path,out NativeEngine engine,out long revision,out string name,out string mode,out Func<bool> valid)
+        {
+            engine=null;revision=-1;name=null;mode=null;valid=null;
             if(String.IsNullOrEmpty(path))return false;
             var snap=CapturePrivacy();
             if(snap==null||snap.Key!=path||!Live(snap.Owner)||
-                snap.Owner.Native.StandbyStamp(snap.Leaf,snap.Mode)!=snap.Revision)return false;
+                snap.Owner.Native.StandbyStamp(snap.Leaf,snap.Mode)!=snap.Revision||!snap.Valid())return false;
+            valid=snap.Valid;
             engine=snap.Owner.Native;revision=snap.Revision;name=snap.Leaf;mode=snap.Mode;
             return true;
         }

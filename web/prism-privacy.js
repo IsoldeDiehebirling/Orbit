@@ -46,7 +46,7 @@ window.OrbitPrivacy=(()=>{
       const b=el('button','pm-navrow');b.type='button';b.dataset.act=key;b.title=name;
       b.append(glyph(key==='privacy'?'shield':'chat',21),name);
       if(key==='inbox'){navInbox=b;navBadge=el('em','pv-count');b.append(navBadge)}
-      else navPrivacy=b;
+      else {navPrivacy=b;b.append(el('em','pv-brief'))}
       host.root.querySelector('.pm-tabs').append(b);
     }
     badge();
@@ -57,8 +57,14 @@ window.OrbitPrivacy=(()=>{
     const n=data?.messages.filter(m=>!m.read).length||0;
     navBadge.hidden=!n;navBadge.textContent=n>99?'99+':String(n);
     navInbox.setAttribute('aria-label',n?'消息中心，'+n+' 条未读':'消息中心');
-    navPrivacy.classList.toggle('pv-hold',!!data?.paused);
-    navPrivacy.setAttribute('aria-label',data?.paused?'隐私中心，应用连接已暂停':'隐私中心');
+    const unavailable=data?.phase==='error'||['failed','permission'].includes(data?.startup);
+    const status=data?.restoring?'核验中':unavailable?'需检查':data?.paused?'已暂停':
+      data?.armed&&data?.phase==='ok'?data.apps.length+' 项保护':data?.enabled?'监测中':'';
+    const brief=navPrivacy.querySelector('.pv-brief');
+    brief.textContent=status;brief.hidden=!status;
+    navPrivacy.classList.toggle('pv-hold',!!data?.paused||unavailable);
+    navPrivacy.title=unavailable?'启动或保护需要检查':status||'隐私中心';
+    navPrivacy.setAttribute('aria-label','隐私中心'+(status?'，'+status:''));
   }
   function open(name){
     if(!Object.hasOwn(pages,name))return false;
@@ -104,13 +110,16 @@ window.OrbitPrivacy=(()=>{
   }
   function privacy(body){
     const d=data,isOn=d.enabled,phase=isOn?d.phase:'off',approve=isOn&&(phase==='first'||phase==='changed')&&!!d.current&&!!d.revision;
-    const heading=d.paused&&d.armed?'已暂停应用新连接':(phases[phase]||'等待核对');
-    const accent=d.paused||['changed','error','blocked'].includes(phase)?'hold':phase==='ok'?'ok':'watch';
+    const issue=d.startup==='permission'||d.startup==='failed';
+    const heading=d.restoring?'正在核验启动授权':issue?'启动保护未生效':d.paused&&d.armed?'已暂停应用新连接':(phases[phase]||'等待核对');
+    const accent=issue||d.paused||['changed','error','blocked'].includes(phase)?'hold':phase==='ok'?'ok':'watch';
     const mark=row('pv-seal',glyph(accent==='ok'?'shield':accent==='hold'?'info':'verify',42));
     const copy=row('pv-lead',el('div','pv-kicker','出口 IP 监测'),el('h3','',heading));
     copy.setAttribute('role','status');
     const hero=el('section','pv-panel pv-hero');hero.dataset.accent=accent;
-    const desc=d.detail||(isOn?'正在核对本次会话的代理出口。':'仅监测星轨原生固定主线。开启后可确认初始出口。');
+    const desc=d.restoring?'核验完成前无法确认保护状态。':d.startup==='permission'?'请退出星轨，再用同一账户以管理员身份打开。当前未限制应用。':
+      d.startup==='failed'?'已保存的应用或系统规则无法核实。请检查程序是否更新，撤销启动授权后重新添加。':
+      d.startup==='held'&&phase==='first'?'所选应用已暂停。确认本次出口后才能恢复。':d.detail||(isOn?'正在核对本次会话的代理出口。':'仅监测星轨原生固定主线。开启后可确认初始出口。');
     const head=row('pv-top',mark,copy,toggle('出口 IP 监测',!!isOn,isOn?'disable':'enable'));
     hero.append(head,el('p','pv-detail',desc));
     if(isOn){
@@ -126,11 +135,11 @@ window.OrbitPrivacy=(()=>{
     }
     body.append(hero);
     const add=button('add','添加应用',()=>send('add'),'pv-quiet','plus');
-    add.disabled=!d.admin||!isOn||d.apps.length>=16;
+    add.disabled=!d.admin||!isOn||d.apps.length>=16||!!d.saved||!!d.restoring;
     const status=!d.admin?'请以管理员身份打开星轨后添加应用。普通权限可监测出口。':
       !isOn?'先开启出口监测，再选择需要保护的 Windows 程序。':
       !d.apps.length?'出口异常时，暂停所选程序的新连接。':
-      !d.armed?'目前没有对所选应用实施网络限制。':d.paused?'原路径和原出口恢复后自动放行。新路径或新出口需确认。':'原路径和原出口可自动恢复。发生变化时需你确认。';
+      !d.armed?'目前没有对所选应用实施网络限制。':phase==='first'?'请先确认本次出口。后续只有原路径和原出口可自动恢复。':d.paused?'原路径和原出口恢复后自动放行。新路径或新出口需确认。':'原路径和原出口可自动恢复。发生变化时需你确认。';
     const appList=el('section','pv-panel pv-apps');
     appList.append(row('pv-row',withText('应用连接保护',status),add));
     for(const app of d.apps){
@@ -141,18 +150,26 @@ window.OrbitPrivacy=(()=>{
       name.dir='auto';name.title=app.name;
       appList.append(row('pv-row pv-app',glyph('appgraph',19),name,el('span','pv-appstate',state),remove));
     }
-    appList.append(el('p','pv-foot','仅限制所选程序的新连接，子进程需另加。浏览器按程序生效，无法区分标签页。关闭监测或退出星轨会解除限制。'));
+    if(d.saved||d.apps.length){
+      const saved=toggle('启动时恢复保护',!!d.saved,d.saved?'forgetApps':'saveApps');
+      saved.disabled=!!d.restoring||(!d.saved&&(!d.admin||!d.armed||phase==='error'));
+      const note=d.saved?'已保存。调整应用、间隔或通知前，请先关闭此项。':'下次以管理员身份启动时先暂停新连接，确认出口后再放行。';
+      appList.append(row('pv-row pv-startup',glyph('shield',19),withText('启动时恢复保护',note),saved));
+    }
+    appList.append(el('p','pv-foot','保护按程序生效，覆盖所有标签页。启用后停止自动换线。退出星轨会解除本次限制。'));
     const opts=el('section','pv-panel pv-options');
     const timers=row('pv-segments');timers.role='group';timers.setAttribute('aria-label','检测间隔');
     for(const [s,label] of [[30,'30 秒'],[180,'3 分钟'],[600,'10 分钟']]){
       const b=button('interval-'+s,label,()=>{if(s!==d.interval)send('interval',s)},'pv-choice');
-      b.setAttribute('aria-pressed',String(d.interval===s));timers.append(b);
+      b.disabled=!!d.saved;b.setAttribute('aria-pressed',String(d.interval===s));timers.append(b);
     }
     opts.append(row('pv-row pv-wrap',withText('检测间隔','定期通过代理访问 Cloudflare'),timers));
-    opts.append(row('pv-row',withText('系统通知','仅本次运行生效。关闭后仍可在消息中心查看记录。'),toggle('系统通知',!!d.notice,'notice')));
+    const notify=toggle('系统通知',!!d.notice,'notice');notify.disabled=!!d.saved;
+    opts.append(row('pv-row',withText('系统通知','关闭后仍可在消息中心查看记录。'),notify));
     const note=el('p','pv-foot','Cloudflare 可看到检测请求的出口 IP。检测只反映当前探测路径，不能证明每个应用都使用同一出口。');
     opts.append(note);
     body.append(appList,opts);
+    if(d.restoring)body.querySelectorAll('button').forEach(b=>b.disabled=true);
   }
   function inbox(body){
     const messages=data.messages.slice().sort((x,y)=>y.time-x.time);

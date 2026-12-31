@@ -92,6 +92,32 @@ async function run(p){
   assert.deepEqual(p.errors,[]);
   assert(await by('prismRuleEditOpen').isEnabled());
   await by('prismRuleEditOpen').scrollIntoViewIfNeeded();await shot('entry');
+  const appText='# preserve\nPROCESS-NAME,chrome.exe,REJECT\nPROCESS-NAME-WILDCARD,Blocked*.exe,REJECT\n';
+  const pickFile=name=>by('preAppFile').setInputFiles({name,mimeType:'application/octet-stream',buffer:Buffer.from('stub')});
+  const policy=name=>p.locator('#preAppActions [data-policy="'+name+'"]');
+  await write(appText);await open();await click('preApps');
+  assert(await by('preAppRead').isDisabled());
+  assert(await by('preFinish').isDisabled());
+  await by('preAppSelect').selectOption('chrome.exe');
+  assert.match(await by('preAppReview').innerText(),/保留/);
+  assert(await policy('DIRECT').isDisabled());
+  await click('preAppStage');assert.equal(await field.inputValue(),'chrome.exe');
+  await click('preApps');await pickFile('BlockedGame.exe');
+  assert.match(await by('preAppReview').innerText(),/通配/);
+  assert.equal(await by('preAppStage').innerText(),'定位原规则');
+  assert(await policy('PROXY').isDisabled());
+  await pickFile('app,BAD.exe');assert(await by('preAppStage').isDisabled());
+  await pickFile('乐曲 App.exe');
+  assert.equal(await by('preAppSelect').inputValue(),'乐曲 App.exe');
+  assert.equal(await by('preAppFile').inputValue(),'');
+  await policy('PROXY').click();assert.match(await by('preAppReview').innerText(),/主线未确认/);
+  await policy('DIRECT').click();await checkLayout();await shot('apps-light');
+  await theme(true);await windowSize(640,520);await checkLayout();await shot('apps-dark');
+  await windowSize(1120,700);await theme(false);await click('preAppStage');
+  assert.equal(await list.count(),3);assert.equal(await text(),appText);
+  await click('preUndo');assert.equal(await list.count(),2);
+  await click('preRedo');await commit();
+  assert.equal(await text(),appText+'PROCESS-NAME,乐曲 App.exe,DIRECT\n');
   const preserved='# site\n=github.com REJECT\nDOMAIN-SUFFIX,githubusercontent.com,DIRECT\n';
   await write(preserved);await open();await click('prePreset');
   assert.equal(await list.count(),7);assert.equal(await text(),preserved);
@@ -373,6 +399,46 @@ async function run(p){
 
   assert.deepEqual(p.errors,[]);
 }
+async function appPicker(browser){
+  const host=require('./prism-host.cjs'),p=await host.open(browser,{mode:'rule',count:12,width:1120,height:700});
+  p.setDefaultTimeout(4500);
+  const by=id=>p.locator('#'+id);
+  const read=async()=>{
+    await by('preAppRead').click();
+    const request=await p.evaluate(()=>qa.calls.findLast(x=>x.type==='appTraffic'));
+    assert.deepEqual(Object.keys(request).sort(),['action','epoch','requestId','type']);
+    assert.equal(request.action,'snapshot');return request;
+  };
+  const reply=(request,extra={})=>p.evaluate(({request,extra})=>qa.send({...request,type:'appTrafficResult',
+    startedAt:qa.s.startedAt,ok:true,rows:[{id:2,name:'Sample.exe'},{id:3,name:'C:\\hidden.exe'},
+      {id:4,name:'sample.EXE'},{id:0,name:'Unknown.exe'},{id:5,name:'bad,PROXY.exe'}],...extra}),{request,extra});
+  try{
+    await p.evaluate(()=>qa.send({type:'windowState',appTraffic:true,hidden:false,compact:false,fullscreen:false}));
+    await host.click(p,'settings');await host.click(p,'appRules');
+    await by('preAppPane').waitFor();
+    assert.equal(await p.evaluate(()=>qa.calls.filter(x=>x.type==='appTraffic').length),0);
+    const a=await read();await reply(a,{epoch:a.epoch+1});
+    assert.match(await by('preAppSource').innerText(),/会话已变化/);
+    const b=await read();await reply(b,{rows:Array.from({length:131},()=>({name:'x.exe',id:12}))});
+    assert.match(await by('preAppSource').innerText(),/会话已变化/);
+    const c=await read();await reply(a);assert(await by('preAppRead').isDisabled());
+    await reply(c);
+    const observed=by('preAppSelect').locator('optgroup[label="本次联网"] option');
+    assert.equal(await observed.count(),1);
+    assert.match(await observed.first().innerText(),/^sample\.exe$/i);
+    await by('preAppSelect').selectOption(await observed.first().getAttribute('value'));
+    await p.locator('#preAppActions [data-policy=REJECT]').click();
+    assert.match(await by('preAppReview').innerText(),/sample\.exe → 拒绝/i);
+    await p.screenshot({path:path.join(output,'apps-main.png')});
+    await by('preAppStage').click();assert.equal(await by('clientRules').inputValue(),'');
+    await by('preApps').click();const d=await read();
+    await p.evaluate(()=>{qa.s.epoch++;qa.s.startedAt+=100;qa.update()});
+    await reply(d);assert.equal(await observed.count(),0);
+    assert.equal(await p.evaluate(()=>qa.calls.filter(x=>x.action==='network').length),0);
+    assert.deepEqual(p.errors,[]);
+  }catch(e){await p.screenshot({path:path.join(output,'apps-failure.png')});throw e}
+  finally{await p.close()}
+}
 (async()=>{
   const b=await launch();
   try{
@@ -382,6 +448,7 @@ async function run(p){
       if(!p.isClosed())await p.screenshot({path:path.join(output,'failure.png')});
       throw error;
     }
-    console.log('prism-ruleedit · local draft, validation, editor lifecycle and layout passed');
+    await appPicker(b);
+    console.log('prism-ruleedit · application picker, local draft, validation, editor lifecycle and layout passed');
   }finally{await b.close()}
 })().catch(err=>{console.error(err);process.exitCode=1});

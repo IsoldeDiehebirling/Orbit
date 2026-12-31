@@ -25,6 +25,11 @@ namespace Orbit
         }
         private static readonly Dictionary<string,Template> Catalog =
             new Dictionary<string,Template>(StringComparer.Ordinal) {
+            {"savedApps",new Template("saved","privacy","已保存启动授权","下次以管理员身份启动后会先限制所选应用，确认本次出口后再放行。")},
+            {"forgotApps",new Template("saved","privacy","已取消启动授权","下次启动不再自动恢复应用保护。")},
+            {"restoreHeld",new Template("restore","privacy","等待确认本次出口","已恢复应用限制，确认本次出口之前暂停新连接。")},
+            {"restorePending",new Template("restore","privacy","启动保护未生效","普通权限无法恢复应用限制。请用同一账户以管理员身份重新打开星轨。")},
+            {"restoreFailed",new Template("restore","privacy","无法恢复应用保护","请检查已授权的程序或系统服务，必要时撤销启动授权并重新添加。")},
             {"enabled",new Template("watch","system","已开启出口监测","仅监测已授权的线路。可在隐私中心随时关闭。")},
             {"disabled",new Template("watch","system","已关闭出口监测","已停止本次监测。再次使用时需要重新确认出口。")},
             {"paused",new Template("gate","privacy","已暂停受保护应用的新连接","已限制所选应用的出站连接。请到隐私中心查看当前状态。")},

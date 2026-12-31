@@ -14,19 +14,19 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 
 #if UNINSTALL
-[assembly: AssemblyTitle("星轨 7.3.9 · 卸载")]
+[assembly: AssemblyTitle("星轨 7.4.9 · 卸载")]
 #else
-[assembly: AssemblyTitle("星轨 7.3.9 · 离线安装")]
+[assembly: AssemblyTitle("星轨 7.4.9 · 离线安装")]
 #endif
 [assembly: AssemblyProduct(OrbitSetup.Package.DisplayName)]
-[assembly: AssemblyVersion("7.3.9.0")]
-[assembly: AssemblyFileVersion("7.3.9.0")]
+[assembly: AssemblyVersion("7.4.9.0")]
+[assembly: AssemblyFileVersion("7.4.9.0")]
 
 namespace OrbitSetup
 {
     internal static class Package
     {
-        internal const string Version="7.3.9", DisplayName="星轨 "+Version+" · 澄境", Shortcut="星轨.lnk", VersionedShortcut=DisplayName+".lnk";
+        internal const string Version="7.4.9", DisplayName="星轨 "+Version+" · 澄境", Shortcut="星轨.lnk", VersionedShortcut=DisplayName+".lnk";
         internal const string App="Orbit5.exe", Helper="Uninstall.exe", FolderName="Orbit5-"+Version;
         internal const string List="SHA256SUMS.txt";
         private static readonly UTF8Encoding Utf8=new UTF8Encoding(false,true);
@@ -161,6 +161,11 @@ namespace OrbitSetup
         {
             string listHash,helperHash,appHash;
             switch(Path.GetFileName(directory)){
+                case "Orbit5-7.3.9":
+                    listHash="DB06B2981322A60C64AE6889CAD853C4C0E205730E2E1C7263485EDB2208CFC3";
+                    helperHash="339382528A5E167828F3D6E250379455350166E712E77DD8B3DBD21C91E49422";
+                    appHash=LoginMigration.Release739;
+                    break;
                 case "Orbit5-7.2.9":
                     listHash="153072500234F91B5AB11CA62599F7F16436F054511188C9F10C9B0F9482B6EA";
                     helperHash="9E411FD50AABCE862F194BB029E27208536FFA13739041551EB1C64CA45329C7";

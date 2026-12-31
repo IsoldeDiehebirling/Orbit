@@ -441,6 +441,8 @@ namespace Orbit
             var snapshot73=peer73==null?null:PrivacyFlow.Current;
             string path73=snapshot73==null?null:PrivacyFlow.Image(peer73,port);
             var owner73=snapshot73==null?null:snapshot73.Resolve(path73);
+            // null is indeterminate. An empty image means a verified other account.
+            if(snapshot73!=null&&path73==null)throw PrivacyHold();
             if(owner73!=null&&!snapshot73.Bound(this))throw PrivacyHold();
 #endif
             NativeRules.Decision decision=null;
@@ -483,7 +485,7 @@ namespace Orbit
                     if(owner73!=null)throw PrivacyHold();
                     snapshot73=PrivacyFlow.Current;
                     path73=snapshot73==null?null:PrivacyFlow.Image(peer73,port);
-                    if(snapshot73!=null&&snapshot73.Resolve(path73)!=null)throw PrivacyHold();
+                    if(snapshot73!=null&&(path73==null||snapshot73.Resolve(path73)!=null))throw PrivacyHold();
                 }
                 Outlet result;
                 string target73=decision!=null?decision.Action:selectedMode=="global"?"GLOBAL":"DIRECT";

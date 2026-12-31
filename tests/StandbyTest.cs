@@ -695,6 +695,81 @@ namespace Orbit
                 "maximum smart session labels shown in full");
         }
 
+#if STANDBY_PRIVACY_QA
+        // Borrow the existing loopback session and private store. No production
+        // constructor, watchdog, Windows proxy provider or OS event subscription.
+        // This facade only reads the session; the original controller owns it.
+        private StandaloneController(StandaloneController owner,ProxyLease simulated)
+        {
+            if(!owner.IsStandbyFixture||!owner.Live(owner.active))throw new InvalidOperationException();
+            core=owner.core;active=owner.active;store=owner.store;options=owner.options;
+            root=owner.root;epoch=active.Epoch;ready=true;life=stop.Token;
+            lease=simulated;proxy="owned";touchedProxy=true;
+            networkObserver=new NetworkObserver(this,active){Listening=true,LastLink=UplinkKey()};
+            networkObserver.Notice=new NetworkNotice{Stable=true,Generation=networkObserver.Queue.Generation};
+        }
+        private void ProtectedPrivacyChecks()
+        {
+            var os=new ProxyLeaseTest.Host();
+            var simulated=os.Lease();
+            simulated.Acquire(active.Port);
+            int writes=os.Writes,locks=os.Records.WritableLocks;
+            var view=new StandaloneController(this,simulated);
+            try{
+                int port;
+                NativeEngine engine;long revision;string selected,mode;
+                var path=view.PrivacyPath(out port);
+                view.SetStandbyProtection(true);
+                Verify(view.StandbyReason(active,true)=="protected"&&view.FixedRouteReason(active,true)=="ready",
+                    "protected owned lease still permits a read-only route check");
+                // UplinkKey reads the local routing table only. On an offline
+                // host there is no eligible uplink, so the path must fail closed.
+                if(String.IsNullOrEmpty(view.networkObserver.LastLink)){
+                    Verify(path==null&&port==0&&view.PrivacyPath(out port)==null&&port==0&&
+                        !view.PrivacyBinding("invalid",out engine,out revision,out selected,out mode),
+                        "no eligible uplink never yields a privacy binding");
+                    Console.WriteLine("No eligible local uplink: checked denial only for live privacy binding.");
+                    return;
+                }
+                Verify(!String.IsNullOrEmpty(path)&&port==active.Port,"owned loopback path before protection");
+                Verify(view.PrivacyPath(out port)==path&&port==active.Port&&
+                    view.PrivacyBinding(path,out engine,out revision,out selected,out mode)&&
+                    engine==active.Native&&selected==active.Selected&&mode==options.Mode&&
+                    revision==engine.StandbyStamp(selected,mode),"protected path remains bound to exact live route");
+                Func<bool> fresh;
+                Verify(view.PrivacyBinding(path,out engine,out revision,out selected,out mode,out fresh)&&fresh(),"binding has current generation");
+                Verify(!view.PrivacyBinding(path+"x",out engine,out revision,out selected,out mode)&&
+                    engine==null&&revision==-1&&selected==null&&mode==null,"stale path has no outputs");
+                // CapturePrivacy has no separate TUN-work check. This detects
+                // accidental removal of the fixed-route gate from that method.
+                view.work="tun";
+                Verify(view.FixedRouteReason(active,true)=="tun"&&view.PrivacyPath(out port)==null&&port==0&&
+                    !view.PrivacyBinding(path,out engine,out revision,out selected,out mode),"pending TUN change blocks binding");
+                view.work="";
+                view.touchedProxy=false;
+                Verify(!fresh(),"binding invalid before next timer after ownership loss");
+                Verify(view.FixedRouteReason(active,true)=="proxy"&&view.PrivacyPath(out port)==null&&port==0&&
+                    !view.PrivacyBinding(path,out engine,out revision,out selected,out mode),"missing ownership breaks binding");
+                view.touchedProxy=true;
+                view.networkObserver.Notice.Stable=false;
+                Verify(!fresh(),"generation invalid before next timer");
+                Verify(view.PrivacyPath(out port)==null&&port==0&&
+                    !view.PrivacyBinding(path,out engine,out revision,out selected,out mode),"unstable network blocks binding");
+                view.networkObserver.Notice.Stable=true;
+                os.FailRead=true;
+                Verify(view.PrivacyPath(out port)==null&&port==0&&
+                    !view.PrivacyBinding(path,out engine,out revision,out selected,out mode),"unverifiable lease blocks binding");
+                os.FailRead=false;
+                Verify(view.PrivacyPath(out port)==path&&view.PrivacyBinding(path,out engine,out revision,out selected,out mode)&&
+                    view.StandbyReason(active,true)=="protected"&&os.Writes==writes&&os.Records.WritableLocks==locks,
+                    "same confirmed lease rebinds without proxy writes or standby authorization");
+            }finally{
+                os.FailRead=false;
+                view.networkObserver.Queue.Dispose();view.stop.Dispose();view.nodeReader.Dispose();
+                simulated.Restore();
+            }
+        }
+#endif
         private void SmartSystemChecks()
         {
             var a=Fake("Standalone","Primary","Backup");
@@ -716,8 +791,42 @@ namespace Orbit
                 Verify(standby!=null&&standby.Continuous&&standby.Smart&&log.Count==0,
                     "system DNS consent without hidden probes "+mode);
             };
+            grant("rule");
+            var approved=Arm(a,a);approved.Add("smart","session");
+            int approvals=0;
+            SetStandbyProtection(true);
+            Verify(FixedRouteReason(active,true)=="ready"&&FixedRouteReason(active,false)=="mode"&&
+                StandbyReason(active,true)=="protected","protection separates rule-route checks from smart transfers");
+            active.Uncertain=true;
+            Verify(FixedRouteReason(active,true)=="changed"&&StandbyReason(active,true)=="protected",
+                "protected route still rejects an uncertain selection");
+            active.Uncertain=false;
+            Verify(FixedRouteReason(null,true)=="idle"&&FixedRouteReason(active,true)=="ready",
+                "fixed route needs a live, verified session");
+            Send(approved,text=>{approvals++;return true;});
+            TryStandby();
+            Verify(standby==null&&log.Count==0&&approvals==0&&StandbyReason(active)=="protected"&&
+                new JavaScriptSerializer().Serialize(StandbySnapshot(active)).Contains("\"smartReason\":\"protected\""),
+                "protection cancels both standby modes and rejects new grants before native consent");
+            SetStandbyProtection(false);
+            Send(approved,text=>{approvals++;SetStandbyProtection(true);SetStandbyProtection(false);return true;});
+            Verify(standby==null&&approvals==1,"on-off cycle invalidates unfrozen consent");
+            Send(approved,text=>true);
+            StandbyFixture=(engine,node,ct)=>{
+                log.Add(node);
+                if(node=="Backup")SetStandbyProtection(true);
+                return Task.FromResult(node=="Primary"?0:2);
+            };
+            TryStandby();
+            Verify(standby==null&&active.Selected=="Primary"&&log.SequenceEqual(new[]{"Primary","Primary","Backup"}),
+                "protection during a successful backup probe blocks swap");
+            SetStandbyProtection(false);TryStandby();
+            Verify(standby==null&&active.Selected=="Primary"&&log.Count==3,"unprotect never recreates consent");
             foreach(var mode in new[]{"global","rule"}){
                 grant(mode);
+#if STANDBY_PRIVACY_QA
+                ProtectedPrivacyChecks();
+#endif
                 var s=active;
                 StandbyFixture=(engine,node,ct)=>{
                     log.Add(node);

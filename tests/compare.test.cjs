@@ -7,7 +7,7 @@ const {chromium}=require('../build/qa/node_modules/playwright-core');
 const root=path.join(__dirname,'..');
 const dest=path.join(root,'build','compareqa340');
 fs.mkdirSync(dest,{recursive:true});
-const url='https://orbit.local/index.html?v=7.3.9';
+const url='https://orbit.local/index.html?v=7.4.9';
 const us='[高级] 🇺🇸 美国 03',jp='[高级] 🇯🇵 日本 02';
 const failures=[];
 function stub(){

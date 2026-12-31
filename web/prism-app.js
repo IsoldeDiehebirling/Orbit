@@ -847,7 +847,7 @@ window.OrbitPrism=Object.freeze({mount(env){
   const settingsAliases={
     color:'浅色 深色 跟随系统 颜色 外观 主题 模式 澄境',
     autoOpen:'开机 自启 登录 双击 自动连接',preferences:'开机 自启 通知 快捷键 热键',micro:'动画 交互 减少动态效果',path:'航线 路径 飞机',plane:'飞机',
-    appTraffic:'应用体检 连接质量 进程 分流',smart:'节点 延迟 备线',health:'故障 诊断',storage:'清理 空间 旧版',
+    appRules:'程序 进程 路由 直连 拒绝 应用分流 联网策略 exe',appTraffic:'应用体检 连接质量 进程 分流',smart:'节点 延迟 备线',health:'故障 诊断',storage:'清理 空间 旧版',
     origin:'位置 城市 定位',split:'布局 分屏',grid:'地图 网格',standby:'自动 故障转移',
     softwareUpdate:'升级 检查更新 版本',center:'接管 系统代理 试运行',repair:'还原 回退',
     editNetwork:'端口 虚拟网卡 DNS 代理',lineCheck:'测速 节点 延迟',migration:'导入 迁移',advanced:'专业模式'
@@ -972,10 +972,11 @@ window.OrbitPrism=Object.freeze({mount(env){
     const canCheck=independence.available()&&!parallel,canCompare=lineCheck.available();
     const canStore=storage.available()&&!parallel,canManage=center.available()&&!parallel;
     const canEdit=s&&!parallel&&!locked&&!s.fault&&!s.runtimeMissing;
+    const canApps=!!(canEdit&&client.ruleEdit&&!client.private&&!s.testing&&!s.private&&!s.readOnly&&s.engine==='native');
     const backup=canEdit&&s.standby&&s.engine==='native'&&!s.testing?s.standby:null;
     const focused=document.activeElement,wasSearching=focused?.matches('.pa-in');
     const selection=wasSearching?[focused.selectionStart,focused.selectionEnd]:null;
-    const body=infoPane(JSON.stringify(['settings',!!s?.engineChoice,updates.available(),parallel,canCheck,canCompare,canStore,canManage,enabled('ruleLab'),enabled('appTraffic'),enabled('profileCompare'),!!canEdit,!!backup,backup?.phase,backup?.smart,backup?.enabled,backup?.continuous,backup?.transfers]));
+    const body=infoPane(JSON.stringify(['settings',!!s?.engineChoice,updates.available(),parallel,canCheck,canCompare,canStore,canManage,enabled('ruleLab'),enabled('appTraffic'),enabled('profileCompare'),!!canEdit,canApps,!!backup,backup?.phase,backup?.smart,backup?.enabled,backup?.continuous,backup?.transfers]));
     if(body){
       const layout=make('div','pa-layout'),personal=make('div','pa-column'),connection=make('div','pa-column');
       layout.append(personal,connection);body.append(layout);
@@ -1000,6 +1001,7 @@ window.OrbitPrism=Object.freeze({mount(env){
         const network=settingsGroup(connection,'network','线路与分流');
         if(canEdit)item(network,'smartLine','智能连接','smart','查看评分与趋势，设置断线自动切换','teal').setAttribute('aria-haspopup','dialog');
         if(canCompare)item(network,'plane','线路优选','lineCheck','快测或对比最多六条线路','purple').setAttribute('aria-haspopup','dialog');
+        if(canApps)item(network,'switches','应用分流','appRules','为应用选择主线代理、直连或拒绝','teal').setAttribute('aria-haspopup','dialog');
         if(canEdit)item(network,'globe','网络与规则','editNetwork','本机端口、DNS、TUN 例外与分流');
         if(enabled('ruleLab'))item(network,'branches','分流实验室','ruleLab','在本机预演分流，比较规则草稿','purple').setAttribute('aria-haspopup','dialog');
         if(enabled('appTraffic'))item(network,'appgraph','应用流量','appTraffic','按应用看用量、做体检','teal').setAttribute('aria-haspopup','dialog');
@@ -1022,7 +1024,7 @@ window.OrbitPrism=Object.freeze({mount(env){
       reset.onclick=e=>{e.stopPropagation();screen.querySelector('.pa-clear').click()};
       empty.append(glass,make('b','','没有找到相关设置'),make('span','','试试「更新」「测速」或「外观」'),reset);
       settingsToolbar(body);
-      body.append(empty,make('p','pm-endnote','星轨 7.3.9  ·  澄境'));filterSettings(body);
+      body.append(empty,make('p','pm-endnote','星轨 7.4.9  ·  澄境'));filterSettings(body);
       if(wasSearching){
         const input=screen.querySelector('.pa-in');input.focus({preventScroll:true});input.setSelectionRange(...selection);
       }
@@ -1241,7 +1243,7 @@ window.OrbitPrism=Object.freeze({mount(env){
       case 'independence':if(!parallel)independence.open();return;
       case 'trend':case 'smart':smart.open(a==='trend'?'trend':'rank');return;
       case 'lineCheck':if(!parallel)lineCheck.open();return;
-      case 'ruleEdit':case 'editNetwork':case 'standby':{
+      case 'appRules':case 'ruleEdit':case 'editNetwork':case 'standby':{
         if(!s||parallel||locked||busy||s.fault||s.runtimeMissing)return;
         const appSeed=a==='ruleEdit'?b?.appSeed:undefined;
         const key=a==='standby'?'standby4':'editNetwork';
@@ -1252,7 +1254,7 @@ window.OrbitPrism=Object.freeze({mount(env){
           if(!trigger||trigger.hidden||trigger.disabled){notify('当前状态下暂时无法打开，请稍后重试。','warn');return}
           if(appSeed&&!client.ruleEdit?.validAppSeed(appSeed)){notify('会话或规则已变化，请重新预览。','warn');return}
           trigger.click();
-          if(a==='ruleEdit'&&!client.ruleEdit?.open(appSeed))notify('请在网络与规则中检查本地规则草稿。','warn');
+          if((a==='ruleEdit'||a==='appRules')&&!client.ruleEdit?.open(appSeed,a==='appRules'))notify('请在网络与规则中检查本地规则草稿。','warn');
         });return;
       }
       case 'preferences':show('settings');return;
@@ -1481,7 +1483,7 @@ window.OrbitPrism=Object.freeze({mount(env){
     if(animTimer)return;
     animTimer=requestAnimationFrame(()=>{animTimer=0;if(overlayName==='city')$('.pm-veil').hidden=innerWidth>=1010;if(!hidden&&showing())sync()});
   });
-  return {receive:m=>workspace.some(panel=>panel.receive(m))||center.receive(m)||storage.handle(m)||lineCheck.receive(m)||independence.receive(m)||updates.receive(m)||cat.receive(m),
+  return {receive:m=>client.ruleEdit?.receive?.(m)||workspace.some(panel=>panel.receive(m))||center.receive(m)||storage.handle(m)||lineCheck.receive(m)||independence.receive(m)||updates.receive(m)||cat.receive(m),
     schedule,sync,navigate:onNavigate,showing,expert:()=>expertHome,inspect:()=>independence.open(),openCenter,openHub,workspaceCommands,fromTray};
 }});
 

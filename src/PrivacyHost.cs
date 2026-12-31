@@ -20,7 +20,11 @@ namespace Orbit
         private readonly Dictionary<string,string> clients73=new Dictionary<string,string>();
         private readonly System.Windows.Forms.Timer clock73=new System.Windows.Forms.Timer{Interval=2000};
         private bool admin73,notice73=true,pause73,gateError73,attached73,sleep73,work73,opening73,oldVisible73;
-        private long next73,last73,serial73,manual73,gateDue73;
+        private long next73,last73,serial73,manual73,gateDue73,networkEvent74;
+        private bool startWarned74;
+#if ORBIT_PRIVACY_FLOW
+        private Func<bool> binding74;
+#endif
         private int interval73=180,port73;
         private CancellationTokenSource sample73;
         private string lastUpdate73="",offer73="",offerMessage73="";
@@ -33,6 +37,8 @@ namespace Orbit
             journal=new PrivacyJournal(dataRoot);
             clock73.Tick+=delegate{Tick73();};
             tray.BalloonTipClicked+=delegate{OnUI(ShowInbox73);};
+            saved74=new PrivacyPreferences(dataRoot);
+            RestoreApps74();
         }
         private void ShowInbox73()
         {
@@ -43,10 +49,17 @@ namespace Orbit
         }
         private void Notify73(string key,bool sound)
         {
-            if(journal==null||closing||!journal.Add(key))return;
+            if(journal==null||closing)return;
+            bool startup=key=="restoreFailed"||key=="restorePending";
+            // Deduplicate the journal across launches, but still alert the user
+            // once in a new session when startup protection was not restored.
+            if(!journal.Add(key)&&(!startup||startWarned74))return;
+            if(startup)startWarned74=true;
             if(notice73&&sound&&tray.Visible){
                 try{
-                    string msg=key=="paused"?"已暂停所选应用的新连接，请查看隐私中心。":
+                    string msg=key=="restoreFailed"||key=="restorePending"?"启动保护未生效，请打开隐私中心。":
+                        key=="restoreHeld"?"应用已暂停，请核对本次出口。":
+                        key=="paused"?"已暂停所选应用的新连接，请查看隐私中心。":
                         key=="gateError"?"无法确认应用保护，立即检查网络设置。":
                         key=="resumed"?"已验证原路径与原出口，应用可重新连接。":
                         key=="available"?"有新版本可用。":
@@ -100,10 +113,10 @@ namespace Orbit
         {
             if(journal==null||closing||!isReady||!Visible||parked||WindowState==FormWindowState.Minimized||view==null||view.IsDisposed)return;
             var page=opening73&&!mapRest.Pending&&!choosing?"inbox":"";
-            var dto=new {enabled=watch73.Enabled,admin=admin73,phase=gateError73?"error":watch73.Phase,
+            var dto=new {saved=hasSaved74,restoring=loading74,startup=restore74,enabled=watch73.Enabled,admin=admin73,phase=gateError73?"error":watch73.Phase,
                 detail=Detail73(),baseline=watch73.Baseline,current=watch73.Current,checkedAt=last73,
                 interval=interval73,apps=clients73.Select(x=>new{id=x.Key,name=Path.GetFileName(x.Value)}).ToArray(),
-                paused=pause73&&!gateError73,armed=clients73.Count>0&&!gateError73,messages=journal.Items(),memoryOnly=journal.MemoryOnly,updateOffer=offer73,updateMessageId=offerMessage73,notice=notice73,revision=watch73.Revision};
+                paused=pause73&&!gateError73,armed=clients73.Count>0&&!gateError73&&interlock74,messages=journal.Items(),memoryOnly=journal.MemoryOnly,updateOffer=offer73,updateMessageId=offerMessage73,notice=notice73,revision=watch73.Revision};
             opening73=opening73&&page=="";
             Publish(new {type="privacy73",data=dto,page});
         }
@@ -126,11 +139,13 @@ namespace Orbit
             try{NetworkChange.NetworkAvailabilityChanged-=Availability73;}catch{}
             try{SystemEvents.PowerModeChanged-=Power73;}catch{}
         }
-        private void Changed73(object o,EventArgs e){OnUI(delegate{Reset73(false);});}
-        private void Availability73(object o,NetworkAvailabilityEventArgs e){OnUI(delegate{Reset73(false);});}
+        private void Changed73(object o,EventArgs e){Interlocked.Increment(ref networkEvent74);OnUI(delegate{Reset73(false);});}
+        private void Availability73(object o,NetworkAvailabilityEventArgs e){Interlocked.Increment(ref networkEvent74);OnUI(delegate{Reset73(false);});}
         private void Power73(object o,PowerModeChangedEventArgs e)
         {
-            if(e.Mode!=PowerModes.StatusChange)OnUI(delegate{
+            if(e.Mode==PowerModes.StatusChange)return;
+            Interlocked.Increment(ref networkEvent74);
+            OnUI(delegate{
                 sleep73=e.Mode==PowerModes.Suspend;Reset73(false);
             });
         }
@@ -145,21 +160,30 @@ namespace Orbit
             if(!force&&!gateError73&&pause73==stop&&(stop||port==port73))return true;
             bool was=pause73;
             try{
+                Interlock74(true);
                 var paths=clients73.Values.ToArray();
 #if ORBIT_PRIVACY_FLOW
+                binding74=null;
                 PrivacyFlow.Configure(paths,null,0,null,null);
                 NativeEngine engine=null;long stamp=0;string selected=null,mode=null;
-                if(!stop&&!controller.PrivacyBinding(watch73.Path,out engine,out stamp,out selected,out mode)){
+                long generation=Interlocked.Read(ref networkEvent74);
+                Func<bool> fresh=null;
+                Func<bool> guard=()=>generation==Interlocked.Read(ref networkEvent74)&&fresh!=null&&fresh();
+                if(!stop&&(!controller.PrivacyBinding(watch73.Path,out engine,out stamp,out selected,out mode,out fresh)||!guard())){
                     watch73.Invalidate(false);next73=Mono73+1000;stop=true;
                 }
 #endif
                 filters73.Set(paths,port,stop);
                 if(!filters73.Active())throw new InvalidOperationException();
 #if ORBIT_PRIVACY_FLOW
-                if(!stop)PrivacyFlow.Configure(paths,engine,stamp,selected,mode);
+                if(!stop){
+                    binding74=guard;
+                    PrivacyFlow.Configure(paths,engine,stamp,selected,mode,guard);
+                }
 #endif
                 pause73=stop;gateError73=false;port73=port;gateDue73=Mono73+30000;
-                if(stop&&!was)Notify73("paused",true);
+                if(!stop&&restore74=="held")restore74="";
+                if(stop&&!was&&!loading74)Notify73("paused",true);
                 return true;
             }catch{
                 gateError73=true;Notify73("gateError",true);return false;
@@ -169,20 +193,23 @@ namespace Orbit
         {
             if(closing||!watch73.Enabled)return;
             Cancel73();watch73.Invalidate(unknown);
-            next73=Mono73+(unknown?5000:1000);
+            localDue74=0;next73=Mono73+(unknown?5000:1000);
             Restrict73(true,port73,false);State73();
         }
         private void ClearRules73()
         {
             filters73.Clear();
+            Interlock74(false);
 #if ORBIT_PRIVACY_FLOW
+            binding74=null;
             PrivacyFlow.Configure(new string[0],null,0,null,null);
 #endif
         }
         private void Stop73()
         {
             ClearRules73();Cancel73();Detach73();watch73.Disable();sleep73=false;last73=next73=manual73=0;
-            clients73.Clear();pause73=gateError73=false;port73=0;
+            clients73.Clear();pause73=gateError73=false;port73=0;localDue74=0;
+            if(restore74=="held")restore74="";
         }
         private void Dispose73()
         {
@@ -192,7 +219,15 @@ namespace Orbit
         }
         private async void Tick73()
         {
-            if(work73||sleep73||closing||!watch73.Enabled||controller==null)return;
+            if(sleep73||closing||!watch73.Enabled||controller==null)return;
+#if ORBIT_PRIVACY_FLOW
+            if(binding74!=null&&!binding74()){Reset73(false);return;}
+#endif
+            if(work73)return;
+            // No per-app constraint is active in monitor-only mode. Coalesce
+            // idle local ownership reads without delaying a due network sample.
+            if(clients73.Count==0&&watch73.Allow&&Mono73<next73&&Mono73<localDue74)return;
+            localDue74=Mono73+10000;
             work73=true;
             long ticket=serial73;
             try{
@@ -253,7 +288,7 @@ namespace Orbit
         }
         private void Select73()
         {
-            if(!admin73||!watch73.Enabled||clients73.Count>=16)return;
+            if(!admin73||!watch73.Enabled||clients73.Count>=16||hasSaved74)return;
             string path;
             using(var pick=new OpenFileDialog{Title="选择要限制联网的桌面应用",Filter="应用程序 (*.exe)|*.exe",
                 CheckFileExists=true,RestoreDirectory=true,Multiselect=false,DereferenceLinks=false}){
@@ -265,7 +300,7 @@ namespace Orbit
             if(clients73.Values.Contains(path,StringComparer.OrdinalIgnoreCase)){Problem73("该程序已经添加。");return;}
             if(!Ask73("允许星轨在本次运行期间限制这个程序的新出站连接？\r\n\r\n"+path+
                 "\r\n\r\n正常时仅允许通过本机代理，受保护应用使用固定主线，其他应用继续按原规则联网。待确认、出口异常或无法验证时暂停，原路径和原出口复核通过后自动恢复。"+
-                "\r\n浏览器的所有标签页都会受到影响。规则按当前用户及文件路径生效，不涵盖其他进程或系统 DNS，已建立的连接可能继续。退出星轨或崩溃后规则会解除。"))return;
+                "\r\n同时停止自动切换备用线路，解除后需要手动重新授权。浏览器的所有标签页都会受到影响。规则按当前用户及文件路径生效，不涵盖其他进程或系统 DNS，已建立的连接可能继续。退出星轨或崩溃后规则会解除。"))return;
             int port;
             var actual=controller.PrivacyPath(out port);
             if(port<1||String.IsNullOrEmpty(actual)){Problem73("请先连接星轨原生固定主线并接管系统代理，再添加应用。");return;}
@@ -282,7 +317,8 @@ namespace Orbit
         private void Remove73(string id)
         {
             string path;
-            if(!clients73.TryGetValue(id,out path)||!Ask73("解除以下程序的联网限制？\r\n\r\n"+path))return;
+            if(!clients73.TryGetValue(id,out path)||!Ask73("解除以下程序的联网限制？\r\n\r\n"+path+
+                (hasSaved74?"\r\n\r\n为避免下次恢复已移除的应用，将一并撤销整份启动授权。其他应用本次仍受保护。":""))||!RequireClear74())return;
             clients73.Remove(id);
             try{
                 if(clients73.Count==0){ClearRules73();gateError73=pause73=false;}
@@ -309,7 +345,7 @@ namespace Orbit
         private void Command73(Dictionary<string,object> data)
         {
             if(journal==null||closing||!isReady||!Visible||WindowState==FormWindowState.Minimized||
-                choosing||parallel||test||exitPending||ActiveForm!=this||data.Count>3||
+                choosing||parallel||test||exitPending||loading74||ActiveForm!=this||data.Count>3||
                 data.Keys.Any(k=>k!="id"&&k!="action"&&k!="type")||
                 (data.ContainsKey("id")&&!(data["id"] is string)))return;
             string action=ShellBridge.Text(data,"action"),id=ShellBridge.Text(data,"id")??"";
@@ -317,18 +353,20 @@ namespace Orbit
             choosing=true;
             try{
                 switch(action){
+                    case "saveApps":SaveApps74();break;
+                    case "forgetApps":if(hasSaved74&&Ask73("取消下次启动时恢复应用保护？本次已生效的限制将保留到你解除或退出。")&&RequireClear74())Notify73("forgotApps",false);break;
                     case "enable":
                         if(watch73.Enabled||!Ask73("允许本次运行期间监测代理出口？\r\n\r\n仅在星轨原生固定主线就绪时，通过该线路向 www.cloudflare.com 发送 HTTPS 检测。对方可见检测请求的出口 IP。每 "+interval73+" 秒复核，换网、异常时额外复核。不会直连查询真实地址。"+
                         "\r\n\r\n地址只在内存中比较，消息不记录地址。关闭监测会移除应用限制并清空基准。"))break;
                         try{Attach73();watch73.Enable();sleep73=false;clock73.Start();}catch{Stop73();throw;}Notify73("enabled",false);Tick73();break;
                     case "disable":
-                        if(!watch73.Enabled||clients73.Count>0&&!Ask73("关闭监测将移除全部应用限制，即使应用当前处于暂停状态。继续关闭？"))break;
+                        if(!watch73.Enabled||(clients73.Count>0||hasSaved74)&&!Ask73("关闭监测将移除全部应用限制，并撤销启动保护授权，即使应用当前处于暂停状态。继续关闭？")||!RequireClear74())break;
                         Stop73();Notify73("disabled",false);break;
                     case "probe":
                         if(watch73.Enabled&&!work73&&Mono73>=manual73){manual73=Mono73+5000;next73=0;Tick73();}
                         break;
                     case "interval":
-                        if(id=="30"||id=="180"||id=="600"){
+                        if(!hasSaved74&&(id=="30"||id=="180"||id=="600")){
                             interval73=Int32.Parse(id);
                             if(watch73.Enabled)next73=Math.Min(next73,Mono73+interval73*1000);
                         }
@@ -339,7 +377,7 @@ namespace Orbit
                     case "read":journal.Read(id);break;
                     case "readAll":journal.ReadAll();break;
                     case "clear":if(Ask73("清空这台电脑上的星轨消息记录？这不会更改当前保护状态。")){journal.Clear();offer73=offerMessage73="";}break;
-                    case "notice":notice73=!notice73;break;
+                    case "notice":if(!hasSaved74)notice73=!notice73;break;
                 }
             }catch{
                 if(!closing){if(clients73.Count>0){gateError73=true;Notify73("gateError",true);}Problem73("操作未完成，请重新检查当前状态。");}

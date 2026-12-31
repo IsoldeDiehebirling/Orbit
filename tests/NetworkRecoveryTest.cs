@@ -309,6 +309,7 @@ namespace Orbit
                                 if(++reads<first)return "";
                                 if(reads==first)return "tentative";
                                 if(reads==first+1)return "final";
+                                if(round==3&&end=="lost"&&reads==first+3)return "";
                                 if(reads!=first+2)throw new Exception("unexpected extra read");
                                 if(end=="late-revoke")allowed=false;
                                 return end=="tunnel"?null:end=="lost"?"":end=="different"?"third":"final";
@@ -326,7 +327,8 @@ namespace Orbit
                             });
                             Check(end!="cancel"&&key==(end=="ready"?"final":end=="tunnel"?null:""),
                                 "two matching local samples and current permission required "+end);
-                            Check(reads==first+(end=="revoke"?1:2)&&elapsed==11400+((1<<round)-1)*4000+1400,
+                            int tail=round==3&&end=="lost"?1:0;
+                            Check(reads==first+(end=="revoke"?1:2)+tail&&elapsed==11400+((1<<round)-1)*4000+1400+700*tail,
                                 "bounded replacement check "+end);
                             Check(rounds==Math.Min(3,round+((end=="different"||end=="lost")?1:0)),
                                 "no extra backoff for a stable or revoked replacement");
@@ -421,6 +423,108 @@ namespace Orbit
                 await Await(queue.Drain);
                 Check(finished==1&&queue.Generation==2&&queue.NeedsWake(2),"latest network alone can complete");
             }
+        }
+
+        private static async Task LastGap()
+        {
+            foreach(string expected in new[]{null,"home"}){
+                foreach(string first in new[]{"home","other","",null}){
+                    foreach(string last in new[]{"home","other","",null}){
+                        int reads=0,time=0;
+                        var actual=await NetworkRecoveryRun.ConfirmAfterGap(expected,
+                            ()=>++reads==1?first:last,(ms,ct)=>{time+=ms;return Task.FromResult(0);},
+                            ()=>true,CancellationToken.None);
+                        bool pair=!String.IsNullOrEmpty(first)&&(expected==null||first==expected);
+                        string answer=first==null?null:!pair?"":last==null?null:first==last?last:"";
+                        Check(actual==answer&&reads==(pair?2:1)&&time==reads*700,
+                            "cooldown gap retains the original gateway and stops immediately on conflict");
+                    }
+                }
+            }
+            foreach(bool cancel in new[]{false,true}){
+                for(int at=0;at<5;at++){
+                    using(var stop=new CancellationTokenSource()){
+                        int steps=0;
+                        bool allowed=true;
+                        Action step=()=>{
+                            if(steps++!=at)return;
+                            if(cancel)stop.Cancel();else allowed=false;
+                        };
+                        step();
+                        try{
+                            var got=await NetworkRecoveryRun.ConfirmAfterGap("home",()=>{step();return "home";},
+                                (ms,ct)=>{step();return Task.FromResult(0);},()=>allowed,stop.Token);
+                            Check(!cancel&&got=="","revoked address confirmation");
+                        }catch(OperationCanceledException){Check(cancel,"canceled address confirmation");}
+                        Check(steps==at+1,"no waiting or reads after gap cancellation");
+                    }
+                }
+            }
+            foreach(string replacement in new[]{"home","other","",null}){
+                int reads=0,clock=0,rounds=0;
+                var actual=await NetworkRecoveryRun.SettleTransition(()=>{
+                    reads++;
+                    if(reads==9)return "tentative";
+                    if(reads==11)return "home";
+                    if(reads==12)return replacement;
+                    return "";
+                },(ms,ct)=>{clock+=ms;return Task.FromResult(0);},()=>true,()=>{},CancellationToken.None,
+                    (attempt,ms)=>rounds++);
+                Check(actual==(replacement==null?null:replacement=="home"?"home":"")&&
+                    reads==12&&clock==41500&&rounds==3,
+                    "one final local pair when provisional DHCP address vanishes; no fourth round");
+            }
+        }
+
+        private static async Task NativeGrace()
+        {
+            foreach(string reason in new[]{"network","resume","retry","start","unknown",null}){
+                foreach(bool native in new[]{true,false}){
+                    for(int pass=1;pass<=4;pass++){
+                        int calls=0,clears=0,refreshes=0,elapsed=0,notices=0;
+                        var result=await NetworkRecoveryRun.Check(()=>true,ct=>Task.FromResult(true),
+                            ()=>clears++,ct=>Task.FromResult(++calls==pass),ct=>{refreshes++;return true;},
+                            (ms,ct)=>{elapsed+=ms;return Task.FromResult(0);},CancellationToken.None,
+                            reason:reason,secondAttempt:(stage,ms)=>{
+                                if(stage=="nativeWait"){notices++;Check(ms==1800,"bounded native grace");}
+                            },nativeOnly:()=>native);
+                        bool grace=native&&(reason=="network"||reason=="resume")&&pass>2;
+                        Check(calls==Math.Min(pass,3)&&refreshes==(pass>2&&!grace?1:0)&&
+                            notices==(grace?1:0)&&clears==1+notices&&elapsed==(pass>1?700:0)+notices*1800,
+                            "only a fixed native automatic recovery receives a grace period");
+                        Check(result==(pass==4?Outcome.Unavailable:pass==3&&!grace?Outcome.Refreshed:Outcome.Healthy),
+                            "an unchanged native recovery never reports a worker restart");
+                    }
+                }
+            }
+            foreach(bool cancel in new[]{false,true}){
+                for(int at=1;at<=7;at++){
+                    using(var stop=new CancellationTokenSource()){
+                        bool allowed=true;
+                        int steps=0,calls=0,clears=0;
+                        Action step=()=>{
+                            if(++steps!=at)return;
+                            if(cancel)stop.Cancel();else allowed=false;
+                        };
+                        try{
+                            var result=await NetworkRecoveryRun.Check(()=>allowed,ct=>Task.FromResult(true),
+                                ()=>{if(++clears==2)step();},
+                                ct=>{if(++calls==3)step();return Task.FromResult(calls==3);},
+                                ct=>{throw new Exception("unexpected worker restart");},
+                                (ms,ct)=>{if(ms==1800)step();return Task.FromResult(0);},stop.Token,
+                                attempt=>{if(attempt==3)step();},"resume",
+                                (stage,ms)=>{if(stage=="nativeWait")step();},()=>{step();return true;});
+                            Check(!cancel&&result==Outcome.Revoked,"loss of lease at grace boundary "+at);
+                        }catch(OperationCanceledException){Check(cancel,"native grace canceled");}
+                        Check(steps==at&&calls==(at==7?3:2),"no stale native confirmation "+at);
+                    }
+                }
+            }
+            int approvals=0,probes=0;
+            var changed=await NetworkRecoveryRun.Check(()=>true,ct=>Task.FromResult(true),()=>{},
+                ct=>{probes++;return Task.FromResult(false);},ct=>false,(ms,ct)=>Task.FromResult(0),
+                CancellationToken.None,reason:"network",nativeOnly:()=>++approvals==1);
+            Check(changed==Outcome.Revoked&&probes==2&&approvals==2,"a changed transport cannot use a native retry");
         }
 
         private static void LocalCache()
@@ -848,6 +952,8 @@ namespace Orbit
                 Settle().GetAwaiter().GetResult();
                 ReplacedAfterBackoff().GetAwaiter().GetResult();
                 SlowReconnect().GetAwaiter().GetResult();
+                LastGap().GetAwaiter().GetResult();
+                NativeGrace().GetAwaiter().GetResult();
                 SameGatewayReturn().GetAwaiter().GetResult();
                 InterruptedTransition().GetAwaiter().GetResult();
                 Progress().GetAwaiter().GetResult();

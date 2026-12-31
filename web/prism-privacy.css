@@ -1,5 +1,15 @@
 /* 澄境 · Privacy and inbox share Prism's main content area. */
 #o5prism.prism5 {
+ & .pm-rail .pm-navrow .pv-brief:not([hidden]) {
+   font-size:11px;font-weight:600;line-height:20px;font-style:normal;white-space:nowrap;
+   background:light-dark(#06825612,#41d6ae16);color:light-dark(#04604d,#81e8c6);
+   border-radius:7px;margin-left:auto;padding:0 6px;
+ }
+ & .pm-rail .pm-navrow.pv-hold .pv-brief:not([hidden]) {
+   background:light-dark(#d8750014,#ffb04f14);color:light-dark(#954300,#ffc079)
+ }
+ & .pv-startup>.pv-glyph {color:var(--pv-tint)}
+ @media(max-width:880px){ & .pm-rail .pv-brief {display:none} }
  & .pm-rail .pm-navrow .pv-count {
    margin-left:auto;border-radius:999px;min-width:20px;line-height:19px;text-align:center;
    padding:0 5px;background:light-dark(#ca3342,#ff6d75);color:light-dark(white,#24000b);

@@ -22,15 +22,15 @@ internal static partial class PrismWebViewTest
         Guard();
         Assert(privacyExpected==null,"received privacy intent "+action);
     }
-    static void PushPrivacy(string page,string phase,bool seen)
+    static void PushPrivacy(string page,string phase,bool seen,bool protectedApp=false,bool saved=false)
     {
         const string key="11111111111111111111111111111111";
         long t=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         bool changed=phase=="changed";
         var data=new {
-            enabled=true,admin=false,phase,detail=changed?"出口变化，请核对。":"仅测试出口监测。",
+            enabled=true,admin=protectedApp,phase,saved,startup=saved?"held":"",detail=changed?"出口变化，请核对。":"仅测试出口监测。",
             baseline="203.0.113.•••",current=changed?"198.51.100.•••":"203.0.113.•••",
-            checkedAt=t,interval=180,apps=new object[0],paused=false,armed=false,notice=true,
+            checkedAt=t,interval=180,apps=protectedApp?new object[]{new {id="demo",name="demo.exe"}}:new object[0],paused=saved,armed=protectedApp,notice=true,
             revision="22222222222222222222222222222222",memoryOnly=true,
             messages=new object[]{
                 new {id=key,kind="privacy",title="请确认新的网络路径",body="请核对应用状态。",time=t,read=seen},
@@ -52,6 +52,13 @@ internal static partial class PrismWebViewTest
         await Expect("!!document.querySelector('[data-pv=accept]')","no optimistic release");
         PushPrivacy("privacy","ok",false);
         await Expect("!document.querySelector('[data-pv=accept]') && document.querySelector('.pv-lead')?.textContent.includes('一致')","confirmed state supplied by host");
+        PushPrivacy("privacy","ok",false,true);
+        await Expect("!!document.querySelector('[data-pv=saveApps]') && document.querySelector('.pv-brief').textContent.includes('保护')","protection badge and explicit save");
+        await CheckPrivacyButton("[data-pv=saveApps]","saveApps","");
+        await Expect("!document.querySelector('[data-pv=forgetApps]')","no speculative persistence");
+        PushPrivacy("privacy","first",false,true,true);
+        await Expect("document.querySelector('[data-pv=interval-30]').disabled && document.querySelector('.pv-brief').textContent==='已暂停'","protected startup waits for fresh approval");
+        await CheckPrivacyButton("[data-pv=forgetApps]","forgetApps","");
         PushPrivacy("inbox","ok",false);
         await Expect("document.querySelectorAll('.pv-message').length===2 && document.querySelector('.pv-view').textContent.includes('仅在内存')","notification routes to local inbox");
         await Click("[data-pv=filter-update]");

@@ -52,7 +52,7 @@ async function homeAndData(b){
   const p=await live(b);
   const defaults=['ruleLab','appTraffic','lineCheck','profileCompare'];
   try{
-    eq(await body(p,'.pm-brand span'),'7.3.9','header version');
+    eq(await body(p,'.pm-brand span'),'7.4.9','header version');
     eq(await body(p,'.pm-status'),'其他代理生效','external ownership clear');
     ok(await visible(p,'.pm-tabs [data-act=activity] + [data-act=advanced] + [data-act=toolsToggle]'),'user requested sidebar order');
     await see(p,'home');await click(p,'hub');await frame(p);await see(p,'hub');

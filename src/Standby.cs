@@ -223,6 +223,22 @@ namespace Orbit
             }
         }
         private readonly object standbySync=new object();
+        private volatile bool standbyProtected;
+        // Protection and transfer commits must be serialized. Invalidate the
+        // prompt generation too, including an on/off cycle during consent.
+        // Caller publishes protection and standby together via State().
+        internal void SetStandbyProtection(bool active)
+        {
+            lock(standbySync){
+                if(standbyProtected==active)return;
+                standbyProtected=active;
+                standbySequence++;
+                if(active){
+                    CancelStandby(null);
+                    if(standbyRun!=null)standbyRun.Revoke();
+                }
+            }
+        }
         private StandbyPlan standby;
         private StandbyRun standbyRun;
         private long standbyAt,smartAfter;
@@ -278,6 +294,13 @@ namespace Orbit
         }
         private string StandbyReason(Session s,bool smart=false)
         {
+            return standbyProtected?"protected":FixedRouteReason(s,smart);
+        }
+
+        // Protecting applications suppresses standby transfers, not the
+        // read-only path checks needed to confirm and restore their binding.
+        private string FixedRouteReason(Session s,bool smart)
+        {
 #if ORBIT_NATIVE
             if(TimedHandoff)return "proxy";
 #endif
@@ -309,6 +332,7 @@ namespace Orbit
             string reason=StandbyReason(s);
             string smartReason=reason=="mode"||reason=="dns"?StandbyReason(s,true):reason;
             lock(standbySync){
+                if(standbyProtected)reason=smartReason="protected";
                 bool enabled=standby!=null&&s==standby.Owner;
                 bool current=s!=null&&s.Epoch==standbyEpoch;
                 var entries=enabled?standby.Choices.Select(c=>(object)new {profileId=c.Id,node=c.Node}).ToArray():new object[0];
@@ -489,7 +513,7 @@ namespace Orbit
                 if(op!="arm"||(msg.Count!=9&&msg.Count!=10)||confirm==null)return;
                 int sequence;
                 lock(standbySync){
-                    if(standby!=null||standbyRun!=null)return;
+                    if(standbyProtected||standby!=null||standbyRun!=null)return;
                     sequence=++standbySequence;
                 }
                 var plan=await Task.Run(()=>PrepareStandbyGrant(s,msg));
@@ -507,7 +531,7 @@ namespace Orbit
                    !StandbyCurrent(plan)||StandbyNetwork(s)!=plan.Network||!StandbyUnbound())
                     throw new InvalidOperationException();
                 lock(standbySync){
-                    if(sequence!=standbySequence||standby!=null||standbyRun!=null||!Live(s))return;
+                    if(standbyProtected||sequence!=standbySequence||standby!=null||standbyRun!=null||!Live(s))return;
                     plan.Since=Now();
                     standby=plan;
                     StandbyNote(generation,"armed",plan.Smart&&plan.Continuous?

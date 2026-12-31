@@ -17,7 +17,7 @@ namespace Orbit
 {
     internal static class AppUpdaterTest
     {
-        const string Legacy="5.3.0", Prior="7.0.9", Current="7.3.9", Future="7.3.10";
+        const string Legacy="5.3.0", Prior="7.0.9", Current="7.4.9", Future="7.4.10";
         static readonly JavaScriptSerializer Json=new JavaScriptSerializer();
         static readonly byte[] Package=new byte[1024*1024+31];
         static readonly string AppHash=Digest(UpdateFiles.Utf8.GetBytes("Synthetic Orbit "+Future));
@@ -400,10 +400,10 @@ namespace Orbit
             }
             internal void CrossGeneration()
             {
-                Stage("7.x reader with a simulated 7.0.9 baseline, then the installed 7.3.9 baseline");
+                Stage("7.x reader with a simulated 7.0.9 baseline, then the installed 7.4.9 baseline");
                 File.WriteAllBytes(Index,Manifest(key,Current,Package,AppHash));
                 Open(Prior,true);Command("appear");Phase("available",true);
-                Check(Last.current==Prior&&Last.version==Current,"7.3.9 compares newer than the prior release");
+                Check(Last.current==Prior&&Last.version==Current,"7.4.9 compares newer than the prior release");
                 Ignore(Request("install",Current,true));Ignore(Request("restart",Current,true));
                 Open(Prior,true);Command("appear");Phase("available",true);
                 Command("seen",Current);Open();Command("appear");Phase("current");

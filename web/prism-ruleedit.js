@@ -21,6 +21,11 @@
   const updateHosts=Object.freeze(['github.com','api.github.com','raw.githubusercontent.com',
     'release-assets.githubusercontent.com','objects.githubusercontent.com','codeload.github.com']);
   const actions=new Map([['PROXY','所选代理'],['DIRECT','直连'],['REJECT','拒绝'],['REJECT-DROP','丢弃'],[fallback,'兜底代理']]);
+  // Suggestions are examples of executable names, never an installation inventory.
+  const popular=[['Chrome','chrome.exe'],['Edge','msedge.exe'],['Firefox','firefox.exe'],
+    ['Telegram','Telegram.exe'],['Discord','Discord.exe'],['Steam','steam.exe'],
+    ['微信','Weixin.exe'],['微信旧版','WeChat.exe'],['QQ','QQ.exe'],['VS Code','Code.exe'],
+    ['Git','git.exe'],['ChatGPT','ChatGPT.exe']];
   const isIp=k=>k==='IP-CIDR'||k==='IP-CIDR6';
   const isDomain=k=>k==='DOMAIN'||k==='DOMAIN-SUFFIX';
   function trim(s){
@@ -241,8 +246,35 @@
             <button type="button" id="preDelete" title="删除所选规则  Delete">删除</button>
           </div>
         </div>
-        <div class="pre-editor">
+        <section class="pre-editor" id="preAppPane" aria-label="应用分流" hidden>
+          <div class="pre-edit-head"><h3>选择应用</h3>
+            <button type="button" id="preAppBack">返回规则</button>
+          </div>
+          <div class="pre-app-pick">
+            <select id="preAppSelect" aria-label="选择应用" autocomplete="off"></select>
+            <input type="file" accept=".exe" id="preAppFile" hidden>
+            <button type="button" id="preAppBrowse">选择程序</button>
+          </div>
+          <div class="pre-app-fetch">
+            <button type="button" id="preAppRead">本次联网</button>
+            <p id="preAppSource" role="status"></p>
+          </div>
+          <div id="preAppActions" role="group" aria-label="联网策略">
+            <button type="button" data-policy="PROXY">主线代理</button>
+            <button type="button" data-policy="DIRECT">直连</button>
+            <button type="button" data-policy="REJECT">拒绝</button>
+          </div>
+          <p id="preAppReview" role="status"></p>
+          <div class="pre-app-scope">
+            <p id="preAppMode"></p>
+            <p>普通应用访问本机和私网时直连。其他连接先匹配本地规则，再看订阅。</p>
+            <p>隐私中心已固定主线的应用会拒绝本机、私网及命中拒绝规则的连接，其余走主线。</p>
+          </div>
+          <button type="button" id="preAppStage">加入草稿</button>
+        </section>
+        <div class="pre-editor" id="preStandard">
           <div class="pre-edit-head"><h3 id="preHeading"></h3>
+            <button type="button" id="preApps" aria-controls="preAppPane">应用分流</button>
             <button type="button" id="prePreset" title="将 GitHub 与星轨更新的完整域名加入草稿，仅替代订阅的最终直连">+ GitHub 与更新</button>
           </div>
           <div id="preOpaque" hidden>${icon('info',22)}<strong>保留原文</strong>
@@ -290,12 +322,13 @@
       rules.isConnected&&c.dialog.contains(rules)&&!rules.disabled&&!rules.readOnly&&rules===document.getElementById('clientRules');
     const idle=()=>!c.inFlight&&!c.state.busy&&!c.state.operation&&!c.state.uncertain&&!c.state.fault;
     const stamp=()=>[c.state.epoch,c.state.profileId,c.id,c.profile?.revision,c.routeProfile?.id,c.routeProfile?.revision,
-      c.page,c.state.network.rules,rules.value,c.state.mode,c.state.running,c.state.selected,
+      c.page,c.state.network.rules,rules.value,c.state.mode,c.state.running,c.state.selected,c.state.startedAt,
       c.state.route?.at(-1),c.state.balanced,document.getElementById('clientRoutes')?.checked];
     const valid=()=>session&&eligible()&&stamp().every((v,i)=>v===session.stamp[i]);
     const current=()=>doc?.entries[index];
     const selected=()=>radios.querySelector(':checked').value;
     function discard(){
+      hideApps();
       session=doc=null;index=-1;undo.length=redo.length=0;
       list.replaceChildren();rank.replaceChildren();value.value=query.value='';feedback.textContent='';
       $('Heading').textContent=$('Hint').textContent=$('Matches').textContent=$('Count').textContent=$('Warnings').textContent='';
@@ -355,7 +388,7 @@
       const current=seed&&appPlan(seed.name,seed.action)?.seed;
       return !!current&&Object.keys(current).every(key=>current[key]===seed[key]);
     }
-    function open(seed){
+    function open(seed,apps=false){
       sync();
       if(seed&&(!validAppSeed(seed)||rules.value!==seed.text.replace(/\r\n?/g,'\n')||session))return false;
       if(launch.hidden||launch.disabled)return false;
@@ -368,9 +401,10 @@
         for(const radio of radios.querySelectorAll('input'))radio.checked=radio.value===seed.action;
         refresh();
         if(index>=0)rowAt(index)?.scrollIntoView({block:'nearest'});
-        if(matchMedia('(max-width:685px)').matches)modal.querySelector('.pre-editor').scrollIntoView({block:'nearest'});
+        if(matchMedia('(max-width:685px)').matches)$('Standard').scrollIntoView({block:'nearest'});
       }
-      value.focus({preventScroll:true});
+      if(apps&&!seed)showApps();
+      else value.focus({preventScroll:true});
       return true;
     }
     function close(){
@@ -404,6 +438,140 @@
     function feedbackText(message,tone=''){
       feedback.textContent=message;feedback.dataset.tone=tone;
     }
+    const appPane=$('AppPane'),appSelect=$('AppSelect'),appFile=$('AppFile'),appRead=$('AppRead'),
+      appStage=$('AppStage'),appSource=$('AppSource'),appReview=$('AppReview'),
+      policies=Array.from($('AppActions').querySelectorAll('button'));
+    let appPolicy='',appRequest=null,appTimer=0,capability=false,
+      serial=730000000+Math.floor(Math.random()*10000000),recent=[],localFile='';
+    const safeApp=name=>window.OrbitProcessRules?.valid?.(name)&&!inspect('PROCESS-NAME',name,'PROXY').error;
+    const appKey=name=>window.OrbitProcessRules?.key(name)||'';
+    const appActive=()=>active()&&!appPane.hidden;
+    const canRead=()=>capability&&c.state.running&&Number.isSafeInteger(c.state.startedAt)&&c.state.startedAt>0&&
+      Number.isSafeInteger(c.state.epoch)&&c.state.epoch>0&&!c.connections?.private;
+    function endRead(){
+      clearTimeout(appTimer);appRequest=null;appRead.removeAttribute('aria-busy');
+    }
+    function hideApps(){
+      endRead();appFile.value='';appSelect.replaceChildren();recent=[];localFile=appPolicy='';
+      appReview.textContent=appSource.textContent=$('AppMode').textContent='';
+      appPane.hidden=true;$('Standard').hidden=false;$('Title').textContent='可视化编辑规则';
+    }
+    function showApps(){
+      if(!active()||dirty())return;
+      hideApps();
+      $('Title').textContent='应用分流';$('Standard').hidden=true;appPane.hidden=false;
+      $('Hint').textContent='按文件名匹配，所有配置共用。先加入草稿，再填入并保存。';
+      $('Hint').dataset.warn='false';
+      finish.disabled=true;appRead.disabled=!canRead();
+      appSource.textContent=appRead.disabled?'可使用示例或选择本机程序。':'点击读取本次会话的应用名。';
+      $('AppMode').textContent=c.state.mode==='rule'?'仅影响同名程序通过星轨发起的新连接。':
+        '当前为'+(c.state.mode==='global'?'全局':'直连')+'模式，保存后需切到规则模式。';
+      appChoices();appPane.scrollTop=0;appSelect.focus({preventScroll:true});
+      if(matchMedia('(max-width:685px)').matches)appPane.scrollIntoView({block:'nearest'});
+    }
+    function appChoices(selected=''){
+      const known=new Map();
+      appSelect.replaceChildren(new Option('选择应用或程序文件',''));
+      const group=(label,items)=>{
+        const section=document.createElement('optgroup');section.label=label;
+        for(const [title,name] of items){
+          if(!safeApp(name)||known.has(appKey(name)))continue;
+          known.set(appKey(name),name);section.append(new Option(title?title+' · '+name:name,name));
+        }
+        if(section.children.length)appSelect.append(section);
+      };
+      group('已有规则',doc.entries.filter(r=>r.kind==='PROCESS-NAME').map(r=>[null,r.value]));
+      group('本机选择',[[null,localFile]]);
+      group('本次联网',recent.map(name=>[null,name]));
+      group('常用应用示例',popular);
+      appSelect.value=known.get(appKey(selected))||'';
+      appPolicy='';appPreview();
+    }
+    function appProposal(){
+      const name=appSelect.value;
+      if(!safeApp(name))return {error:'仅按 .exe 文件名匹配，不读取程序内容。'};
+      const r=inspect('PROCESS-NAME',name,appPolicy||'PROXY');
+      const match=doc.entries.findIndex(e=>e.kind===r.kind&&appKey(e.value)===appKey(name));
+      if(match>=0)return {match,error:'第 '+(match+1)+' 条已设置为「'+actions.get(doc.entries[match].action)+'」。保留原规则，可定位后手动修改。'};
+      const prior=doc.entries.findIndex(e=>e.kind==='PROCESS-NAME-WILDCARD'&&covers(e,r));
+      if(prior>=0)return {match:prior,error:'第 '+(prior+1)+' 条通配规则已匹配此程序，处理方式为「'+actions.get(doc.entries[prior].action)+'」。请先核对原规则。'};
+      const lines=doc.lines.slice(),raw=format(r);
+      if(lines.length===1&&!lines[0])lines[0]=raw;
+      else lines.splice(lines.length-(lines.at(-1)===''?1:0),0,raw);
+      const error=limit(lines,doc.entries.length+1);
+      if(error)return {error};
+      return {lines,raw};
+    }
+    function appPreview(){
+      const plan=appProposal();
+      for(const b of policies){
+        b.disabled=!!plan.error;b.setAttribute('aria-pressed',String(!b.disabled&&appPolicy===b.dataset.policy));
+      }
+      appStage.textContent=plan.match!=null?'定位原规则':'加入草稿';
+      appStage.disabled=plan.match==null&&(!!plan.error||!appPolicy);
+      const s=c.state,leaf=s.route?.at(-1);
+      const caution=appPolicy==='PROXY'&&(!s.running||!s.selected||!leaf||s.balanced||s.automatic||
+        s.changedProfile||s.pending||['DIRECT','REJECT','REJECT-DROP'].includes(leaf));
+      appReview.dataset.warn=String(!!appSelect.value&&(!!plan.error||!!caution));
+      appReview.textContent=plan.error||(!appPolicy?'请选择联网策略。':
+        '第 '+(doc.entries.length+1)+' 条 · '+appSelect.value+' → '+(appPolicy==='PROXY'?'主线代理':actions.get(appPolicy))+
+        (caution?'。主线未确认，请核对代理节点。':''));
+    }
+    function receive(m){
+      if(m?.type==='windowState'){
+        capability=m.appTraffic===true&&!m.hidden&&!m.fullscreen&&!m.compact;
+        if(!capability&&!appPane.hidden){hideApps();if(session)reset()}
+        return false;
+      }
+      if(m?.type!=='appTrafficResult'||!appRequest||appRequest.requestId!==m.requestId)return false;
+      const job=appRequest;endRead();
+      if(!appActive()||!canRead()||job.epoch!==c.state.epoch||job.startedAt!==c.state.startedAt)return true;
+      appRead.disabled=false;
+      if(m.epoch!==job.epoch||m.startedAt!==job.startedAt||m.action!=='snapshot'||m.ok!==true||
+        !Array.isArray(m.rows)||m.rows.length>130){appSource.textContent='会话已变化，请重新读取。';return true}
+      const apps=new Map();
+      for(const r of m.rows){
+        if(!Number.isSafeInteger(r?.id)||r.id<2||r.id>129||!safeApp(r.name))continue;
+        apps.set(appKey(r.name),r.name);
+        if(apps.size===128)break;
+      }
+      recent=Array.from(apps.values());
+      appSource.textContent=recent.length?'已识别 '+recent.length+' 个应用，请在上方选择。':'本次会话暂无可用应用名。';
+      const policy=appPolicy;appChoices(appSelect.value);
+      if(policy&&appSelect.value){appPolicy=policy;appPreview()}
+      return true;
+    }
+    appRead.onclick=()=>{
+      if(!appActive()||!canRead()||appRequest)return;
+      const {epoch,startedAt}=c.state,requestId=++serial;
+      appRequest={epoch,startedAt,requestId};appRead.disabled=true;appRead.setAttribute('aria-busy','true');
+      appSource.textContent='正在读取本次会话…';
+      appTimer=setTimeout(()=>{if(appActive()&&appRequest?.requestId===requestId){
+        endRead();appRead.disabled=!canRead();appSource.textContent='读取超时，请重试。';
+      }},4000);
+      c.post({type:'appTraffic',action:'snapshot',requestId,epoch});
+    };
+    $('AppBrowse').onclick=()=>{if(appActive()){appFile.value='';appFile.click()}};
+    appFile.onchange=()=>{
+      const name=appFile.files?.length===1?appFile.files[0].name:'';
+      appFile.value='';
+      if(!appActive())return;
+      endRead();appRead.disabled=!canRead();
+      if(!safeApp(name)){appSource.textContent='请选用有效的 .exe 文件名。';appSelect.value='';appPolicy='';appPreview();return}
+      localFile=name;appChoices(name);appSource.textContent='仅读取文件名，同名程序共用。';
+    };
+    appSelect.onchange=()=>{if(appActive()){appPolicy='';appPreview()}};
+    for(const b of policies)b.onclick=()=>{if(appActive()&&!b.disabled){appPolicy=b.dataset.policy;appPreview()}};
+    appStage.onclick=()=>{
+      if(!appActive()||appStage.disabled)return;
+      const plan=appProposal();
+      if(plan.match!=null){hideApps();choose(plan.match);return}
+      if(plan.error||!appPolicy)return;
+      hideApps();change(plan.lines,doc.entries.length);
+      $('Hint').textContent='已加入第 '+(index+1)+' 条草稿。填入并保存后，规则模式下生效。';
+    };
+    $('Apps').onclick=showApps;
+    $('AppBack').onclick=()=>{if(appActive()){hideApps();reset();$('Apps').focus()}};
     function addPreset(){
       if(!active()||dirty())return;
       const missing=updateHosts.filter(host=>!doc.entries.some(r=>r.kind==='DOMAIN'&&r.key===host));
@@ -430,6 +598,7 @@
       const count=doc.entries.length,duplicates=doc.entries.some(r=>r.duplicate),summary=limit(doc.lines,count);
       const k=kind.value,network=k==='NETWORK',ip=isIp(k);
       $('Preset').disabled=pending;
+      $('Apps').disabled=pending;
       const choice=radios.querySelector('input[value="FALLBACK-PROXY"]');
       choice.parentElement.hidden=k!=='DOMAIN'&&!choice.checked;
       const [title,example,hint]=kinds.get(k);
@@ -492,6 +661,7 @@
       }
     }
     function mark(focus=false){
+      if(!appPane.hidden)hideApps();
       const previous=list.querySelector('[aria-selected="true"]');
       if(previous)previous.setAttribute('aria-selected','false');
       list.querySelector('[tabindex="0"]')?.setAttribute('tabindex','-1');
@@ -533,7 +703,7 @@
           choose(i);
           if(e.detail&&!dirty()&&index===i&&current()?.kind&&matchMedia('(max-width:685px)').matches){
             (value.hidden?net:value).focus({preventScroll:true});
-            modal.querySelector('.pre-editor').scrollIntoView({block:'nearest'});
+            $('Standard').scrollIntoView({block:'nearest'});
           }
         };
         positions.append(new Option('第 '+(i+1)+' 条',String(i)));rows.append(row);
@@ -591,7 +761,7 @@
     $('Preset').onclick=addPreset;
     $('New').onclick=()=>{choose(-1,false);if(session)value.focus()};
     for(const choice of modal.querySelectorAll('.pre-start button'))choice.onclick=()=>{
-      if(active()&&!dirty()){kind.value=choice.dataset.kind;refresh();value.focus()}
+      if(active()&&!dirty()){if(!appPane.hidden)hideApps();kind.value=choice.dataset.kind;refresh();value.focus()}
     };
     query.oninput=e=>{if(!e.isComposing&&active())updateFind(0)};
     $('Previous').onclick=()=>updateFind(-1);$('Next').onclick=()=>updateFind(1);
@@ -633,7 +803,7 @@
     }).observe(list);
     rules.addEventListener('input',sync);rules.addEventListener('change',sync);
     document.addEventListener('visibilitychange',sync);
-    sync();return {open,sync,dismiss,appPlan,validAppSeed};
+    sync();return {open,sync,dismiss,appPlan,validAppSeed,receive};
   }
   window.PrismRuleEdit={attach,updateHosts};
 })();

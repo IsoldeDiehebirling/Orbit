@@ -170,6 +170,30 @@ namespace Orbit
             return valid();
         }
 
+        // One local pair, only when an otherwise usable address disappeared
+        // at the end of a waiting window. Never restart the DHCP backoff.
+        // A cooldown already belongs to a specific route: a different
+        // gateway must get a new event and its own authorization.
+        internal static async Task<string> ConfirmAfterGap(string expected,Func<string> sample,
+            Func<int,CancellationToken,Task> delay,Func<bool> valid,CancellationToken ct)
+        {
+            string first=null;
+            for(int i=0;i<2;i++){
+                ct.ThrowIfCancellationRequested();
+                if(!valid())return "";
+                await delay(700,ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                if(!valid())return "";
+                string value=sample();
+                ct.ThrowIfCancellationRequested();
+                if(value==null)return null;
+                if(!valid()||value==""||(expected!=null&&expected!=value))return "";
+                if(i==1)return value==first?value:"";
+                first=value;
+            }
+            return "";
+        }
+
         internal static async Task<string> Settle(Func<string> sample,Func<int,CancellationToken,Task> delay,
             CancellationToken ct)
         {
@@ -265,6 +289,8 @@ namespace Orbit
                     if(confirmation==null)return null;
                     if(!canWait())return "";
                     if(confirmation==candidate)return candidate;
+                    if(round==2&&confirmation=="")
+                        return await ConfirmAfterGap(null,sample,delay,canWait,ct).ConfigureAwait(false);
                     candidate=confirmation;
                 }
             }
@@ -286,9 +312,8 @@ namespace Orbit
         internal enum Outcome { Healthy, Refreshed, Unavailable, Listener, Revoked }
 
         private static async Task<bool> RecheckDelay(string stage,Func<bool> authorized,
-            Func<int,CancellationToken,Task> delay,CancellationToken ct,Action<string,int> progress)
+            Func<int,CancellationToken,Task> delay,CancellationToken ct,Action<string,int> progress,int ms=700)
         {
-            const int ms=700;
             ct.ThrowIfCancellationRequested();
             if(progress!=null)progress(stage,ms);
             ct.ThrowIfCancellationRequested();
@@ -303,7 +328,7 @@ namespace Orbit
         internal static async Task<Outcome> Check(Func<bool> authorized,Func<CancellationToken,Task<bool>> listener,
             Action clearCache,Func<CancellationToken,Task<bool>> probe,Func<CancellationToken,bool> renew,
             Func<int,CancellationToken,Task> delay,CancellationToken ct,Action<int> progress=null,
-            string reason=null,Action<string,int> secondAttempt=null)
+            string reason=null,Action<string,int> secondAttempt=null,Func<bool> nativeOnly=null)
         {
             ct.ThrowIfCancellationRequested();
             if(!authorized())return Outcome.Revoked;
@@ -325,14 +350,32 @@ namespace Orbit
             }
             if(!listening)return Outcome.Listener;
             clearCache();
+            bool refreshed=false;
             for(int i=0;i<3;i++){
                 ct.ThrowIfCancellationRequested();
                 if(!authorized())return Outcome.Revoked;
                 if(i==2){
-                    bool renewed=renew(ct);
+                    // The native transport has no forwarding worker to renew.
+                    // Spend the existing third slot on the same verified
+                    // route after a short grace period, never on a user retry.
+                    bool native=(reason=="network"||reason=="resume")&&nativeOnly!=null&&nativeOnly();
                     ct.ThrowIfCancellationRequested();
                     if(!authorized())return Outcome.Revoked;
-                    if(!renewed)return Outcome.Unavailable;
+                    if(native){
+                        if(!await RecheckDelay("nativeWait",authorized,delay,ct,secondAttempt,1800)
+                            .ConfigureAwait(false))return Outcome.Revoked;
+                        if(!nativeOnly())return Outcome.Revoked;
+                        ct.ThrowIfCancellationRequested();
+                        if(!authorized())return Outcome.Revoked;
+                        clearCache();
+                        ct.ThrowIfCancellationRequested();
+                        if(!authorized())return Outcome.Revoked;
+                    }else{
+                        refreshed=renew(ct);
+                        ct.ThrowIfCancellationRequested();
+                        if(!authorized())return Outcome.Revoked;
+                        if(!refreshed)return Outcome.Unavailable;
+                    }
                 }
                 if(progress!=null){
                     progress(i+1);
@@ -342,7 +385,7 @@ namespace Orbit
                 bool ok=await probe(ct).ConfigureAwait(false);
                 ct.ThrowIfCancellationRequested();
                 if(!authorized())return Outcome.Revoked;
-                if(ok)return i==2?Outcome.Refreshed:Outcome.Healthy;
+                if(ok)return refreshed?Outcome.Refreshed:Outcome.Healthy;
                 if(i==0&&!await RecheckDelay("verifyWait",authorized,delay,ct,secondAttempt)
                     .ConfigureAwait(false))return Outcome.Revoked;
             }
@@ -371,6 +414,20 @@ namespace Orbit
     {
         internal long NetworkRevision {get{return Interlocked.Read(ref revision);}}
         internal void ExpireNetworkAnswers(){dial.ClearNetworkCache();}
+        internal bool NativeRecoveryRoute(string selected,long expected)
+        {
+            lock(gate){
+                if(!NetworkSelection(selected,expected))return false;
+#if ORBIT_COMPAT && ORBIT_MIHOMO
+                if(UsesMihomo)return false;
+#endif
+#if ORBIT_COMPAT
+                if(CompatRoutes.Matches(nodes[selected])||(string)nodes[selected]["type"]=="hysteria2")return false;
+                if(interop!=null&&(interop.Routes.ContainsKey(selected)||interop.HasHy2Route(selected)))return false;
+#endif
+                return true;
+            }
+        }
         internal bool NetworkSelection(string selected,long expected)
         {
             lock(gate){
@@ -746,10 +803,19 @@ namespace Orbit
                         report("waiting","网络接连切换，稍后将自动核对最后一次连接。",false,"cooldown",0,(int)remaining);
                         Func<bool> stillEligible=()=>current()&&observer.Queue.MayProbe(sequence)&&signal.Selected==s.Selected&&
                             signal.Revision==s.Native.NetworkRevision&&NetworkControlAvailable(s)&&
-                            lease.NetworkMatches(signal.Marker,s.Port)&&sampleUplink()==key&&observer.Queue.MayProbe(sequence);
-                        if(!await NetworkRecoveryRun.WaitForProbe(remaining,stillEligible,Task.Delay,ct)
+                            lease.NetworkMatches(signal.Marker,s.Port)&&observer.Queue.MayProbe(sequence);
+                        if(sampleUplink()!=key||!await NetworkRecoveryRun.WaitForProbe(remaining,stillEligible,Task.Delay,ct)
                             .ConfigureAwait(false)){
                             report("paused",NetworkChanged,current()&&sampleUplink()==key);return;
+                        }
+                        string actual=sampleUplink();
+                        if(actual==""){
+                            report("waiting","本机暂时没有默认出口，正在重新确认原网络。",false,"cooldown",0,1400);
+                            actual=await NetworkRecoveryRun.ConfirmAfterGap(key,sampleUplink,Task.Delay,stillEligible,ct)
+                                .ConfigureAwait(false);
+                        }
+                        if(actual!=key||!stillEligible()){
+                            report("paused",NetworkChanged,false);return;
                         }
                     }
                     // Prefer interactive work. Never reserve busy while a
@@ -796,15 +862,22 @@ namespace Orbit
                         return false;
 #endif
                     };
+                    bool nativeFinal=false,skipInitialClear=expired;
                     var result=await NetworkRecoveryRun.Check(valid,c=>startupListener(s.Port,c),
-                        ()=>{if(!expired)s.Native.ExpireNetworkAnswers();},testRoute,renew,Task.Delay,ct,
-                        attempt=>report("checking",attempt==3?"正在复核刷新后的 HTTPS 连接。":
+                        ()=>{if(!skipInitialClear)s.Native.ExpireNetworkAnswers();skipInitialClear=false;},
+                        testRoute,renew,Task.Delay,ct,
+                        attempt=>report("checking",attempt==3?(nativeFinal?"正在最后一次核对原生线路的 HTTPS 连接。":"正在复核刷新后的 HTTPS 连接。"):
                             attempt==2?"首次连接未通过，正在复核原线路。":"正在核对固定节点的 HTTPS 连接。",
-                            false,attempt==3?"confirm":"verify",attempt),signal.Reason,
-                        (stage,ms)=>report(ms>0?"waiting":"checking",stage=="listenerWait"?
-                            "本机端口暂未响应，稍后再检查一次。":stage=="verifyWait"?
-                            "首次 HTTPS 检查未通过，稍后复核原线路。":"正在复核本机混合端口。",
-                            false,stage,2,ms)).ConfigureAwait(false);
+                            false,attempt==3&&!nativeFinal?"confirm":"verify",attempt),signal.Reason,
+                        (stage,ms)=>{
+                            if(stage=="nativeWait"){
+                                nativeFinal=true;
+                                report("waiting","原生线路暂未恢复，稍后进行最后一次核对。",false,"verifyWait",3,ms);
+                            }else report(ms>0?"waiting":"checking",stage=="listenerWait"?
+                                "本机端口暂未响应，稍后再检查一次。":stage=="verifyWait"?
+                                "首次 HTTPS 检查未通过，稍后复核原线路。":"正在复核本机混合端口。",
+                                false,stage,2,ms);
+                        },()=>s.Native.NativeRecoveryRoute(signal.Selected,signal.Revision)).ConfigureAwait(false);
                     if(result!=NetworkRecoveryRun.Outcome.Revoked&&!valid())
                         result=NetworkRecoveryRun.Outcome.Revoked;
                     switch(result){
