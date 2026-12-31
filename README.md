@@ -1,13 +1,10 @@
-# 星轨 6 稳定版更新
+# 星轨 Windows x64 稳定更新
 
-此分支为星轨的 Windows x64 签名更新源。请前往[星轨 6.8.9 发布页](https://github.com/IsoldeDiehebirling/Orbit/releases/tag/v6.8.9)下载安装器、便携包和对应源码。
+[下载最新正式版](https://github.com/IsoldeDiehebirling/Orbit/releases/latest) · [从 6.x 在应用内升级](https://github.com/IsoldeDiehebirling/Orbit#从-6x-升级)
 
-6.8.9 正式版首次使用时，如果没有已保存的来源，会自动读取以下清单。
+- stable/latest.json 是 6.9.10 和 7.1.9 起的统一官方更新地址，适用于后续兼容大版本。
+- stable6/latest.json 为旧 6.x 保留，提供 6.9.10 过渡版。首次安装并重新打开后可继续更新。
+- stable7/latest.json 为旧 7.x 保留，提供 7.1.9。安装后自动迁移官方源。
+- 本机和自定义来源偏好保持不变。需要接收官方在线更新时，在软件更新中切换至 GitHub 官方源。
 
-    https://raw.githubusercontent.com/IsoldeDiehebirling/Orbit/updates/stable6/latest.json
-
-- 已经使用本机或自定义来源的用户，可在「设置 → 软件更新 → 更新来源」选择「使用 GitHub 官方源」，再点「保存并检查」。
-- 旧版 6.x 可在「更新来源」中粘贴上述地址。如果旧客户端的 TLS 连接失败，可用[离线更新包](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v6.8.9/Orbit-6.8.9-Offline-Update.zip)。[应用内升级步骤](https://github.com/IsoldeDiehebirling/Orbit#软件更新)
-- 安装前会核验清单签名和安装器摘要。保留旧安装包以便已缓存旧清单的用户完成下载。
-
-[6.8.9 完整源码](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v6.8.9/Orbit-6.8.9-source.zip) · [许可与组件说明](https://github.com/IsoldeDiehebirling/Orbit/blob/v6.8.9/docs/licensing.md)
+保留旧包以便已缓存旧清单的客户端完成安装。更新前请备份配置。
