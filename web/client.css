@@ -252,6 +252,11 @@
 #clientDialog #previousProfile{align-self:flex-start;color:var(--cyan)}
 #clientDialog #previousProfile svg,#changeChoice svg{width:16px;height:16px}
 #clientDialog #changeSummary{color:var(--sub);font-size:1em;overflow-wrap:anywhere}
+.cl-change-impact{--impact-tone:var(--cyan);display:flex;align-items:flex-start;gap:10px;border:1px solid color-mix(in srgb,var(--impact-tone) 23%,transparent);border-radius:14px;padding:11px 13px;background:color-mix(in srgb,var(--impact-tone) 7%,transparent);font-size:max(12px,.94em);color:var(--sub);line-height:1.65;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.cl-change-impact[data-review=true]{--impact-tone:var(--yellow)}
+.cl-change-impact>svg{width:18px;height:18px;flex:none;color:var(--impact-tone);margin-top:.16em}
+.cl-change-impact strong{font-weight:630;color:var(--ink);font-size:1.05em;display:block}
+.cl-change-impact strong+div{margin-top:3px}
 #changeGroups{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 #changeGroups:empty,#changeHelp:empty{display:none}
 .cl-change-group{border:1px solid var(--stroke);border-radius:12px;padding:12px;min-width:0}

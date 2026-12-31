@@ -270,10 +270,21 @@ namespace Orbit {
             check(calls==1&&port==s.Port&&passed()&&(string)snapshot()["webMode"]=="rule","scoped port and rule proof");
             recentWeb.At-=HandoffCheck.RouteMs;
             check(!passed()&&(bool)snapshot()["webExpired"],"rule proof expired");
+            string savedOwner=proxy;proxy="owned";
+            check(Convert.ToInt64(snapshot()["previousWebAt"])==recentWeb.At&&
+                (string)snapshot()["previousWebMode"]=="rule"&&!passed(),"same route keeps display time only");
+            recentWeb.Revision++;
+            check(Convert.ToInt64(snapshot()["previousWebAt"])==0,"revision invalidates prior time");
+            recentWeb.Revision--;recentWeb.Network++;
+            check(Convert.ToInt64(snapshot()["previousWebAt"])==0,"network invalidates prior time");
+            recentWeb.Network--;recentWeb.At-=86400000L;
+            check(Convert.ToInt64(snapshot()["previousWebAt"])==0,"discard day-old proof");
+            proxy=savedOwner;
             run(verify);
             run((p,ct)=>{throw new TimeoutException("never publish");});
             check(!passed()&&Convert.ToInt64(snapshot()["webFailedAt"])>0&&!ReadFixture().Contains("never publish"),
                 "timeout invalidates previous success without leaking errors");
+            check(Convert.ToInt64(snapshot()["previousWebAt"])==0,"a failure has no successful history");
             run(verify);
             var started=new TaskCompletionSource<bool>();
             lastRuleRequest=0;

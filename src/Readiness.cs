@@ -279,10 +279,15 @@ namespace Orbit
             var request=ruleRequest;
             bool ruleReady=ManualHttpsAvailable(s,network,"rule");
             string globalKey=GlobalReviewKey(s,network,rev,false);
-            bool validWeb=proof!=null&&proof.Epoch==s.Epoch&&proof.Network==network&&proof.Revision==rev&&
+            bool sameRoute=proof!=null&&proof.Epoch==s.Epoch&&proof.Network==network&&proof.Revision==rev&&
                 !changed&&!tunnel&&proof.Mode==options.Mode&&(proof.Mode=="global"||ruleReady)&&
-                (proof.ReviewKey==null||proof.ReviewKey==globalKey)&&
+                (proof.ReviewKey==null||proof.ReviewKey==globalKey);
+            bool validWeb=sameRoute&&
                 HandoffCheck.Fresh(proof.At,now,HandoffCheck.RouteMs);
+            // A historical time is presentation only. Never extend the pass window,
+            // restore cancelled checks or keep results across a route change.
+            bool historical=sameRoute&&!validWeb&&!proof.Failed&&request==null&&
+                !s.Updated&&proxy=="owned"&&HandoffCheck.Fresh(proof.At,now,86400000L);
             long webAt=validWeb&&!proof.Failed?proof.At:0;
             long webFailedAt=validWeb&&proof.Failed?proof.At:0;
             bool webExpired=!validWeb&&proof!=null&&proof.Epoch==s.Epoch;
@@ -294,6 +299,7 @@ namespace Orbit
                 (udp.Ntp!="pass"||udp.Stun!="pass")&&udp.Ntp!="cancelled"&&udp.Stun!="cancelled";
             return new {summary=known?item.Summary(now,coherent,webAt>0,issue||webFailedAt>0):"unknown",
                 checkedAt=known?item.At:0L,webAt,webFailedAt,webExpired,webMode=validWeb?proof.Mode:"",
+                previousWebAt=historical?proof.At:0L,previousWebMode=historical?proof.Mode:"",
                 ruleReady,globalReady=globalKey.Length!=0,globalKey,
                 ruleTicket=request!=null&&request.Scope.Epoch==s.Epoch?request.Ticket:0,
                 generation=network,revision=rev,

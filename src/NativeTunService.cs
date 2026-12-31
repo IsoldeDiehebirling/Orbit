@@ -24,8 +24,8 @@ namespace Orbit
         // creation/control/configuration rights are requested by the desktop.
         private sealed class ServiceWorker : IWorker
         {
-            private const string Release="6.8.9";
-            private const string Name="Orbit5Tun689";
+            private const string Release="6.9.10";
+            private const string Name="Orbit5Tun6910";
             private const int Stopped=1,StartPending=2,StopPending=3,Running=4;
             internal static readonly string DirectoryName=Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Orbit5 Tun Service "+Release);

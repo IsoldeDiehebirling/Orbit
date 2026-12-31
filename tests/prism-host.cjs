@@ -32,7 +32,7 @@ function host(opts){
     if(!s.running)return;
     const rr=rows[+s.profileId.slice(-1)],r=rr.find(n=>n.name===s.selected)||rr[0],Node=r.name;
     const Regions=Array.from(new Set(rr.slice(0,8).map(r=>r.code))).map(Code=>({Code,Error:'',Nodes:rr.slice(0,8).filter(n=>n.code===Code).map(n=>({Name:n.name,Selected:n===r,Delay:n.delay,CanSelect:true,At:'/Date('+t+')/'}))}));
-    const data={Node,GlobalSelection:Node,Mode:s.mode,Error:'',Version:'6.8.9',MixedPort:17897,Regions,Tun:false,ActiveDelay:r.delay};
+    const data={Node,GlobalSelection:Node,Mode:s.mode,Error:'',Version:'6.9.10',MixedPort:17897,Regions,Tun:false,ActiveDelay:r.delay};
     send({type:'snapshot',epoch:s.epoch,generation:++gen,port:17897,enabled:true,route:{Kind:'Local',Port:17897},data});
     send({type:'probe',generation:gen,probe:{Port:17897,Status:'Up',Detail:'正常',Milliseconds:100}});
     if(!opts.unlocated)send({type:'exit',generation:gen,result:{Valid:true,City:r.city,Lat:r.lat,Lon:r.lon,Country:r.code}});
@@ -42,7 +42,7 @@ function host(opts){
     for(let i=0;i<=46;i++){t+=1000;const stream=1+Math.sin(i*.69)*.27+Math.cos(i*1.58)*.24+Math.sin(i*.2)*.36;
       traffic(Math.round((i===46?12.8:stream*9)*1048576),Math.round((i===46?1.24:1.2+Math.sin(i*.81)*.36+Math.cos(i*.37)*.37)*1048576))}
   }
-  function result(m){update();send({type:'clientResult',action:m.action,requestId:m.requestId,id:m.id,epoch:s.epoch,ok:true,message:m.action==='pick'?'已切换节点，新连接使用所选线路。':'测试成功',node:m.node,pinned:m.pinned})}
+  function result(m){update();send({type:'clientResult',action:m.action,requestId:m.requestId,id:m.id,epoch:s.epoch,ok:true,linkRevision:m.measuredPick?s.profiles.find(p=>p.id===m.id)?.revision:undefined,message:m.action==='pick'?'已切换节点，新连接使用所选线路。':'测试成功',node:m.node,pinned:m.pinned})}
   function consume(m){
     if(m.type==='ready'){update();state();snap();if(run&&opts.traffic!==false)feed();return}
     if(m.type==='client'){
@@ -58,7 +58,7 @@ function host(opts){
         case 'takeover':s.lease='owned';break;
         case 'start':s.epoch++;s.running=true;s.startedAt=Date.now();s.port=17897;s.selected=p.selected;s.profileId=p.id;s.route=[s.selected];s.status='running';break;
         case 'stop':s.epoch++;s.running=false;s.port=0;s.selected='';s.profileId='';s.route=[];s.status='stopped';s.lease='external';break;
-        case 'pick':p.selected=m.node;if(s.profileId===p.id){s.selected=p.selected;s.route=[s.selected]}break;
+        case 'pick':if(m.measuredPick)p.revision+=10;p.selected=m.node;if(s.profileId===p.id){s.selected=p.selected;s.route=[s.selected]}break;
         case 'pin':p.pins=m.pinned?[...p.pins,m.node]:p.pins.filter(n=>n!==m.node);break;
         default:return;
       }

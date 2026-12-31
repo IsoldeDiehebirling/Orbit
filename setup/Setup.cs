@@ -14,19 +14,19 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 
 #if UNINSTALL
-[assembly: AssemblyTitle("星轨 6.8.9 · 卸载")]
+[assembly: AssemblyTitle("星轨 6.9.10 · 卸载")]
 #else
-[assembly: AssemblyTitle("星轨 6.8.9 · 离线安装")]
+[assembly: AssemblyTitle("星轨 6.9.10 · 离线安装")]
 #endif
 [assembly: AssemblyProduct(OrbitSetup.Package.DisplayName)]
-[assembly: AssemblyVersion("6.8.9.0")]
-[assembly: AssemblyFileVersion("6.8.9.0")]
+[assembly: AssemblyVersion("6.9.10.0")]
+[assembly: AssemblyFileVersion("6.9.10.0")]
 
 namespace OrbitSetup
 {
     internal static class Package
     {
-        internal const string Version="6.8.9", DisplayName="星轨 "+Version+" · 澄境", Shortcut="星轨.lnk", VersionedShortcut=DisplayName+".lnk";
+        internal const string Version="6.9.10", DisplayName="星轨 "+Version+" · 澄境", Shortcut="星轨.lnk", VersionedShortcut=DisplayName+".lnk";
         internal const string App="Orbit5.exe", Helper="Uninstall.exe", FolderName="Orbit5-"+Version;
         internal const string List="SHA256SUMS.txt";
         private static readonly UTF8Encoding Utf8=new UTF8Encoding(false,true);
@@ -155,12 +155,29 @@ namespace OrbitSetup
             VerifyTree(directory,"",known,ref files);
             if(files!=known.Count)throw new IOException();
         }
-        // Only the released 6.7.10 manifest, binary and optional helper qualify
+        // Only exact released manifest, binary and optional helper combinations qualify
         // for desktop rollback. A local file list alone is never sufficient.
         internal static void VerifyPreviousRelease(string directory)
         {
-            const string listHash="0759F784E89787E47A5DBBED91008F340BE995FB6237607D1BD5470AD03B3308";
-            const string helperHash="F54657A19E74BE68B8A28E8DAC5521D314B668F97296013A27E1748E779C7498";
+            string listHash,helperHash,appHash;
+            switch(Path.GetFileName(directory)){
+                case "Orbit5-6.9.9":
+                    listHash="71BC633B5B616594CEE79849AF27B12A34101BDC57176D9169B9816B59C16D54";
+                    helperHash="8276191418EA611841D4602887FA15D0C892F0419E37E6C25FE411CC9AC19EB0";
+                    appHash=LoginMigration.Release699;
+                    break;
+                case "Orbit5-6.8.9":
+                    listHash="5634CA81703161AA8266F298B2C0D8E2404979A4ABAE8D2D1BF0A7C2BD21E8EA";
+                    helperHash="60DC78E7951E069D1743D0A09E7DBCE2EC6C65FAEEF5668D9EFBB2B4FCC1D6D1";
+                    appHash=LoginMigration.Release689;
+                    break;
+                case "Orbit5-6.7.10":
+                    listHash="0759F784E89787E47A5DBBED91008F340BE995FB6237607D1BD5470AD03B3308";
+                    helperHash="F54657A19E74BE68B8A28E8DAC5521D314B668F97296013A27E1748E779C7498";
+                    appHash=LoginMigration.Release6710;
+                    break;
+                default:throw new InvalidDataException();
+            }
             Folder(directory,false);
             string list=Path.Combine(directory,List);
             Require(Exists(list,false));
@@ -170,7 +187,7 @@ namespace OrbitSetup
                 stream.Position=0;
                 known=ParseList(stream);
             }
-            Require(known[App]==LoginMigration.Release6710);
+            Require(known[App]==appHash);
             if(Exists(Path.Combine(directory,Helper),false))known.Add(Helper,helperHash);
             VerifyContents(directory,known);
         }
@@ -255,7 +272,12 @@ namespace OrbitSetup
                         string parent=Path.GetDirectoryName(directory);
                         Folder(parent,true);
                         if(Exists(directory,true)){
-                            VerifyFolder(directory,known,version);
+                            try { VerifyFolder(directory,known,version); }
+                            catch(InvalidDataException e) { throw new ExistingConflict(e); }
+                            catch(IOException e) {
+                                if(Code(e)!=4)throw;
+                                throw new ExistingConflict(e);
+                            }
                             progress(100);
                             return known[App];
                         }
@@ -310,13 +332,33 @@ namespace OrbitSetup
                 return Extract(zip,hash.ReadToEnd(),verifyOnly?null:Target,Version,progress);
         }
 
-        internal static int Code(Exception e){return e is InvalidDataException?3:e is UnauthorizedAccessException?5:4;}
+        private sealed class ExistingConflict : IOException
+        {
+            internal ExistingConflict(Exception inner):base("Existing installation differs",inner){}
+        }
+        internal static int Code(Exception e)
+        {
+            if(e is ExistingConflict)return 22;
+            if(e is InvalidDataException)return 3;
+            if(e is UnauthorizedAccessException)return 5;
+            if(e is IOException){
+                switch(unchecked((uint)e.HResult)){
+                    case 0x80070005u:return 5;
+                    case 0x80070027u:case 0x80070070u:return 20;
+                    case 0x80070020u:case 0x80070021u:return 21;
+                }
+            }
+            return 4;
+        }
         internal static string Explain(int code)
         {
             switch(code){
                 case 0:return "桌面「星轨」已指向 "+Version+"，可以直接打开。";
                 case 3:return "安装包未通过完整性或版本校验。请重新获取安装包。";
                 case 5:return "当前账户无法访问目标目录。请检查文件夹权限。";
+                case 20:return "磁盘空间不足。请释放系统盘空间后重试。";
+                case 21:return "安装文件被占用。请退出占用该文件的程序后重试。";
+                case 22:return "同版本目录的现有文件与安装包不一致，已保留。请先检查该目录。";
                 case 10:return "已安装，未能创建桌面入口。请从安装目录打开 Orbit5.exe。";
                 case 11:return "已安装，未能添加系统卸载项。如需卸载，请打开安装目录中的 Uninstall.exe。";
                 case 12:return "已安装。快捷方式及系统卸载项未创建，请从安装目录打开或卸载星轨。";

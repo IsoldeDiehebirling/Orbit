@@ -18,9 +18,9 @@ import (
 )
 
 const (
-	serviceName   = "Orbit5Tun689"
-	serviceFolder = "Orbit5 Tun Service 6.8.9"
-	desktopFolder = "Orbit5-6.8.9"
+	serviceName   = "Orbit5Tun6910"
+	serviceFolder = "Orbit5 Tun Service 6.9.10"
+	desktopFolder = "Orbit5-6.9.10"
 )
 
 // These values are fixed in the optional, separately installed package.

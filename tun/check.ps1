@@ -67,7 +67,7 @@ try{
     if($LASTEXITCODE){throw 'Go build failed'}
     $hash=(Get-FileHash -LiteralPath $candidate).Hash
     $reference=(Get-FileHash -LiteralPath (Join-Path $root 'vendor\tun\Orbit.Tun.exe')).Hash
-    if ($hash -ne $reference -or $hash -ne 'B8260C3AD0F3956B43C08BF2553E7603E6AD18970C82B59474667A1D94A83A51'){
+    if ($hash -ne $reference -or $hash -ne '33560E42C02D5EAA363AC273474E4F5261E4B1700240E6B304DADEBE16809572'){
         throw "Binary does not match the reviewed build ($hash). The application has not been updated."
     }
     # An independent rebuild must also satisfy the desktop's runtime check

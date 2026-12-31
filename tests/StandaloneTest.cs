@@ -460,7 +460,7 @@ namespace Orbit
                     return Get(data,"Mode")==mode && Get(data,"Node")==(mode=="global" ? selected : "");
                 }, "monitor snapshot of selected node", immediate ? 3500 : 22000);
                 Check(Get(data,"Error")=="" && (int)data["MixedPort"]==Port &&
-                    Get(data,"Version").TrimStart('v')=="6.8.9",
+                    Get(data,"Version").TrimStart('v')=="6.9.10",
                     "monitor disagrees with running core");
                 if (mode=="rule") Check(Get(data,"RuleSummary").Contains(selected), "rule targets wrong node");
                 if (mode!="global") return;
@@ -537,6 +537,18 @@ namespace Orbit
                 return reply;
             }
 
+            internal void MeasuredStartup(string id,string before,string next){
+                var current=Profiles.First(row=>Get(row,"id")==id);
+                var revision=Convert.ToInt64(current["revision"]);
+                Run("pick",false,"id",id,"previous",before,"node",next,"measuredPick",true,"revision",revision+1,"requestId",830);
+                Run("pick",false,"id",id,"previous",before,"node",next,"measuredPick",true,"revision",revision);
+                var reply=RequestMessage("pick","id",id,"previous",before,"node",next,"measuredPick",true,"revision",revision,"requestId",831);
+                var saved=Profiles.First(row=>Get(row,"id")==id);
+                Check((bool)reply["ok"]&&Convert.ToInt64(reply["linkRevision"])==Convert.ToInt64(saved["revision"])&&
+                    Convert.ToInt64(saved["revision"])>revision&&Get(saved,"selected")==next,"measured selection binds the new revision");
+                Check(!(bool)State["running"]&&Get(State,"lease")!="owned","selection alone cannot start or acquire a lease");
+                Run("start",false,"id",id,"revision",revision);
+            }
             internal void Run(string action, bool expected, params object[] fields)
             {
                 var reply = RequestMessage(action, fields);
@@ -673,7 +685,7 @@ namespace Orbit
             phase = "ready";
             using (var ui = new Browser(root)) {
                 Check(!(bool)ui.State["running"] && ui.Profiles.Length==0, "unexpected initial configuration");
-                Check((bool)ui.State["testing"] && Get(ui.State,"version")=="6.8.9", "wrong test environment");
+                Check((bool)ui.State["testing"] && Get(ui.State,"version")=="6.9.10", "wrong test environment");
                 phase = "legacy migration unavailable in isolated clients";
                 Check(Object.Equals(ui.State["canImportOrbit4"],false),"test client offered a real user library");
                 ui.Run("importOrbit4",false,"confirmed",false);
@@ -766,6 +778,7 @@ namespace Orbit
                 ui.Active(id, First, "global");
                 Relay(port, origin, first, other, first);
 
+                ui.Run("pick",false,"id",id,"node",Other,"previous",First,"measuredPick",true,"revision",ui.Profiles.First(x=>Get(x,"id")==id)["revision"],"requestId",832);
                 phase = "live node switch";
                 foreach (string next in new[] { Other, First, Other }) {
                     ui.Run("pick", true, "id",id, "node",next, "previous",next==First ? Other : First);
@@ -811,6 +824,8 @@ namespace Orbit
                 ui.Run("stop", true, "confirmed",true);
                 ui.Expect(() => !(bool)ui.State["running"], "confirmed stop");
                 object idleEpoch = ui.Epoch;
+                ui.MeasuredStartup(id,Other,First);
+                ui.MeasuredStartup(id,First,Other);
                 Check((int)idleEpoch > (int)priorEpoch, "stop reused the live epoch");
                 Released(port);
                 ui.Run("start", true, "id",id);

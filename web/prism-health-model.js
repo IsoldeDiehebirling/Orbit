@@ -49,7 +49,8 @@
     const listener=live&&local?.listenerKnown===true&&local.listener===true;
     const mode=live?s.mode:'',rule=mode==='rule',globalMode=mode==='global';
     const gw=n.phase==='attention'&&fresh(n.updatedAt,600000)&&n.detail==='未能确认稳定的默认出口。请检查本地网络或稍后重试。';
-    const down=gw&&!(checked&&get(carriers,r.carrier)&&r.checkedAt>n.updatedAt);
+    const offline=input?.connection?.status==='本机可能离线';
+    const down=offline||gw&&!(checked&&get(carriers,r.carrier)&&r.checkedAt>n.updatedAt);
     const measure=current&&!down&&!s.balanced&&(rule||globalMode)&&fresh(sample?.at,600000)&&port(sample.ms);
     const ms=measure?sample.ms+' ms':'';
     const probes=canDns&&live&&s.engine==='native'&&!s.uncertain&&!tunnel&&!t.trialBusy&&!settling&&!switching;
@@ -57,8 +58,11 @@
 
     function network(){
       if(!live)return unknown('待检查','启动内核后可核对本机 IPv4 默认出口。','profiles');
+      if(offline)return warn('本机可能离线','检查 Wi-Fi 或网线。连上网络后再确认当前线路。','readiness');
       if(suspended)return info('等待唤醒','唤醒后重新获取出口，睡眠前的记录不再作为依据。');
       if(settling)return info(n.phase==='checking'?'正在复核':'等待网络',health.recoveryStep(n)||'正在等待网卡和默认出口稳定，请稍后查看。');
+      if(n.phase==='attention'&&n.carried===true&&fresh(n.updatedAt,600000)&&tone('https')!=='good')
+        return warn('等待复核','网络已稳定，上次检查未通过。请核对当前本机端口和线路。','readiness');
       if(down)return warn('出口待恢复','未能确认稳定的默认出口。请先检查网线、无线网络和网关，再重新检查。','recovery');
       const name=checked&&get(carriers,r.carrier);
       if(name)return good(name,'本机已识别 IPv4 默认出口。能否访问外网仍需单独验证。','readiness');
@@ -131,6 +135,9 @@
       const extra=ms?' 线路基准延迟 '+ms+'。':'';
       if(verified&&rule)return info(ms||'目标可达','HTTPS 目标按规则可达，可能直连，尚不能证明代理节点可达。'+extra,'ruleLab');
       if(verified)return good(ms||'目标可达','当前线路已通过指定 HTTPS 目标检查。'+extra,'readiness');
+      const past=input?.connection?.previous;
+      if(current&&s.lease==='owned'&&typeof past==='string'&&/^(?:[1-5][0-9] 分钟|(?:[1-9]|1[0-9]|2[0-3]) 小时)前$/.test(past))
+        return unknown('需复核',past+'通过 HTTPS 目标检查。结果已过期，点「接管检查」复核。','readiness');
       if(ms)return info(ms,'这是该线路的基准测速。当前出口尚无有效的 HTTPS 验证结果。','readiness');
       return unknown('待验证','缺少近期的出口验证结果，可单独核对 HTTPS 或对比线路。','readiness');
     }
@@ -176,7 +183,7 @@
       if(tone('tun')==='bad'||t.phase==='attention')return status('请核对虚拟网卡',bad('','尚未确认 TUN 已正常关闭或网络设置已恢复，请先查看恢复方案。','recovery'));
       for(const id of ['proxy','listener'])if(['bad','warn'].includes(byId[id].tone))return status(byId[id].title+'需核对',byId[id]);
       if(!live)return status('内核未启动',byId.listener);
-      if(settling||down)return status(down?'本地出口待恢复':'等待网络稳定',byId.network);
+      if(settling||down)return status(offline?'本机可能离线':suspended?'等待网络唤醒':down?'本地出口待恢复':n.phase==='checking'?'正在检查网络':'等待网络稳定',byId.network);
       for(const id of ['network','route','dns','https','udp'])if(['bad','warn'].includes(byId[id].tone))
         return status(byId[id].title+'需核对',byId[id]);
       if(switching)return status('正在更新状态',info('','请在当前操作完成后重新检查。'));
@@ -268,20 +275,26 @@
     const lead=byId[primary.leadId];
     const guide=lead?{...lead.guide,related:[lead.id,...lead.guide.related].slice(0,3)}:
       explain(valid&&(tone('tun')==='bad'||t.phase==='attention')?'tun':'summary');
-    return {...counts,...primary,guide};
+    // The highlight is a current stage, not a claim that all stages will run.
+    const stage=live&&settling&&!suspended&&!offline&&!switching&&!tunnel&&primary.leadId==='network'?
+      (['settle','dhcp','cooldown'].includes(n.stage)?'gateway':['listenerWait','listener'].includes(n.stage)?'port':
+        ['verify','verifyWait','renew','confirm'].includes(n.stage)?'route':''):'';
+    return {...counts,...primary,guide,stage};
   }
   // Keep the stage description bounded and independent of the platform bridge.
   health.recoveryStep=function(n){
     if(!n)return '';
     const a=Number.isInteger(n.attempt)?n.attempt:0;
     if(n.phase==='waiting'){
+      if(n.stage==='listenerWait'&&a===2)return '端口暂未响应，稍后会再检查一次本机端口。';
+      if(n.stage==='verifyWait'&&a===2)return '首次验证未通过，正等待再次检查原线路。';
       if(n.stage==='settle')return '正在核对本机默认出口，连续两次一致后继续。';
       if(n.stage==='dhcp'&&a>=1&&a<=3&&n.waitMs===[4000,8000,16000][a-1])
         return '等待分配网络地址 · 第 '+a+'/3 次重试，本轮间隔 '+n.waitMs/1000+' 秒。';
       if(n.stage==='cooldown')return '刚刚切换了网络，等待出口稳定后再检查。';
     }
     if(n.phase==='checking'){
-      if(n.stage==='listener')return '正在核对星轨本机端口。';
+      if(n.stage==='listener')return a===2?'正在第二次核对本机端口。':'正在核对星轨本机端口。';
       if(n.stage==='verify'&&(a===1||a===2))return '正在复核固定出口的 HTTPS 连接 · 第 '+a+' 次。';
       if(n.stage==='renew')return '正在刷新当前转发组件，保持原有选线。';
       if(n.stage==='confirm')return '转发组件已刷新，正在复核 HTTPS 连接。';

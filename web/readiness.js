@@ -223,10 +223,12 @@ window.OrbitReadiness=(()=>{
     const coherent=!s.uncertain&&!s.pending&&r.generation===n.generation&&Number.isSafeInteger(n.generation);
     const local=coherent&&!pending&&!error&&r.current===true&&inWindow(r.checkedAt,now,60000);
     const rule=s.mode==='rule',ruleBusy=Number.isSafeInteger(r.ruleTicket)&&r.ruleTicket>0;
-    const scope=coherent&&!t.active&&!t.trialBusy&&!ruleBusy&&
+    const afterLink=at=>window.PrismDiagnostics?.afterLink?.(at)!==false;
+    const scope=coherent&&!r.webExpired&&!t.active&&!t.trialBusy&&!ruleBusy&&navigator.onLine!==false&&
+      !['waiting','checking'].includes(n.phase)&&!(n.phase==='paused'&&n.reason==='suspend')&&
       (rule?r.webMode==='rule'&&r.ruleReady===true:s.mode==='global'&&(!r.webMode||r.webMode==='global'));
-    const webFailed=scope&&inWindow(r.webFailedAt,now,600000);
-    const web=scope&&!webFailed&&inWindow(r.webAt,now,600000);
+    const webFailed=scope&&afterLink(r.webFailedAt)&&inWindow(r.webFailedAt,now,600000);
+    const web=scope&&!webFailed&&afterLink(r.webAt)&&inWindow(r.webAt,now,600000);
     const udp=coherent&&s.mode==='global'&&!t.active&&u.reason==='ready'&&u.generation===n.generation&&inWindow(u.checkedAt,now,600000);
     const report=t.trial;
     const trial=coherent&&s.mode==='global'&&t.trialCurrent===true&&report?.epoch===s.epoch&&report?.requestId>0&&

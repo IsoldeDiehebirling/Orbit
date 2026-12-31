@@ -4,13 +4,14 @@ param(
     [Parameter(Mandatory,ParameterSetName='Package')][string]$Archive,
     [Parameter(Mandatory,ParameterSetName='Contracts')][switch]$ContractOnly,
     [string[]]$PreviousApps=@(),
+    [Parameter(ParameterSetName='Package')][string]$PreviousInstaller699,
     [switch]$KeepArtifacts,
     [string]$WorkRoot=(Join-Path (Split-Path $PSScriptRoot -Parent) 'build\qa-setup60'),
     [string]$IconPath=(Join-Path (Split-Path $PSScriptRoot -Parent) 'assets\Orbit5.ico')
 )
 $ErrorActionPreference='Stop'
 if(![IO.Path]::IsPathFullyQualified($WorkRoot)){throw 'Absolute work directory required.'}
-if($PreviousApps.Count -notin @(0,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20)){throw 'Expected 5.0.0 and 5.0.1 Orbit5.exe paths, optionally followed by 5.1.0, 5.2.0, 5.2.1, 5.3.0, 6.0.0, 6.0.1, 6.1.0, 6.2.0, 6.3.0, 6.4.0, 6.5.0, 6.6.0, 6.7.0, 6.7.1, 6.7.2, 6.7.3, 6.7.9, 6.7.10, or none.'}
+if($PreviousApps.Count -notin @(0,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22)){throw 'Expected 5.0.0 and 5.0.1 Orbit5.exe paths, optionally followed by 5.1.0, 5.2.0, 5.2.1, 5.3.0, 6.0.0, 6.0.1, 6.1.0, 6.2.0, 6.3.0, 6.4.0, 6.5.0, 6.6.0, 6.7.0, 6.7.1, 6.7.2, 6.7.3, 6.7.9, 6.7.10, 6.8.9, 6.9.9, or none.'}
 $work=Join-Path $WorkRoot ('Orbit5-Setup-Check-'+[Guid]::NewGuid().ToString('N'))
 for($d=[IO.DirectoryInfo]::new($WorkRoot);$d;$d=$d.Parent){
     if($d.Exists -and ($d.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid test output directory.'}
@@ -20,8 +21,8 @@ New-Item -ItemType Directory -Path $work | Out-Null
 # read with write/delete sharing, even if a release directory was supplied.
 $prior=@()
 if($PreviousApps.Count){
-    $folders=@('portable\星轨 5.0','Programs\Orbit5-5.0.1','Programs\Orbit5-5.1.0','Programs\Orbit5-5.2.0','Programs\Orbit5-5.2.1','Programs\Orbit5-5.3.0','Programs\Orbit5-6.0.0','Programs\Orbit5-6.0.1','Programs\Orbit5-6.1.0','Programs\Orbit5-6.2.0','Programs\Orbit5-6.3.0','Programs\Orbit5-6.4.0','Programs\Orbit5-6.5.0','Programs\Orbit5-6.6.0','Programs\Orbit5-6.7.0','Programs\Orbit5-6.7.1','Programs\Orbit5-6.7.2','Programs\Orbit5-6.7.3','Programs\Orbit5-6.7.9','Programs\Orbit5-6.7.10')
-    $metadata=@('5.0.0','5.0.1','5.1.0','5.2.0','5.2.1','5.3.0','6.0.0','6.0.1','6.1.0','6.2.0','6.3.0','6.4.0','6.5.0','6.6.0','6.7.0','6.7.1','6.7.2','6.7.3','6.7.9','6.7.10')
+    $folders=@('portable\星轨 5.0','Programs\Orbit5-5.0.1','Programs\Orbit5-5.1.0','Programs\Orbit5-5.2.0','Programs\Orbit5-5.2.1','Programs\Orbit5-5.3.0','Programs\Orbit5-6.0.0','Programs\Orbit5-6.0.1','Programs\Orbit5-6.1.0','Programs\Orbit5-6.2.0','Programs\Orbit5-6.3.0','Programs\Orbit5-6.4.0','Programs\Orbit5-6.5.0','Programs\Orbit5-6.6.0','Programs\Orbit5-6.7.0','Programs\Orbit5-6.7.1','Programs\Orbit5-6.7.2','Programs\Orbit5-6.7.3','Programs\Orbit5-6.7.9','Programs\Orbit5-6.7.10','Programs\Orbit5-6.8.9','Programs\Orbit5-6.9.9')
+    $metadata=@('5.0.0','5.0.1','5.1.0','5.2.0','5.2.1','5.3.0','6.0.0','6.0.1','6.1.0','6.2.0','6.3.0','6.4.0','6.5.0','6.6.0','6.7.0','6.7.1','6.7.2','6.7.3','6.7.9','6.7.10','6.8.9','6.9.9')
     $prior+=@('--previous-apps')
     for($i=0;$i -lt $PreviousApps.Count;$i++){
         $source=Get-Item -LiteralPath $PreviousApps[$i] -Force
@@ -67,6 +68,28 @@ if($ContractOnly){
     $IconPath=(Get-Item -LiteralPath $IconPath).FullName
     $built=& (Join-Path $PSScriptRoot 'build-setup.ps1') -Archive $Archive -IconPath $IconPath -OutputPath $exe -TestHarness
     if($built -cne $exe){throw 'Installer test compilation failed.'}
+    if($PreviousInstaller699){
+        # Only the exact archived installer is eligible. Its resources become
+        # inert fixtures under this test run. Never invoke the old setup.
+        $file=Get-Item -LiteralPath $PreviousInstaller699 -Force
+        if($file.Length -ne 48719360 -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid 6.9.9 setup.'}
+        $raw=[IO.File]::ReadAllBytes($file.FullName)
+        if([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($raw)) -cne 'A4E8BB6092C931AF313E3D9BC7F329402B02DB59BA2DF01D41474F588883C864'){
+            throw 'Unexpected 6.9.9 setup checksum.'
+        }
+        $assembly=[Reflection.Assembly]::Load($raw)
+        $previous=Join-Path $work 'rollback\Programs\Orbit5-6.9.9'
+        $zip=$assembly.GetManifestResourceStream('Orbit.Payload')
+        try{
+            $archiveReader=[IO.Compression.ZipArchive]::new($zip,[IO.Compression.ZipArchiveMode]::Read)
+            try{[IO.Compression.ZipFileExtensions]::ExtractToDirectory($archiveReader,$previous)}finally{$archiveReader.Dispose()}
+        }finally{$zip.Dispose()}
+        $helper=$assembly.GetManifestResourceStream('Orbit.Uninstaller')
+        try{
+            $target=[IO.File]::Open((Join-Path $previous 'Uninstall.exe'),[IO.FileMode]::CreateNew,[IO.FileAccess]::Write)
+            try{$helper.CopyTo($target)}finally{$target.Dispose()}
+        }finally{$helper.Dispose()}
+    }
     & $exe $work @prior
 }
 if($LASTEXITCODE -ne 0){throw "Installer checks failed ($LASTEXITCODE)."}

@@ -17,7 +17,7 @@ namespace Orbit
 {
     internal static class AppUpdaterTest
     {
-        const string Legacy="5.3.0", Prior="6.7.10", Current="6.8.9", Future="6.8.10";
+        const string Legacy="5.3.0", Prior="6.9.9", Current="6.9.10", Future="7.1.9";
         static readonly JavaScriptSerializer Json=new JavaScriptSerializer();
         static readonly byte[] Package=new byte[1024*1024+31];
         static readonly string AppHash=Digest(UpdateFiles.Utf8.GetBytes("Synthetic Orbit "+Future));
@@ -150,7 +150,7 @@ namespace Orbit
             string restartedVersion,restartedHash,running;
             AppUpdater app;
             readonly FakeInstaller installer;
-            string StateFile{get{return Path.Combine(settings,"state6.json");}}
+            string StateFile{get{return Path.Combine(settings,"stateBridge.json");}}
             string LegacyFile{get{return Path.Combine(settings,"state.json");}}
             string Index{get{return Path.Combine(channel,"latest.json");}}
             string Setup{get{return Path.Combine(channel,Filename(Future));}}
@@ -248,8 +248,18 @@ namespace Orbit
                 Stage("5.x archive verification, source migration and separate 6.x reminder state");
                 var online=new AppUpdateFeed(channel,key.ToXmlString(false),AppUpdateFeed.StableUrl);
                 Open(source:online);
-                Check(Last.url=="https://raw.githubusercontent.com/IsoldeDiehebirling/Orbit/updates/stable6/latest.json"&&
+                Check(Last.url=="https://raw.githubusercontent.com/IsoldeDiehebirling/Orbit/updates/stable/latest.json"&&
                       !File.Exists(StateFile),"first launch selects the signed stable channel without a write");
+                string state6=Path.Combine(settings,"state6.json");
+                foreach(string input in new[]{AppUpdateFeed.PriorStableUrl, AppUpdateFeed.PriorSevenUrl, "", "https://example.invalid/private/latest.json"}){
+                    var original=Json.Serialize(new{url=input,shown="2028-02-28",lastChecked="2028-02-28 23:56",manifest=Convert.ToBase64String(Manifest(key,Current,Package,AppHash))});
+                    UpdateFiles.Save(state6,original);
+                    Open(source:online);
+                    string expected=input==AppUpdateFeed.PriorStableUrl||input==AppUpdateFeed.PriorSevenUrl?AppUpdateFeed.StableUrl:input;
+                    Check(Last.url==expected&&Last.version==""&&Last.lastChecked=="","bridge resets daily markers, preserves chosen source");
+                    Check(File.ReadAllText(state6)==original&&!File.Exists(StateFile),"rollback state left intact");
+                }
+                File.Delete(state6);
                 var old=Manifest(key,Legacy,Package,AppHash);
                 var archive=feed.Verify(old);
                 bool refused=false;
@@ -294,10 +304,10 @@ namespace Orbit
             }
             internal void CrossGeneration()
             {
-                Stage("6.x reader with a simulated 6.7.10 baseline, then the installed 6.8.9 baseline");
+                Stage("bridge reader with simulated 6.9.9 baseline, then 6.9.10 to 7.1.9");
                 File.WriteAllBytes(Index,Manifest(key,Current,Package,AppHash));
                 Open(Prior,true);Command("appear");Phase("available",true);
-                Check(Last.current==Prior&&Last.version==Current,"6.8.9 compares newer than the prior release");
+                Check(Last.current==Prior&&Last.version==Current,"6.9.9 compares newer than the prior release");
                 Ignore(Request("install",Current,true));Ignore(Request("restart",Current,true));
                 Open(Prior,true);Command("appear");Phase("available",true);
                 Command("seen",Current);Open();Command("appear");Phase("current");

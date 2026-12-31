@@ -23,12 +23,12 @@ window.PrismSmart=({root,client,model,btn,make,icon,nice,action,notify,post,sche
   function observeGuard(x){
     if(observedGuard!==x){observedGuard=x;observedAt=performance.now()}
   }
-  function coolingLabel(node,ms){
+  function coolingLabel(node,ms,prefix='冷却'){
     if(!Number.isFinite(ms)||ms<=0)return;
     const until=observedAt+Math.min(120000,ms);
     const tick=()=>{
       const sec=Math.max(0,Math.ceil((until-performance.now())/1000));
-      node.textContent=sec?'冷却 '+Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0'):'等待确认';
+      node.textContent=sec?prefix+' '+Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0'):'等待状态更新';
       if(sec)guardTimer=setTimeout(tick,1000);
     };
     tick();
@@ -191,6 +191,22 @@ window.PrismSmart=({root,client,model,btn,make,icon,nice,action,notify,post,sche
     }else if(!x.enabled||!x.smart||which!=='stop')return;
     pending={s,until:Date.now()+35000};draw(true);post(msg);
   }
+  const reviews={healthy:'双站可达，已保留主线',partial:'部分可达，已保留主线',recovered:'短时波动，主线已恢复',
+    uncertain:'故障记录有变化，已保留主线',network:'已换网，旧检测结果已清除'};
+  function reviewCard(review){
+    const card=el('section','review'),result=el('div','result'),counts=el('span','rounds');
+    card.dataset.kind=review.kind;result.setAttribute('role','status');
+    result.append(el('strong','verdict',reviews[review.kind]));
+    for(const [title,hits] of [['首轮',review.first],['复测',review.second]]){
+      if(review.kind!=='network'&&Number.isInteger(hits)&&hits>=0&&hits<=2){
+        const round=el('span','round',title+' '+hits+'/2');
+        round.title=title+'通过 '+hits+' 项 HTTPS 检测，共 2 项';counts.append(round);
+      }
+    }
+    if(counts.childElementCount)result.append(counts);
+    card.append(result,el('p','explain','观察期间不切换。结束后，只有新出现的连续失败才会触发复核。'));
+    return card;
+  }
   function renderGuard(s,x,data,plan){
     const on=x?.enabled,light=on&&x.smart,waiting=['waiting','checking'].includes(s.networkRecovery?.phase),
       ready=!on&&x?.smartReason==='ready'&&!waiting,rows=candidates(s);
@@ -198,35 +214,47 @@ window.PrismSmart=({root,client,model,btn,make,icon,nice,action,notify,post,sche
     const note=waiting?'换网检查中，等待网络稳定。':reasons[x?.smartReason]||'当前运行环境暂不支持智能守护。';
     const names=['当前主线','第一备线','第二备线'];
     const block=el('section','flow'),headline=el('div','headline'),path=el('div','path');
-    const status=light?phases[x.phase]||'正在守护':on?'备用线路已开启':ready&&canPlan?'待确认':'仅预览';
+    const review=light&&!waiting&&x.phase==='armed'&&Object.hasOwn(reviews,x.smartReview?.kind)?x.smartReview:null;
+    const status=light?(waiting?'等待网络':review?'观察中':phases[x.phase]||'正在守护'):on?'备用线路已开启':ready&&canPlan?'待确认':'仅预览';
     const phase=el('span','phase',status);
-    if((light&&x.phase==='cooldown')||(!on&&x?.smartReason==='cooldown'))coolingLabel(phase,light?x.remainingMs:x.smartRemainingMs);
-    headline.append(glyph('branches',19),el('strong','headname','智能守护'),phase);
+    if(review)coolingLabel(phase,review.remainingMs,'观察');
+    else if(!waiting&&((light&&x.phase==='cooldown')||(!on&&x?.smartReason==='cooldown')))coolingLabel(phase,light?x.remainingMs:x.smartRemainingMs);
+    headline.append(glyph('branches',19),el('strong','headname',light&&!x.continuous?'智能守护 · 单次':'智能守护'),phase);
     block.dataset.state=light?'on':ready&&canPlan?'ready':'hold';
-    block.append(headline,path,el('p','explain',on&&!light?'请到「备用线路」中查看已授权的任务。':
+    block.append(headline,path,review?reviewCard(review):el('p','explain',on&&!light?'请到「备用线路」中查看已授权的任务。':
+      light&&waiting?'网络变化中，暂停检查。网络稳定后只看新的故障记录。':
       light?'只使用已确认的线路。更改推荐偏好不会改变本次授权。':
-      '主线连续两轮都无法访问两个检测站点时，按顺序验证备线。切换到首条双站都通过的线路后，再复核一次。'));
-    if(light){
+      '主线连续两轮双站都失败后，再观察 2 秒。主线仍未恢复，才按顺序检查备线。切换后再次复核。'));
+    if(light&&x.continuous){
       const track=el('div','runtime'),count=el('span','progress');
-      track.append(el('strong','term',x.continuous?'本次持续守护':'仅切换一次'));
-      if(x.continuous){
-        const done=Math.min(3,Math.max(0,Number(x.transfers)||0));
-        for(let i=0;i<3;i++){const step=el('i','step');step.dataset.done=String(i<done);count.append(step)}
-        count.setAttribute('aria-hidden','true');
-        track.append(count,el('span','limit','已切换 '+done+' / 3 次'));
-      }
+      track.append(el('strong','term','本次持续守护'));
+      const done=Math.min(3,Math.max(0,Number(x.transfers)||0));
+      for(let i=0;i<3;i++){const step=el('i','step');step.dataset.done=String(i<done);count.append(step)}
+      count.setAttribute('aria-hidden','true');
+      track.append(count,el('span','limit','已切换 '+done+' / 3 次'));
       block.append(track);
     }
     body.append(block);
     if(!ready&&!on)body.append(el('p','status',note));
     if(ready&&!canPlan)body.append(el('p','status',model().loading?'正在读取可用线路…':'当前订阅没有其他可用备线。'));
-    if(x?.detail){const detail=el('p','status',x.detail);detail.setAttribute('role','status');body.append(detail)}
+    if(x?.detail&&!review&&!(waiting&&light)){const detail=el('p','status',x.detail);detail.setAttribute('role','status');body.append(detail)}
+    if(light&&!waiting&&!pending&&!model().busy&&root.querySelector('.pm-health-entry:not([hidden])')&&
+      (['partial','uncertain'].includes(review?.kind)||x.phase==='error')){
+      const help=button('diagnose','查看网络健康',()=>{
+        if(!client.state?.standby?.smart||stamp!==identity(client.state)||model().busy||
+          !root.querySelector('.pm-health-entry:not([hidden])'))return;
+        dismiss(false);action('health',{evidence:'https'});
+      });
+      help.setAttribute('aria-haspopup','dialog');help.append(glyph('chevron',14));foot.append(help);
+    }
     const score=new Map(data.rows.filter(i=>i.eligible).map(i=>[i.row.key,i]));
     function renderPath(){
       path.replaceChildren();
       const active=light?{name:s.selected}:model().current;
       const selected=on?(x.choices||[]).filter(c=>!light||c.node!==s.selected).map(c=>({name:c.node})):draft.map(k=>rows.find(r=>r.key===k));
-      [active||{name:s.selected},selected[0],selected[1]].forEach((r,i)=>{
+      const tiles=[active||{name:s.selected},selected[0],selected[1]].filter(r=>!light||r);
+      path.dataset.count=String(tiles.length);
+      tiles.forEach((r,i)=>{
         const tile=el('div','tile'),id=el('span','position',names[i]);
         const name=r?.name,main=el('strong','node',name?(nice(name)||name):on&&i?'—':i===2?'可选':i?'未选择':'未指定');
         if(name)main.title=name;
@@ -304,7 +332,8 @@ window.PrismSmart=({root,client,model,btn,make,icon,nice,action,notify,post,sche
     }
     if(light){
       const b=button('secondary','停止守护',()=>send('stop'));b.disabled=!!pending;
-      foot.append(el('span','note',x.phase==='verifying'?'停止复核将保留新线路':'停止后不再自动切换'),b);
+      if(!foot.childElementCount)foot.append(el('span','note',x.phase==='verifying'?'停止复核将保留新线路':'停止后不再自动切换'));
+      foot.append(b);
     }else if(!ready||!canPlan){
       const key=on?'standby':x?.smartReason==='proxy'?'center':x?.smartReason==='dns'?'editNetwork':waiting?'health':ready?'routes':'settings';
       const label={standby:'查看备用线路',center:'接管与诊断',editNetwork:'网络设置',health:'网络健康',settings:'打开设置',routes:'查看线路'};
@@ -328,7 +357,9 @@ window.PrismSmart=({root,client,model,btn,make,icon,nice,action,notify,post,sche
     const data=ranker.rank(mode),plan=tab==='guard'?window.PrismScore.plan(data,candidates(s)):[];
     const next=JSON.stringify([stamp,tab,mode,data.scope,data.scopeCount,model().busy,model().loading,!!pending,
       tab==='rank'?[data.source,data.ready,data.note,data.best?.row.key,data.rows.filter(v=>v.samples>0).map(v=>[v.row.key,v.at,v.score,v.eligible,v.reason,v.row.active])]:
-      [sessionGuard,x?.smartReason,x?.enabled,x?.phase,x?.smart,x?.continuous,x?.transfers,x?.detail,x?.choices,s.networkRecovery?.phase,model().rows.length,planKey(plan),data.source,data.rows.filter(v=>v.eligible).map(v=>[v.row.key,v.score,v.delay])]]);
+      [sessionGuard,x?.smartReason,x?.enabled,x?.phase,x?.smart,x?.continuous,x?.transfers,x?.detail,x?.choices,
+        x?.smartReview?.kind,x?.smartReview?.first,x?.smartReview?.second,x?.checkedAt,!!root.querySelector('.pm-health-entry:not([hidden])'),
+        s.networkRecovery?.phase,model().rows.length,planKey(plan),data.source,data.rows.filter(v=>v.eligible).map(v=>[v.row.key,v.score,v.delay])]]);
     if(!force&&sig===next)return;
     const top=body.scrollTop,active=document.activeElement,wasSearch=active?.classList.contains('sm-search');
     clearTimeout(guardTimer);sig=next;body.replaceChildren();foot.replaceChildren();

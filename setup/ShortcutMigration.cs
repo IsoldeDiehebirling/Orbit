@@ -193,7 +193,7 @@ namespace OrbitSetup
             return SetFileInformationByHandle(stream.SafeFileHandle,4,ref remove,1);
         }
 
-        private const string Predecessor="6.7.10";
+        private static readonly string[] Predecessors={"6.9.9","6.8.9","6.7.10"};
 
         private static string BackupRoot(string directory)
         {
@@ -202,9 +202,9 @@ namespace OrbitSetup
 
         // Only a displaced unified link can be put back on uninstall. A
         // versioned shortcut collected during housekeeping is never eligible.
-        private static string PredecessorName(FileStream published)
+        private static string PredecessorName(FileStream published,string version)
         {
-            return "星轨 "+Predecessor+" · 澄境 "+Package.Version+"-"+LoginImage.ShortcutId(published)+".lnk";
+            return "星轨 "+version+" · 澄境 "+Package.Version+"-"+LoginImage.ShortcutId(published)+".lnk";
         }
 
         private static bool Archive(FileStream source,string directory,string version,FileStream replacement=null)
@@ -216,8 +216,8 @@ namespace OrbitSetup
                 folder=Path.Combine(folder,"Previous");
                 Package.Folder(folder,true);
                 using(LoginImage.PinDirectory(folder)){
-                    if(replacement!=null&&version==Predecessor)
-                        return Move(source,Path.Combine(folder,PredecessorName(replacement)));
+                    if(replacement!=null&&Array.IndexOf(Predecessors,version)>=0)
+                        return Move(source,Path.Combine(folder,PredecessorName(replacement,version)));
                     string leaf="星轨 "+version+" · 澄境";
                     if(Move(source,Path.Combine(folder,leaf+".lnk")))return true;
                     return Move(source,Path.Combine(folder,leaf+" "+Guid.NewGuid().ToString("N")+".lnk"));
@@ -324,14 +324,24 @@ namespace OrbitSetup
         private static bool Restore(string desktop,string directory,FileStream current,Action<string> verify)
         {
             string folder=Path.Combine(BackupRoot(directory),"Previous");
-            string file=Path.Combine(folder,PredecessorName(current));
-            string previous=Path.Combine(Path.GetDirectoryName(directory),"Orbit5-"+Predecessor);
-            using(LoginImage.PinDirectory(folder))
-            using(var archived=LoginImage.PinShortcut(file)){
-                if(OrbitShortcut.VersionOf(archived,directory)!=Predecessor)return false;
-                using(PinVersion(directory,Predecessor)){
+            using(LoginImage.PinDirectory(folder)){
+                // Bind recovery to exactly one archived link for this replacement.
+                // A duplicate, invalid or missing backup never selects another version.
+                string file=null,prior=null;
+                foreach(string version in Predecessors){
+                    string candidate=Path.Combine(folder,PredecessorName(current,version));
+                    if(!Package.Exists(candidate,false))continue;
+                    if(file!=null)return false;
+                    file=candidate;
+                    prior=version;
+                }
+                if(file==null)return false;
+                string previous=Path.Combine(Path.GetDirectoryName(directory),"Orbit5-"+prior);
+                using(var archived=LoginImage.PinShortcut(file))
+                using(PinVersion(directory,prior)){
+                    if(OrbitShortcut.VersionOf(archived,directory)!=prior)return false;
                     verify(previous);
-                    using(var link=Stage(desktop,directory,Predecessor)){
+                    using(var link=Stage(desktop,directory,prior)){
                         bool published=false;
                         try{
                             if(!Discard(current))return false;

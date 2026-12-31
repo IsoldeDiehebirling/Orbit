@@ -80,8 +80,10 @@
     & .pc-foot button{height:38px;padding:0 17px;border-radius:22px;font-weight:560;font-size:14px;gap:6px}
     & .pc-edit{color:var(--pm-selected);padding-inline:9px!important}
     & .pc-again{color:var(--pm-selected);background:var(--pc-pill)}
-    & .pc-primary{background:linear-gradient(176deg,#1189ff,#0066ed);color:#fff;
+    & :is(.pc-primary,.pc-connect){background:linear-gradient(176deg,#1189ff,#0066ed);color:#fff;
        box-shadow:inset 0 1.5px 1.5px #ffffff40,0 4px 14px -6px #0477ff7d;min-width:103px}
+    & .pc-foot:has(.pc-connect:not([hidden])){flex-wrap:wrap;justify-content:flex-end;align-items:center}
+    & .pc-foot:has(.pc-connect:not([hidden])) .pc-primary{color:var(--pm-selected);box-shadow:none;background:var(--pc-pill);min-width:0}
     & .pc-foot button:enabled:hover{filter:brightness(1.07)}
     & .pc-note[data-tone=wait],& .pc-value[data-tone=wait]{color:var(--pc-warm)}
     & .pc-summary{gap:11px;min-height:49px;border-radius:16px;padding:9px 15px;margin-bottom:13px;color:var(--pm-selected);
@@ -179,6 +181,38 @@
    & .pc-hint{font-size:11px}
    & .pc-detail{padding-inline:6px}
    & .pc-note{font-size:12px}
+   & .pc-foot:has(.pc-connect:not([hidden])){display:grid;grid-template-columns:auto 1fr auto;gap:6px}
+   & .pc-foot:has(.pc-connect:not([hidden])) .pc-note{grid-column:1/-1;min-width:0}
+   & .pc-foot:has(.pc-connect:not([hidden])) button{padding-inline:6px!important;font-size:13px;height:34px}
+   & .pc-foot .pc-connect{grid-column:1/-1}
+ }
+}
+/* At phone widths keep the route name above its measurements. */
+@media(max-width:520px){
+ #o5prism dialog.pm-compare .pc-board[data-rounds="3"][data-sites=both]{
+   & .pc-columns,& .pc-result{grid-template-columns:repeat(3,minmax(0,1fr));padding-inline:5px;column-gap:2px}
+   & .pc-columns{height:28px;font-size:12px}
+   & .pc-columns>span:first-child{display:none}
+   & .pc-result{height:auto;position:relative;row-gap:4px;padding-block:7px}
+   & .pc-result .pc-indicator{position:absolute;left:6px;top:8px}
+   & .pc-result .pc-identity{grid-column:1/-1;min-width:0;padding-left:28px}
+   & .pc-result .pc-copy{display:grid;align-items:center;width:100%;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:6px}
+   & .pc-copy>bdi{font-size:11px;text-align:right}
+   & .pc-name{font-size:13.5px}
+   & .pc-result .pc-ms{font-size:14px}
+   & .pc-record+.pc-record{margin-top:4px;border-top:1px solid var(--pm-hair)}
+   & .pc-result :is(.pc-rate,.pc-measure){gap:0;line-height:17px;min-width:0}
+   & .pc-result :is(.pc-number,.pc-hint){max-width:100%;overflow:hidden;text-overflow:ellipsis}
+   & .pc-result .pc-unit{font-size:11px;margin-left:2px}
+ }
+ #o5prism dialog.pm-compare[data-phase=done] .pc-board[data-rounds="3"][data-sites=both] .pc-columns{padding-right:calc(5px + var(--pc-more))}
+}
+@media(max-width:520px) and (max-height:640px){
+ #o5prism dialog.pm-compare[data-phase=done]:has(.pc-connect:not([hidden])){
+  & .pc-foot{margin-top:9px}
+  & .pc-sub{margin-block:6px;line-height:17px;font-size:12px}
+  & .pc-summary{min-height:36px;padding-block:3px}
+  & .pc-summary-title{font-size:14px}
  }
 }
 @keyframes pc-rise{from{opacity:0;transform:translateY(8px) scale(.982)}to{opacity:1;transform:none}}
@@ -187,7 +221,7 @@
 @media(forced-colors:active){
  #o5prism dialog.pm-compare [aria-pressed=true]{outline:2px solid Highlight;outline-offset:-3px}
  #o5prism dialog.pm-compare .pc-option[aria-pressed=false] .pc-tick>*{visibility:hidden}
- #o5prism dialog.pm-compare :is(.pc-primary,.pc-reveal,.pc-again,.pc-find,.pc-sites,.pc-rounds){border:1px solid ButtonText}
+ #o5prism dialog.pm-compare :is(.pc-primary,.pc-connect,.pc-reveal,.pc-again,.pc-find,.pc-sites,.pc-rounds){border:1px solid ButtonText}
  #o5prism dialog.pm-compare .pc-find:focus-within{outline:2px solid Highlight}
  #o5prism dialog.pm-compare .pc-beat{border:1px solid CanvasText}
  #o5prism dialog.pm-compare .pc-beat:not([data-state=pending]){background:Highlight}

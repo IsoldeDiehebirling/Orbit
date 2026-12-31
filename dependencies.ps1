@@ -129,7 +129,7 @@ function Copy-OrbitQuic([string]$Destination) {
 
 function Copy-OrbitTun([string]$Destination){
     $expected=@{
-        'vendor\tun\Orbit.Tun.exe'='B8260C3AD0F3956B43C08BF2553E7603E6AD18970C82B59474667A1D94A83A51'
+        'vendor\tun\Orbit.Tun.exe'='33560E42C02D5EAA363AC273474E4F5261E4B1700240E6B304DADEBE16809572'
         'vendor\wintun\wintun.dll'='E5DA8447DC2C320EDC0FC52FA01885C103DE8C118481F683643CACC3220DAFCE'
         'vendor\wintun\LICENSE.txt'='183ADAC21E7D96C508C8FD34D394B7B6708BC81564AD1BAD61AB66143A008CD2'
         'vendor\tun\GO-LICENSE.txt'='911F8F5782931320F5B8D1160A76365B83AEA6447EE6C04FA6D5591467DB9DAD'
@@ -145,6 +145,7 @@ function Copy-OrbitTun([string]$Destination){
         if((Get-FileHash -LiteralPath $copy).Hash -ne $expected[$key]){throw "TUN staging failed $key"}
     }
 }
+
 function Get-OrbitExternalInputs {
     $geo = 'https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/4f81db400b04d08fc61fe1c525f1cc432fc00fb7'
     [ordered]@{

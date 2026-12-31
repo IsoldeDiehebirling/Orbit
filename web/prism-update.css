@@ -37,6 +37,7 @@
    & .pm-up-ring+.pm-up-ring::before{left:auto;top:auto;right:5%;bottom:21%;height:4px;width:4px}
    & h2{position:relative;outline:none;font-size:24px;line-height:1.38;letter-spacing:.2px;font-weight:680}
    & .pm-up-detail{margin-top:5px;font-variant-numeric:tabular-nums;font-size:14px;color:var(--pm-secondary);font-weight:470}
+   & .pm-up-detail.pm-up-major{color:var(--pm-selected);font-weight:600;overflow-wrap:anywhere}
    & .pm-up-notes{text-align:left;margin:22px 1px 15px;padding-top:17px;border-top:1px solid var(--pm-hair);overflow-wrap:anywhere}
    & h3{font-size:15px;line-height:1.5;font-weight:630}
    & .pm-up-notes ul{max-height:clamp(90px,calc(100dvh - 456px),228px);overflow-y:auto;
@@ -46,7 +47,7 @@
    & li{display:flex;align-items:flex-start;gap:10px;white-space:normal;color:light-dark(#343e52,#e0e6f4)}
    & li>span:first-child{display:grid;place-items:center;margin-top:2px;width:18px;height:18px;border-radius:50%;flex:none;
      color:var(--up-a);background:light-dark(#e5f1ff,#388bff30)}
-   & .pm-up-message{font-size:12.5px;line-height:1.65;margin:16px 0 0;white-space:normal;color:var(--pm-sub);overflow-wrap:anywhere}
+   & .pm-up-message{font-size:12.5px;line-height:1.65;margin:16px 0 0;white-space:normal;text-wrap:balance;color:var(--pm-secondary);overflow-wrap:anywhere}
    & .pm-up-message.pm-up-error{font-size:14px;color:light-dark(#b5302a,#ff9d92)}
    & .pm-up-actions{display:grid;gap:4px;margin-top:20px}
    & .pm-up-actions button{width:100%;height:44px;border-radius:15px;font-size:15px;color:var(--up-a);font-weight:540}
@@ -87,9 +88,13 @@
    & .pm-up-ring{scale:.76}
    & h2{font-size:21px}
    & .pm-up-notes{margin:15px 0 10px;padding-top:12px}
-   & .pm-up-notes ul{margin-top:9px;gap:7px;max-height:clamp(80px,calc(100dvh - 373px),193px)}
+   & .pm-up-notes ul{margin-top:9px;gap:7px;max-height:clamp(72px,calc(100dvh - 392px),193px)}
    & .pm-up-actions{margin-top:13px}
    & .pm-up-message{margin-top:10px}
+   & .pm-up-actions{display:flex;flex-direction:row-reverse;gap:8px}
+   & .pm-up-actions button{min-width:0;flex:1;height:42px}
+   & .pm-up-actions .pm-up-primary{flex:1.35}
+   & .pm-up-links{margin-top:8px}
  }
 }
 @media(forced-colors:active){
@@ -106,4 +111,5 @@
 }
 @media(prefers-reduced-motion:reduce){
  #o5prism dialog.pm-updater[open],#o5prism dialog.pm-updater progress{animation:none}
+ #o5prism dialog.pm-updater progress::-webkit-progress-value{transition:none}
 }

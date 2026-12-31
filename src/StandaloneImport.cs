@@ -67,6 +67,44 @@ namespace Orbit
             if (diff.CommonGroups.Contains(old)) return old;
             return diff.Forward.TryGetValue(old,out to)?to:"";
         }
+
+        // Compare the saved manual paths, never an observed automatic exit.
+        // Reordering equal labels can move the same node to a different suffix.
+        // Compare its normalized parameters in memory, ignoring just the label.
+        private static string StartupImpact(NodeList before,NodeList after,NodeChanges diff,
+            string[] previous,string[] planned)
+        {
+            if (previous.Length==0 || planned.Length==0) return "unknown";
+            if (!previous.Select(n=>Carry(n,diff)).SequenceEqual(planned)) return "switch";
+            int from=Array.IndexOf(before.Names,previous.Last());
+            int to=Array.IndexOf(after.Names,planned.Last());
+            if (from>=0 && to>=0) {
+                var original=new Map(before.Proxies[from],StringComparer.OrdinalIgnoreCase);
+                original["name"]=after.Names[to];
+                if (!new ProfileParser.SameNode().Equals(original,after.Proxies[to])) return "settings";
+            }
+            return previous.SequenceEqual(planned) ? "same" : "renamed";
+        }
+
+        // Send counts and fixed categories only. Pin reconciliation uses the
+        // complete removed/changed sets, including entries beyond the five
+        // sample labels shown in the UI. Never infer removals from samples.
+        private static object UpdateImpact(NodeList before,NodeList after,NodeChanges diff,
+            string[] previous,string[] planned,string[] pins,bool providerSelected)
+        {
+            return new {
+                startup=StartupImpact(before,after,diff,previous,planned),
+                onPathChanged=planned.Count(n=>diff.GroupChanged.Contains(n)),
+                automaticPath=planned.Any(n=>after.Groups.ContainsKey(n) && after.Groups[n].Type!="select"),
+                beforeReady=before.ReadyCount,afterReady=after.ReadyCount,
+                pinCount=pins==null?-1:pins.Length,
+                pinRemoved=pins==null?0:pins.Count(n=>diff.Removed.Contains(n)),
+                pinChanged=pins==null?0:pins.Count(n=>diff.Changed.Contains(n)),
+                rulesChanged=!before.Routes.Same(after.Routes),providerSelected,
+                beforeRules=before.Routes.Total,afterRules=after.Routes.Total
+            };
+        }
+
         private static void CarryChoices(OrbitProfile p,NodeList before,NodeList after,NodeChanges diff,List<string> notes)
         {
             var next=new Dictionary<string,string>(StringComparer.Ordinal);
@@ -232,13 +270,14 @@ namespace Orbit
                     list=list.CleanCopy(p);
             }
             NodeChanges diff=null;
+            NodeList previousList=null;
             bool sameBody=false;
             string[] previousRoute=new string[0];
             if (update) {
                 var previousProfile=Need(id);
                 if (p.Revision!=previousProfile.Revision) throw new FormatException("配置已变化，请重试。");
                 sameBody=p.Content==previousProfile.Content;
-                var previousList=new NodeList(previousProfile);
+                previousList=new NodeList(previousProfile);
                 previousRoute=previousList.Route(previousList.Initial,previousProfile.Choices,false);
                 diff=new NodeChanges(previousList,list);
                 if (!rollback) {
@@ -303,13 +342,17 @@ namespace Orbit
                 VerifyScheduledUpdate(Need(id),p);
                 return new PreviewResult(id,SaveVersion(change));
             }
+            string[] pins;
+            var plannedRoute=list.Route(p.Selected,p.Choices,false);
             lock(cards) {
                 if (Need(id).Revision!=p.Revision) throw new FormatException("配置已变化，请重新检查。");
+                pins=trayPins==null || trayPins.Error!="" ? null : trayPins.Names(id);
                 pendingChange=change; changesExpiry=Now()+120000L;
             }
+            var impact=UpdateImpact(previousList,list,diff,previousRoute,plannedRoute,pins,options.UseProvider(id));
             Post(new {type="clientChanges",id,ticket=change.Ticket,rollback,repair,requestId,name=p.Name,selected=p.Selected,
                 updated=p.Updated,count=info.Nodes,available=info.Available,routeInfo=info.Routes,skipped=info.Skipped,reasons,groupCount,autoCount,groupPreview,policyReport,
-                previousRoute,plannedRoute=list.Route(p.Selected,p.Choices,false),
+                previousRoute,plannedRoute,impact,
                 external=p.UsesExternal,sourceCount=p.ConsentCount,canSchedule=p.CanSchedule,
                 notes=notes.ToArray(),groupAdded=diff.GroupAdded,groupRemoved=diff.GroupRemoved,
                 groupChanged=diff.GroupChanged,sameBody,addedCount=diff.Added.Length,removedCount=diff.Removed.Length,

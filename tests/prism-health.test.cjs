@@ -46,6 +46,13 @@ const {launch,open,click,assert,path,fs}=require('./prism-host.cjs');
   await signals();await click(p,'health');await ready();
   assert.equal(await q('.xh-cell').count(),8);assert.match(await key('health-proxy').innerText(),/Clash Verge/);
   await fits();await shot('health-light');
+  for(const [phase,stage,label] of [['waiting','dhcp','网络出口'],['waiting','listenerWait','本机端口'],['checking','listener','本机端口']]){
+    await p.evaluate(({phase,stage})=>{Object.assign(qa.s.networkRecovery,{phase,stage,attempt:2,waitMs:stage==='dhcp'?8000:700});qa.update()},{phase,stage});
+    await p.waitForFunction(label=>document.querySelector('.xh-stage[aria-current=step]')?.textContent===label,label);
+    await fits();if(stage==='listenerWait')await shot('health-recovery699');
+  }
+  await p.evaluate(()=>{Object.assign(qa.s.networkRecovery,{phase:'watching',stage:'',attempt:0,waitMs:0});qa.update()});
+  await p.waitForFunction(()=>!document.querySelector('.xh-stages'));
   const count=await p.evaluate(()=>qa.calls.length);
   await key('healthExplain').click();await fits();await shot('health-explain');
   assert.equal(await key('healthExplain').getAttribute('aria-expanded'),'true');

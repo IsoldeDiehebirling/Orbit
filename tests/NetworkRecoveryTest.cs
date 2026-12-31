@@ -8,6 +8,42 @@ using Outcome=Orbit.NetworkRecoveryRun.Outcome;
 
 namespace Orbit
 {
+    internal sealed partial class StandaloneController
+    {
+        internal static void CheckRecoveryNotices(Action<bool,string> check)
+        {
+            object owner=new object(),other=new object();
+            const long stamp=987654321;
+            var note=new NetworkNotice{Marker=new WeakReference(owner),Selected="original",Revision=9,
+                Phase="attention",Updated=stamp,Stable=true};
+            check(note.RecentFailure("original",9,owner,stamp+600000)&&
+                !note.RecentFailure("other",9,owner,stamp)&&!note.RecentFailure("original",10,owner,stamp)&&
+                !note.RecentFailure("original",9,other,stamp)&&!note.RecentFailure("original",9,null,stamp),
+                "duplicate notification can retain only an unresolved failure with the same route and lease");
+            note.Carried=true;
+            check(!note.RecentFailure("original",9,owner,stamp+600001)&&
+                !note.RecentFailure("original",9,owner,stamp-1)&&note.Updated==stamp,
+                "carried failures never renew their age and reject clock rollback");
+            note.Phase="restored";
+            check(!note.RecentFailure("original",9,owner,stamp),"no prior success proof replay");
+            note.Phase="attention";note.Stable=false;
+            check(!note.RecentFailure("original",9,owner,stamp),"local DHCP failures are not route evidence");
+            foreach(string step in new[]{"cooldown","listenerWait","verifyWait","listener","verify","renew","confirm"}){
+                note.Phase=step=="cooldown"||step.EndsWith("Wait")?"waiting":"checking";
+                note.Stage=step;
+                check(!note.Stale(true,true,"original",9,owner)&&note.Stale(true,false,"original",9,owner)&&
+                    note.Stale(false,true,"original",9,owner)&&note.Stale(true,true,"new",9,owner)&&
+                    note.Stale(true,true,"original",10,owner)&&note.Stale(true,true,"original",9,other),
+                    "hide obsolete progress immediately during "+step);
+            }
+            note.Phase="waiting";
+            foreach(string stage in new[]{"settle","dhcp"}){
+                note.Stage=stage;
+                check(!note.Stale(false,false,"other",10,null),"local sampling remains visible "+stage);
+            }
+        }
+    }
+
     internal static class NetworkRecoveryTest
     {
         private static int count;
@@ -167,6 +203,24 @@ namespace Orbit
 
         private static async Task InteractivePriority()
         {
+            using(var queue=new NetworkRecoveryQueue<string>((item,version,ct)=>Task.FromResult(0))){
+                bool publish;
+                queue.Signal("confirmed","retry");
+                Check(!queue.NeedsWake(queue.Generation),"a manual retry on an awake machine is not a power event");
+                queue.Signal("duplicate");
+                Check(NetworkRecoveryRun.ObserveOnly("network",queue.NeedsWake(queue.Generation),"wifi","wifi"),
+                    "an address duplicate must not replay a manual request");
+                queue.Signal("wake","resume");
+                long first=queue.Generation;
+                queue.Interrupt();
+                Check(!queue.NeedsWake(first)&&queue.Acknowledge(first,out publish)&&!publish,
+                    "local sampling may complete, interrupted probe cannot publish");
+                queue.Signal("current","network",true);
+                Check(!queue.Acknowledge(first,out publish)&&!publish&&queue.NeedsWake(queue.Generation)&&
+                    queue.Acknowledge(queue.Generation,out publish)&&publish,
+                    "late callback cannot consume a later wake or publish health");
+                await Await(queue.Drain);
+            }
             using(var queue=new NetworkRecoveryQueue<string>((item,version,ct)=>Task.FromResult(0))){
                 Check(queue.Signal("initial","start")&&!queue.MayProbe(queue.Generation),"startup remains local");
                 Check(queue.Signal("wake","resume"),"wake accepted");
@@ -580,6 +634,88 @@ namespace Orbit
             }
         }
 
+        private static async Task ListenerRecovery()
+        {
+            // Even a timer that completes late and ignores cancellation
+            // cannot start a second greeting after suspend or another event.
+            foreach(string cause in new[]{"suspend","network"}){
+                var waiting=Gate();var release=Gate();
+                int greetings=0,probes=0,ended=0;
+                NetworkRecoveryQueue<string> queue=null;
+                using(queue=new NetworkRecoveryQueue<string>(async (item,version,token)=>{
+                    if(item!="wake")return;
+                    try{
+                        var outcome=await NetworkRecoveryRun.Check(()=>queue.MayProbe(version),
+                            ct=>{greetings++;return Task.FromResult(false);},()=>{},
+                            ct=>{probes++;return Task.FromResult(true);},ct=>false,
+                            async (ms,ct)=>{waiting.TrySetResult(true);await release.Task;},
+                            token,reason:"resume");
+                        if(outcome==Outcome.Revoked)ended++;
+                    }catch(OperationCanceledException){if(token.IsCancellationRequested)ended++;}
+                })){
+                    queue.Signal("wake","resume");
+                    await Await(waiting.Task);
+                    queue.Signal("later",cause);
+                    release.TrySetResult(true);
+                    await Await(queue.Drain);
+                    Check(greetings==1&&ended==1&&probes==0,"late listener timer superseded by "+cause);
+                }
+            }
+            foreach(string cause in new[]{"network","resume","retry","start","unknown",null}){
+                int greetings=0,delays=0;
+                Outcome failed=await NetworkRecoveryRun.Check(()=>true,
+                    ct=>{greetings++;return Task.FromResult(false);},
+                    ()=>{throw new Exception("cleared cache on dead listener");},
+                    ct=>{throw new Exception("external probe on dead listener");},
+                    ct=>{throw new Exception("worker restart on dead listener");},
+                    (ms,ct)=>{Check(ms==700,"bounded local wait");delays++;return Task.FromResult(0);},
+                    CancellationToken.None,reason:cause);
+                int retries=cause=="network"||cause=="resume"?1:0;
+                Check(failed==Outcome.Listener&&greetings==1+retries&&delays==retries,
+                    "only an automatic wake or network change can repeat a loopback greeting");
+            }
+            foreach(int pass in new[]{1,2,3,4}){
+                var steps=new List<string>();
+                int greetings=0,probes=0,renew=0;
+                Outcome status=await NetworkRecoveryRun.Check(()=>true,
+                    ct=>Task.FromResult(++greetings==2),()=>steps.Add("clear"),
+                    ct=>Task.FromResult(++probes==pass),ct=>{renew++;return true;},
+                    (ms,ct)=>{steps.Add("delay"+ms);return Task.FromResult(0);},CancellationToken.None,
+                    n=>steps.Add("probe"+n),"resume",(stage,ms)=>steps.Add(stage+ms));
+                string expected="listenerWait700,delay700,listener0,clear,probe1"+
+                    (pass==1?"":",verifyWait700,delay700,probe2")+(pass>2?",probe3":"");
+                Check(String.Join(",",steps)==expected&&greetings==2&&probes==Math.Min(pass,3)&&
+                    renew==(pass>2?1:0)&&status==(pass==4?Outcome.Unavailable:pass==3?Outcome.Refreshed:Outcome.Healthy),
+                    "recovered listener stays within original HTTPS and worker limits "+pass);
+            }
+            foreach(string boundary in new[]{"listenerWait","first delay","listener","second greeting","verifyWait","second delay"}){
+                foreach(bool cancel in new[]{false,true}){
+                    using(var stop=new CancellationTokenSource()){
+                        bool allowed=true;
+                        int greetings=0,probes=0,delays=0;
+                        Action<string> intercept=at=>{
+                            if(at!=boundary)return;
+                            if(cancel)stop.Cancel();else allowed=false;
+                        };
+                        try{
+                            Outcome status=await NetworkRecoveryRun.Check(()=>allowed,ct=>{
+                                if(++greetings==2)intercept("second greeting");
+                                return Task.FromResult(greetings==2);
+                            },()=>{},ct=>{probes++;return Task.FromResult(false);},
+                            ct=>{throw new Exception("renewed after interruption");},
+                            (ms,ct)=>{intercept(++delays==1?"first delay":"second delay");return Task.FromResult(0);},
+                            stop.Token,reason:"network",secondAttempt:(stage,ms)=>intercept(stage));
+                            Check(!cancel&&status==Outcome.Revoked,"recheck respects revocation "+boundary);
+                        }catch(OperationCanceledException){Check(cancel&&stop.IsCancellationRequested,"recheck canceled");}
+                        bool web=boundary=="verifyWait"||boundary=="second delay";
+                        Check(greetings==(web||boundary=="second greeting"?2:1)&&probes==(web?1:0)&&
+                            delays==(boundary=="listenerWait"?0:boundary=="second delay"?2:1),
+                            "no later step after "+boundary);
+                    }
+                }
+            }
+        }
+
         private static void Ownership()
         {
             const int port=17893;
@@ -626,6 +762,8 @@ namespace Orbit
                 LateDnsAnswer().GetAwaiter().GetResult();
                 DeferredWake().GetAwaiter().GetResult();
                 Routes().GetAwaiter().GetResult();
+                ListenerRecovery().GetAwaiter().GetResult();
+                StandaloneController.CheckRecoveryNotices(Check);
                 Ownership();
                 Console.WriteLine("PASS network recovery "+count);
                 return 0;

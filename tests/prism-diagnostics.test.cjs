@@ -150,6 +150,33 @@ check('https',sample({...rule,...ready({webMode:'rule',ruleReady:true,webFailedA
 check('https',sample({...rule,...ready({webMode:'rule',ruleReady:false})}),'unknown');
 check('https',sample(ready({webAt:now-599999})),'good');
 check('https',sample(ready({webAt:now-600000})),'unknown');
+const connect=(extra={})=>inspect.connection({...state,...extra},now,true);
+assert.equal(connect().tone,'ok');
+assert.equal(connect({lease:'off'}).status,'系统代理已关闭');
+assert.equal(connect({lease:'external'}).tone,'warn');
+assert.equal(connect({tun:{active:true}}).status,'TUN 已启用');
+assert.equal(connect(recovery({phase:'paused',reason:'suspend'})).status,'等待网络唤醒');
+assert.equal(connect(recovery({phase:'waiting',stage:'listenerWait'})).tone,'wait');
+assert.equal(connect(recovery({phase:'attention',carried:true,updatedAt:now})).status,'网络待检查');
+assert.equal(connect(ready({generation:9})).tone,'idle');
+assert.equal(connect(ready({webAt:now+100})).tone,'idle');
+assert.equal(connect({worker:{available:true,phase:'recovering'}}).tone,'wait');
+assert.equal(inspect.connection(state,now,false).status,'本机可能离线');
+inspect.linkChanged(now-100);assert.equal(connect().tone,'idle');
+assert.equal(connect(ready({webAt:now})).tone,'ok');inspect.linkChanged(0);
+const past={webAt:0,webExpired:true,webMode:'',previousWebMode:'global',previousWebAt:now-600000};
+check('https',sample(ready(past)),'unknown',/10 分钟前通过.*过期/,'readiness');
+const history=(fields={},entry={},t=now)=>inspect.previousHttps({...state,...ready({...past,...fields}),...entry},t);
+assert.equal(history(),'10 分钟前');
+assert.equal(history({}, {}, now+3000000),'1 小时前');
+assert.equal(history({}, {}, now+86400000-600000),'');
+assert.equal(history({previousWebMode:'rule',ruleReady:true},{mode:'rule'}),'10 分钟前');
+for(const fields of [{generation:13},{webFailedAt:now-50},{previousWebMode:'rule'},{previousWebAt:now+10},
+    {previousWebAt:now-599999},{previousWebAt:start-1},{previousWebAt:NaN},{ruleTicket:1},{revision:-1}])
+  assert.equal(history(fields),'');
+for(const entry of [{mode:'direct'},{mode:'rule'},{pending:true},{uncertain:true},{changedProfile:true},{running:false},
+    {lease:'external'},{tun:{active:true}},{trial:{active:true}},{operation:'pick'},recovery({phase:'attention'}),recovery({phase:'waiting'})])
+  assert.equal(history({},entry),'');
 check('https',sample({trial:{phase:'active',active:true,failures:1,checkedAt:now-1}}),'warn',/1 次/);
 check('https',sample({trial:{phase:'checking',active:true}}),'info',/正在验证/);
 check('https',sample(recovery({phase:'attention',detail:'当前线路未通过 HTTPS 检查。可重新检查或选择备用节点。',updatedAt:now-2})),'warn',/未通过/);

@@ -26,7 +26,7 @@ const OrbitClient = (() => {
     if(Number.isInteger(m.available))lines.push('内置引擎支持 '+m.available+' / '+m.count+' 个节点'+(m.available<m.count?'，可在节点列表查看受限原因。':'。'));
     if(m.policyReport)lines.push(m.policyReport);
     const r=m.routeInfo;
-    if(r?.total)lines.push(r.usable?'含 '+r.total+' 条订阅规则，可在「网络与规则」中选择启用。':'订阅规则不完整，暂不可启用。'+(r.warnings?.[0]||''));
+    if(r?.total)lines.push(r.usable?'含 '+r.total+' 条订阅规则，'+(m.impact?.providerSelected?'已在规则模式中选用。':'可在「网络与规则」中选择启用。'):'订阅规则不完整，暂不可启用。'+(r.warnings?.[0]||''));
     return lines.length?lines.join('\n')+'\n':'';
   };
   const regionName=code=>OrbitRegions[code]?.[0]||'其他';
@@ -1409,6 +1409,7 @@ const OrbitClient = (() => {
     }
     eraseChanges(){
       this.review=null;
+      $('changeImpact')?.remove();
       $('changeGroups').replaceChildren();$('changeChoice').hidden=true;
       for(const id of ['changeSummary','changeHelp','changeNode','changePrevious'])put(id,'');
       $('changePrevious').hidden=true;
@@ -1430,10 +1431,47 @@ const OrbitClient = (() => {
       if(rollback&&Number.isSafeInteger(p.revision))Object.assign(fields,{version:history?.version||1,revision:p.revision});
       this.send(this.inFlight,fields);
     }
+    showChangeImpact(m){
+      $('changeImpact')?.remove();
+      const data=m.impact;
+      if(!data)return;
+      const path=m.plannedRoute?.length>1?'手选启动线路':'启动线路';
+      const title={
+        same:path+'保持不变',
+        renamed:'启动节点保留，显示名称会变化',
+        settings:'启动节点的连接参数会变化',
+        switch:path+'会切换',
+        unknown:'请核对启动线路'
+      }[data.startup];
+      if(typeof title!=='string')return;
+      const lines=[],lost=data.pinRemoved+data.pinChanged;
+      if(data.pinCount<0)lines.push('暂时无法核对托盘固定项');
+      else if(lost>0){
+        const reasons=[];
+        if(data.pinRemoved)reasons.push(data.pinRemoved+' 个已移除');
+        if(data.pinChanged)reasons.push(data.pinChanged+' 个参数变化');
+        lines.push('托盘将取消固定 '+lost+' 个节点（'+reasons.join('，')+'）');
+      }else if(data.pinCount>0)lines.push('托盘固定的 '+data.pinCount+' 个节点全部保留');
+      if(data.onPathChanged>0)lines.push('启动线路上的 '+data.onPathChanged+' 个策略组有调整');
+      if(data.beforeReady!==data.afterReady)lines.push('引擎支持的节点由 '+data.beforeReady+' 个变为 '+data.afterReady+' 个');
+      if(data.rulesChanged)lines.push(data.beforeRules===data.afterRules?
+        '订阅规则内容有调整，条数不变':'订阅规则由 '+data.beforeRules+' 条变为 '+data.afterRules+' 条');
+      if(!lines.length&&data.startup==='same'&&m.sameBody)return;
+      const review=lost>0||data.pinCount<0||data.onPathChanged>0||data.afterReady<data.beforeReady||
+        data.rulesChanged&&data.providerSelected||!['same','renamed'].includes(data.startup);
+      const view=el('aside','cl-change-impact'),copy=el('div');
+      view.id='changeImpact';view.dataset.review=String(review);
+      view.setAttribute('aria-label',m.rollback?'回退影响':'更新影响');
+      copy.append(el('strong','',(m.rollback?'回退后，':'保存后，')+title));
+      for(const line of lines)copy.append(el('div','',line));
+      view.append(icon(review?'compare':'shield'),copy);
+      $('changeGroups').before(view);
+    }
     showChanges(m){
       this.open('clChanges',m.repair?'确认修复订阅规则？':m.rollback?'回退到这个版本？':'订阅变化',m.repair?'保存修复':m.rollback?'确认回退':'保存更新');
       this.review=null;
       put('changeSummary',m.name+'  ·  '+formatDate(m.updated)+'  ·  '+m.count+' 个节点通过校验'+(m.skipped?'，跳过 '+m.skipped+' 项':''));
+      this.showChangeImpact(m);
       const groups=$('changeGroups');groups.replaceChildren();
       for(const [key,label] of [['added','新增'],['removed','移除'],['changed','参数变化']]){
         const n=m[key+'Count'],items=m[key]||[];
@@ -1452,7 +1490,8 @@ const OrbitClient = (() => {
       this.showPolicyPreview(m,'changedPolicies');
       const note=m.rollback?'将恢复该版节点和策略，暂停定时更新并清除外部来源授权。当前版本会保留为新的上一版。':
         m.sameBody?'订阅正文未变，将刷新时间和用量，不覆盖已有的上一版。':'确认后会加密保留当前版本，可在“管理”中回退。';
-      put('changeHelp',coverage(m)+note+(m.autoCount&&m.plannedRoute?.length>1?'启动时开启自动策略，实际出口可能变化。':'')+(this.state.running&&m.id===this.state.profileId?'正在使用的线路保持不变，下次启动生效。':'')+'预览两分钟内有效。');
+      const automatic=m.impact?.automaticPath??(m.autoCount&&m.plannedRoute?.length>1);
+      put('changeHelp',coverage(m)+note+(automatic?'启动时开启自动策略，实际出口可能变化。':'')+(this.state.running&&m.id===this.state.profileId?'正在使用的线路保持不变，下次启动生效。':'')+'预览两分钟内有效。');
       this.showSkips(m.reasons);
       this.callback={action:'commitChanges',fields:{id:m.id,ticket:m.ticket,confirmed:true}};
       $('clCancel').focus();

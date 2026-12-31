@@ -4,17 +4,18 @@
 
 ## 从 5.x 迁移
 
-旧客户端只识别 5.x 版本号。首次升级需要运行已核验的 `Orbit-6.8.9-Setup-x64.exe`。安装位置为 `%LOCALAPPDATA%\Programs\Orbit5-6.8.9\Orbit5.exe`。后续 6.x 更新可在主界面收到提醒，也可在「设置 → 软件更新」中检查。
+旧客户端只识别 5.x 版本号。首次升级需要运行已核验的 `Orbit-6.9.10-Setup-x64.exe`。安装位置为 `%LOCALAPPDATA%\Programs\Orbit5-6.9.10\Orbit5.exe`。后续 6.x 更新可在主界面收到提醒，也可在「设置 → 软件更新」中检查。
 
-本机 5.x 和 6.x 频道分别使用 `%LOCALAPPDATA%\Orbit5Updates\stable` 与 `%LOCALAPPDATA%\Orbit5Updates\stable6`。两者沿用相同的签名公钥，清单中的产品和频道字段仍为 `Orbit5` 与 `stable`。旧安装包可在存储管理中验签。6.x 更新器仅接受 6.x 正式版作为安装和重启目标。
+本机 5.x 和 6.x 频道分别使用 `%LOCALAPPDATA%\Orbit5Updates\stable` 与 `%LOCALAPPDATA%\Orbit5Updates\stable6`。两者沿用相同的签名公钥，清单中的产品和频道字段仍为 `Orbit5` 与 `stable`。旧安装包可在存储管理中验签。6.9.10 以前的 6.x 更新器只能安装同系列更新。6.9.10 能够安装更高主版本，独立使用 stateBridge.json，保留旧状态用于回退。
 
-首次打开 6.x 时，客户端沿用原先设置的 HTTPS 地址，单独记录 6.x 的检查日期和提醒状态。若该地址只提供 5.x 清单，请在「更新来源」切换至发行者的 6.x 目录，或选「使用本机更新」，再点「保存并检查」。只有新来源通过验证才会保存。旧版本的更新缓存保持不变。
+6.9.10 首次打开主界面时，官方源迁移到 stable/latest.json，保留本机和自定义来源偏好。本机模式读取 Orbit5Updates\stable7。若原地址只提供 5.x 清单，请在「更新来源」切换至发行者的新目录，或选「使用本机更新」，再点「保存并检查」。只有新来源通过验证才会保存。旧版本的更新缓存保持不变。
 
 ## 发布前
 
 在 Windows 上使用 PowerShell 7.2 或更高版本（`pwsh`）。在源码根目录运行隔离测试。
 
 ```powershell
+Set-Location -LiteralPath 'D:\Orbit6'
 & .\updates\Test-Publisher.ps1
 ```
 
@@ -37,7 +38,7 @@ $batch = Read-Host '输入已核验的发布批次目录'
 & .\updates\Publish-Update.ps1 -ReleaseDir $batch -OutputDir 'D:\OrbitUpdates\stable6' -NotesPath '.\updates\ReleaseNotes.json'
 ```
 
-以 6.8.9 为例，频道文件为 `Orbit-6.8.9-Setup-x64.exe` 和 `latest.json`。脚本返回两个文件的完整路径、UTC 发布时间、安装程序和主程序的 SHA-256 摘要。没有历史设置的 6.8.9 正式版默认读取 `https://raw.githubusercontent.com/IsoldeDiehebirling/Orbit/updates/stable6/latest.json`。签发后将文件部署到 `updates` 分支的 `stable6` 目录，先核实安装包可下载，再替换清单，保留旧包供缓存清单使用。上述脚本不执行上传。已有本机或自定义来源会保留。
+以 6.9.10 为例，频道文件为 `Orbit-6.9.10-Setup-x64.exe` 和 `latest.json`。脚本返回两个文件的完整路径、UTC 发布时间、安装程序和主程序的 SHA-256 摘要。6.9.10 之前的 6.x 客户端可使用 `https://raw.githubusercontent.com/IsoldeDiehebirling/Orbit/updates/stable6/latest.json`。签发后将本过渡版文件部署到 `updates` 分支的 `stable6` 目录，先核实安装包可下载，再替换清单，保留旧包供缓存清单使用。上述脚本不执行上传。已有本机或自定义来源会保留。
 
 默认目录签发后，用下列命令校验客户端内嵌公钥、签名清单、安装包和主程序摘要。此检查会运行安装包的 `--verify` 自检，模拟安装阶段，不写入实际安装目录。自定义目录可追加 `-ChannelDir` 参数。
 

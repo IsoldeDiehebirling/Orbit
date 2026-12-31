@@ -117,6 +117,9 @@
   // the comparison sheet, and only while the same configuration stays active.
   function PrismScore({client,model,read}){
     let batch=null;
+    const invalidateBatch=()=>{batch=null};
+    global.window?.addEventListener?.('offline',invalidateBatch);
+    global.window?.addEventListener?.('online',invalidateBatch);
     const key='orbit.prism.ranking.1',regions=typeof OrbitRegions==='object'?OrbitRegions:null;
     const known=code=>region(code)&&(!regions||Object.hasOwn(regions,code));
     const validScope=scope=>typeof scope==='string'&&(Object.hasOwn(scopes,scope)||known(scope));

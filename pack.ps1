@@ -6,7 +6,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $utf8=[Text.UTF8Encoding]::new($false)
 $root=$PSScriptRoot
 $sourceList=Join-Path $root 'release.files.txt'
-if((Get-FileHash -LiteralPath $sourceList).Hash -ne '6E64BB841E15A7C50B2A8380CFFD29FD13B28AB2CCA45CC537BBA19619B3F788'){
+if((Get-FileHash -LiteralPath $sourceList).Hash -ne 'BF59E34C96A17B166054F1525ECC2B90BE7B29E55CA05D1DD0E71E76E2EF038B'){
     throw 'The source list changed. Review all entries before updating its digest.'
 }
 $files=[IO.File]::ReadAllLines($sourceList)
@@ -24,7 +24,7 @@ foreach ($relativePath in $externalInputs.Keys) {
     }
 }
 $verifiedCompat=Resolve-OrbitCompatArchive -Archive $CompatArchive -Fetch:$FetchCompat
-$name='Orbit-6.8.9'
+$name='Orbit-6.9.10'
 $stamp=(Get-Date -Format 'yyyyMMdd-HHmmss')
 $destination=Join-Path $root "release\$stamp"
 $work=Join-Path $root ('build\r'+[Guid]::NewGuid().ToString('N').Substring(0,8))

@@ -266,7 +266,7 @@ window.PrismCenter=({root,client,post,make,btn,icon,label,model,action,notify,sc
     trackedTrial=active(s.trial)?s.trial.ticket||'':'';
     const showReport=id==='report';if(showReport)id='diagnostics';
     lastSession=route(s);sheet.showModal();switchTab(id,true);
-    if(id==='health'&&['dns','network','proxy','https'].includes(evidence)){
+    if(id==='health'&&['dns','network','proxy','https','listener'].includes(evidence)){
       health.select(evidence);bodyKey='';draw();
       content.querySelector('.xh-evidence')?.scrollIntoView({block:'nearest'});
     }
@@ -749,6 +749,7 @@ window.PrismCenter=({root,client,post,make,btn,icon,label,model,action,notify,sc
     const s=status(),t=s.trial||{},f=fresh(s),rows=['diagnostics','health','migration'].includes(section)?report(s):null;
     const journey=section==='migration'?migrationPlan(s,f,rows):null;
     const healthData=section==='health'?window.PrismHealthModel({state:s,rows,now:mom(),local:f,
+      connection:window.PrismDiagnostics.connection(s,mom(),navigator.onLine),
       latency:healthReading?.(model()),canDns:canDns&&dnsReady(s),
       dnsOutcome:dnsOutcome?.scope===route(s)?dnsOutcome:null}):null;
     if(healthData||journey)lastHealthTick=mono();

@@ -63,9 +63,9 @@ namespace Orbit
 
         private static void SourcesAndVersions()
         {
-            foreach(var n in new[]{"5.0.0","5.1.100","5.65534.65534","6.0.0","6.65534.65534",VersionNumber})
+            foreach(var n in new[]{"5.0.0","5.1.100","5.65534.65534","6.0.0","6.65534.65534","7.1.9","10.3.0","65534.65534.65534",VersionNumber})
                 Check(AppUpdateFeed.ValidVersion(n),"valid version "+n);
-            foreach(var n in new[]{null,"","4.1.0","7.0.0","6.00.0","6.0.01","6.0.0.0","6.0.0\n","6.1.1２",
+            foreach(var n in new[]{null,"","4.1.0","65535.0.0","007.0.0","6.00.0","6.0.01","6.0.0.0","6.0.0\n","6.1.1２",
                 "6.65535.0","6.0.65535","05.1.2","5.01.1","5.0.01","5.1","5.1.2.0",
                 "5.1.2-beta","v5.1.2","5.1.2\n"," 5.0.1","5.-1.0","5.65535.1","5.1.65535","5.1.100000"})
                 Check(!AppUpdateFeed.ValidVersion(n),"invalid version "+n);
@@ -99,7 +99,10 @@ namespace Orbit
             var archive=feed.Verify(Sign(key,legacy));
             Check(archive.Number=="5.3.0"&&!AppUpdateFeed.SupportedUpdate(archive.Number),"verify archived 5.x without allowing installation");
             legacy["version"]="7.0.0";legacy["file"]="Orbit-7.0.0-Setup-x64.exe";
-            Reject<UpdateFailure>(()=>feed.Verify(Sign(key,legacy)),"reject signed packages outside supported major versions");
+            foreach(string v in new[]{"7.0.0","7.1.9","8.0.0","10.2.0","65534.65534.65534"}){
+                legacy["version"]=v;legacy["file"]="Orbit-"+v+"-Setup-x64.exe";
+                Check(AppUpdateFeed.SupportedUpdate(feed.Verify(Sign(key,legacy)).Number),"signed future update "+v);
+            }
             using(var unrelated=TestKey())
                 Reject<UpdateFailure>(()=>new AppUpdateFeed(folder,unrelated.ToXmlString(false)).Verify(envelope),"other publisher");
             foreach(var invalid in new byte[][]{null,new byte[0],new byte[AppUpdateFeed.MaximumManifest+1],

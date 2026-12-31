@@ -60,6 +60,15 @@ window.PrismHealth=({make,link,glyph,content,footerInfo,cta,inspect,go,canUse,ch
     mark.innerHTML='<svg viewBox="0 0 80 80" width="80" height="80" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="40" cy="40" r="36" stroke-opacity=".15" stroke-width="5"/><circle class="xh-arc" cx="40" cy="40" r="36" stroke-width="4.5" stroke-dasharray="54 13 84 12 37 27" transform="rotate(-40 40 40)"/><path stroke-width="3.7" d="M16 42h11l7-18 10 32 7-20 4 6h9"/></svg>';
     const headline=part('h3','title',loading?'正在核对本机状态':error?'本机检查未完成':h.title);
     text.append(headline,part('p','message',loading?'正在读取系统代理、监听端口与网络接口。':error?'上次结果已失效，可重新检查。':h.detail));
+    if(!pending&&h.stage){
+      const track=part('div','stages');track.setAttribute('role','group');track.setAttribute('aria-label','网络恢复进度');
+      for(const [key,title] of [['gateway','网络出口'],['port','本机端口'],['route','线路复核']]){
+        const item=part('span','stage',title);
+        if(key===h.stage)item.setAttribute('aria-current','step');
+        track.append(item);
+      }
+      text.append(track);
+    }
     const showSummary=selected==='summary'&&!pending;
     if(!pending){
       const more=link('xh-trigger',showSummary?'收起排查依据':'查看排查依据',()=>reveal('summary'));

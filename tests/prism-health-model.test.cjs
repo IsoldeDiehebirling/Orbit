@@ -101,6 +101,12 @@ assert.equal(run(network({...offline,updatedAt:now-900})).network.tone,'good');
 assert.equal(run(network({...offline,updatedAt:now-600000}),null).network.tone,'good');
 assert.equal(run({...network(offline),...ext},verge).title,'本地出口待恢复');
 assert.equal(run(network({phase:'waiting'})).title,'等待网络稳定');
+for(const [phase,stage,part] of [['waiting','dhcp','gateway'],['waiting','listenerWait','port'],['checking','listener','port'],['waiting','verifyWait','route'],['checking','confirm','route']]){
+  assert.equal(run(network({phase,stage,attempt:2,waitMs:700})).stage,part);
+}
+assert.equal(run(network({phase:'paused',reason:'suspend'})).title,'等待网络唤醒');
+assert.equal(run({}, {}, {connection:{status:'本机可能离线'}}).title,'本机可能离线');
+assert.equal(run(ready({webAt:0,webExpired:true}),{},{connection:{previous:'12 分钟前'}}).https.text,'需复核');
 assert.equal(run(network({phase:'paused',reason:'suspend'})).network.text,'等待唤醒');
 assert.equal(run({running:false},null).listener.text,'未启动');
 assert.equal(run({runtimeMissing:true},null).listener.tone,'bad');

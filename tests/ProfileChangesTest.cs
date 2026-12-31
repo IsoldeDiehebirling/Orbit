@@ -368,12 +368,57 @@ namespace Orbit
         {
             Check(Number(change,"count")==16 && Number(change,"skipped")== (rollback?0:1) &&
                 Text(change,"selected")==Keep, "invalid candidate summary");
+            var impact=(Map)change["impact"];
+            Check(Text(impact,"startup")=="same" && !(bool)impact["rulesChanged"] &&
+                Number(impact,"beforeReady")==16 && Number(impact,"afterReady")==16,
+                "unrelated changes altered saved route or rule coverage");
             foreach (string kind in new[]{"added","removed","changed"}) {
                 string region = kind=="changed" ? "日本" : (kind=="added")!=rollback ? "新加坡":"台湾";
                 string[] labels=((IEnumerable)change[kind]).Cast<string>().ToArray();
                 Check(Number(change,kind+"Count")==7 && labels.SequenceEqual(Names(region).Take(5)),
                     "incorrect "+kind+" counts, ordering, redaction or five-item limit");
                 Check(!labels.Contains(Stable) && !labels.Contains(Keep), "field reordering misclassified as a change");
+            }
+        }
+
+        private static void Impact()
+        {
+            phase="pin and policy impact beyond five sample labels";
+            string original=Body(false)+"proxy-groups:\n  - {name: 首选, type: select, proxies: ['"+Keep+"', '"+Stable+"']}\n"+
+                "rules: ['MATCH,首选']\n";
+            string updated=Body(true)+"proxy-groups:\n  - {name: 首选, type: select, proxies: ['"+Stable+"', '"+Keep+"']}\n"+
+                "rules: ['MATCH,DIRECT']\n";
+            using (var ui=new Session("impact",original,"首选")) {
+                foreach(string node in new[]{Stable,"台湾 07","日本 07"})
+                    ui.Run("pin",true,"node",node,"pinned",true,"confirmed",true,"revision",ui.Record.Revision);
+                var preview=ui.Refresh(updated);
+                var impact=(Map)preview["impact"];
+                Check(Number(impact,"pinCount")==3 && Number(impact,"pinRemoved")==1 && Number(impact,"pinChanged")==1,
+                    "dropped pins beyond sample limit were missed");
+                Check(Text(impact,"startup")=="switch" && Number(impact,"onPathChanged")==1 && !(bool)impact["automaticPath"],
+                    "group default change not detected");
+                Check((bool)impact["rulesChanged"] && Number(impact,"beforeRules")==1 && Number(impact,"afterRules")==1 &&
+                    !(bool)impact["providerSelected"],"same-size rule change not detected");
+                Check(impact.Values.All(v=>v is int || v is bool || Object.Equals(v,"switch")),
+                    "impact includes private values or labels");
+                ui.Discard(preview);
+                Check(((IEnumerable)ui.Card["pins"]).Cast<string>().Count()==3,"discard invalidated pins");
+                ui.Commit(ui.Refresh(updated),true);
+                Check(((IEnumerable)ui.Card["pins"]).Cast<string>().SequenceEqual(new[]{Stable}),
+                    "actual pin reconciliation disagrees with preview");
+                var rollback=ui.Run("previewRollback",true);
+                var undo=(Map)rollback["impact"];
+                Check(Text(undo,"startup")=="switch" && Number(undo,"pinCount")==1 && Number(undo,"pinRemoved")==0 &&
+                    Number(undo,"pinChanged")==0,"rollback impact predicted stale pins");
+                ui.Discard(rollback);
+            }
+            phase="selected node changes despite matching label";
+            using (var ui=new Session("selected",Body(false))) {
+                var preview=ui.Refresh("proxies:\n"+Node(Keep,28001,"new"));
+                var impact=(Map)preview["impact"];
+                Check(Text(impact,"startup")=="settings" && Number(impact,"beforeReady")==16 &&
+                    Number(impact,"afterReady")==1,"same-label parameter change not detected");
+                ui.Discard(preview);
             }
         }
 
@@ -566,6 +611,7 @@ namespace Orbit
                     var stale=ui.Refresh(revised);
                     Check(Text(stale,"selected")==Twin && Number(stale,"count")==2,
                         "selection followed the old position");
+                    Check(Text((Map)stale["impact"],"startup")=="renamed","duplicate reorder appeared as new parameters");
                     ui.Run("start",true);
                     ui.Active(second,second,false);
                     ui.Commit(stale,false);
@@ -615,6 +661,7 @@ namespace Orbit
                 using(var ui=new Session("review",Body(false))) ui.PendingReview();
                 Versions();
                 ChooseHistory();
+                Impact();
                 Duplicates();
                 Console.WriteLine("ProfileChangesTest PASS: {0} assertions, {1} simulated downloads, {2} unique previews.",
                     checks,downloads,Issued.Count);

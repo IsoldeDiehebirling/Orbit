@@ -144,6 +144,7 @@ window.PrismCapsule=function({root,icon,action,available}){
   const ownership={external:'其他代理生效',owned:'星轨已接管',off:'未开启',recoverable:'待恢复',conflict:'设置已变化',unsupported:'暂不支持接管'};
   // Show only known, local advice. A webview reporting "online" cannot verify a route.
   function advice(n){
+    if(n.carried===true)return '上次检查未通过。出口已稳定，请重新核对本机端口和线路。';
     if(n.detail==='未能确认稳定的默认出口。请检查本地网络或稍后重试。')
       return '未找到稳定的网络出口。请连接 Wi-Fi 或网线，网络变化后会重新核对。';
     if(n.detail==='本机混合端口未响应，请检查内核。')
@@ -177,6 +178,8 @@ window.PrismCapsule=function({root,icon,action,available}){
       status='本机可能离线';kind='warn';help='health';info='请检查 Wi-Fi 或网线。重新联网后，星轨会自动刷新状态。';
     }else if(run&&(s.uncertain||o.fault)){
       status='状态待核实';kind='warn';help='diagnostics';info='当前出口尚未确认。请检查内核和线路状态。';
+    }else if(run&&network?.phase==='paused'&&network?.reason==='suspend'){
+      status='等待网络唤醒';kind='wait';info='唤醒后会核对网络出口和本机端口。';
     }else if(run&&network?.available&&['checking','waiting','attention'].includes(network.phase)&&
       (network.phase!=='attention'||!lastLinkChange||network.updatedAt>=lastLinkChange)){
       const waiting=network.phase!=='attention';

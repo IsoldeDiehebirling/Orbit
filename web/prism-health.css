@@ -17,6 +17,12 @@
   & .xh-intro{position:relative;gap:19px;border-radius:22px;padding:15px 22px;min-height:121px;
     background:radial-gradient(ellipse at 9% 110%,color-mix(in srgb,var(--xh-tone) 15%,transparent),transparent 62%),linear-gradient(107deg,light-dark(#e4f2ff,#223d5e),light-dark(#eef1ff,#232e4c));box-shadow:var(--xh-shine)}
   & .xh-mark{color:var(--xh-tone);width:75px;height:75px;flex:none}
+  & .xh-stages{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-top:9px}
+  & .xh-stage{border-radius:8px;padding:4px 7px;font-size:12px;font-weight:510;color:var(--xh-dim)}
+  & .xh-stage[aria-current]{color:var(--xc-a);font-weight:650;background:var(--xh-tile);box-shadow:var(--xh-shine)}
+  & .xh-stage[aria-current]::before{content:'';display:inline-block;vertical-align:2px;width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:5px}
+  @media(max-width:520px){& .xh-stages{gap:3px}& .xh-stage{font-size:11px;padding:4px}}
+  @media(forced-colors:active){& .xh-stage[aria-current]{outline:1px solid Highlight}}
   & .xh-mark svg{display:block;width:100%;height:100%;filter:drop-shadow(0 3px 8px color-mix(in srgb,currentColor 25%,transparent))}
   & .xh-title{font-size:clamp(18px,2.1vw,23px);line-height:1.32;letter-spacing:-.35px}
   & .xh-message{color:var(--xh-dim);font-size:13px;line-height:1.65;overflow-wrap:anywhere;margin-top:4px;max-width:57ch}

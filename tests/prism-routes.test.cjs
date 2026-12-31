@@ -1,5 +1,81 @@
 'use strict';
 const {launch,open,click,assert}=require('./prism-host.cjs');
+// Count work, not wall time. All labels, readings and revisions are synthetic.
+async function largeCatalog(browser){
+  const p=await open({async newPage(options){
+    const page=await browser.newPage(options);
+    await page.addInitScript(()=>{
+      window.nameComparisons=0;
+      const proto=Intl.Collator.prototype,spec=Object.getOwnPropertyDescriptor(proto,'compare');
+      Object.defineProperty(proto,'compare',{...spec,get(){
+        const compare=spec.get.call(this);
+        return (a,b)=>{nameComparisons++;return compare(a,b)};
+      }});
+    });
+    return page;
+  }},{count:5000,write:true,freeze:true,timeout:12000,width:1463,height:914});
+  try{
+    await click(p,'routes');
+    await p.waitForFunction(()=>document.querySelector('.pm-listcount span').textContent.startsWith('5000 '));
+    const stats=await p.evaluate(()=>{
+      const q=s=>document.querySelector(s),field=q('.pm-find-tools input'),sort=q('.pm-sort');
+      window.filterRows=text=>{field.value=text;field.dispatchEvent(new Event('input',{bubbles:true}))};
+      const lines=()=>Array.from(document.querySelectorAll('.pm-listed'));
+      const initial=lines();
+      sort.click();
+      const byDelay=lines(),keptOnSort=byDelay.filter(el=>initial.includes(el)).length;
+      const ordered=byDelay.every((e,i)=>+e.dataset.index===i&&e.firstElementChild.getAttribute('aria-description').startsWith('第 '+(i+1)+' 条'));
+      nameComparisons=0;sort.click();
+      const initialComparisons=nameComparisons;
+      nameComparisons=0;filterRows('日');
+      const filtered=lines();
+      for(const value of ['日本','日','日本'])filterRows(value);
+      const count=q('.pm-listcount span').textContent;
+      const kept=lines().every((el,i)=>el===filtered[i]);
+      filterRows('');sort.click();sort.click();sort.click();
+      return {initialComparisons,repeated:nameComparisons,keptOnSort,ordered,count,kept,size:filtered.length};
+    });
+    assert.ok(stats.initialComparisons>0&&stats.repeated===0,'name sort did not reuse the stable permutation');
+    assert.ok(stats.ordered&&stats.keptOnSort>0,'stable rows should move with their accessible position');
+    assert.ok(stats.kept&&stats.size>0&&stats.size<76,'same visible results rebuilt');
+    assert.match(stats.count,/1250 \/ 5000/);
+    // Change only a source label. Its search tokens must be replaced even
+    // though the node keys and stable name ordering are still valid.
+    await p.evaluate(()=>{filterRows('远程配置');qa.profiles[0].name='改名测试';qa.update()});
+    await p.waitForSelector('.pm-linesbox .pm-empty');
+    await p.evaluate(()=>filterRows('改名测试'));
+    await p.waitForFunction(()=>document.querySelector('.pm-listcount span').textContent.startsWith('3250 /'));
+    // A same-size profile rewrite invalidates keys and therefore the order.
+    await p.evaluate(()=>{
+      filterRows('');qa.rows[0][1].name='[高级] 北京 日本 0000';
+      qa.profiles[0].revision++;qa.update();qa.snap();
+    });
+    await p.waitForFunction(()=>document.querySelector('.pm-listcount span').textContent.startsWith('5000 '));
+    await p.evaluate(()=>filterRows('日本 改名测试'));
+    await p.waitForFunction(()=>document.querySelector('.pm-lineitem b')?.textContent==='北京 日本 0000');
+    const first=p.locator('.pm-listed').first();
+    await first.locator('.pm-lineitem').focus();
+    await p.evaluate(()=>{qa.tick(1000);qa.rows[0][1].delay=420;qa.snap()});
+    await p.waitForFunction(()=>document.querySelector('.pm-lineitem .pm-ping')?.textContent==='420 ms');
+    assert.ok(await first.locator('.pm-lineitem').evaluate(e=>document.activeElement===e));
+    await p.evaluate(()=>{qa.profiles[0].pins=[qa.rows[0][1].name];qa.update()});
+    await p.waitForFunction(()=>document.querySelector('.pm-listed .pm-line-star').getAttribute('aria-pressed')==='true');
+    await click(p,'quick');
+    const stable=await p.evaluate(()=>{
+      const field=document.querySelector('.pm-command');
+      const enter=v=>{field.value=v;field.dispatchEvent(new Event('input',{bubbles:true}))};
+      enter('日');
+      const first=document.querySelector('.pm-keymatch'),card=document.querySelector('.pm-keypreview img');
+      enter('日本');
+      return first===document.querySelector('.pm-keymatch')&&card===document.querySelector('.pm-keypreview img')&&
+        first.getAttribute('aria-setsize')==='1251'&&field.getAttribute('aria-activedescendant')===first.id;
+    });
+    assert.ok(stable,'same quick choice or preview rebuilt');
+    assert.deepEqual(p.errors,[]);
+    assert.ok(!await p.evaluate(()=>qa.calls.some(m=>['pick','pin','nodeTest','start'].includes(m.action))));
+    console.log('PASS 5000 generated nodes, stable sort, cells, preview, source rename, revision, latency, pins and focus',stats);
+  }finally{await p.close()}
+}
 (async()=>{
   const browser=await launch();
   try{
@@ -71,5 +147,6 @@ const {launch,open,click,assert}=require('./prism-host.cjs');
     assert.ok(!await p.evaluate(()=>qa.calls.some(m=>['pick','mode','pin','start','nodeTest','takeover'].includes(m.action))));
     assert.deepEqual(p.errors,[]);
     console.log('PASS routes, locate and restore, virtual rows, keyboard, latency, narrow layout, no proxy action');
+    await p.close();await largeCatalog(browser);
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

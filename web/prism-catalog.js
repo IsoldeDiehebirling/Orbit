@@ -145,8 +145,12 @@ window.PrismCatalog = function PrismCatalog({client,notify,changed}) {
       const nodes=current(s,p)?.nodes;
       if(!nodes?.length)continue;
       const live=running(s,p), picked=selection(s,p), pins=p.pins||[];
+      // siteReading builds a profile/site/name key. With no observations
+      // the lookup can only miss. Check afresh for each projection so the
+      // first probe, expiry, and site changes remain immediately visible.
+      const measured=live&&client.observedAt?.size!==0;
       for(const n of nodes) {
-        const sample=live&&n.available&&client.siteReading?.(n.name,site);
+        const sample=measured&&n.available&&client.siteReading?.(n.name,site);
         const ms=sample && Number.isSafeInteger(sample.delay) && sample.delay>0 && sample.delay<=65535 &&
           sample.at<=now && now-sample.at<600000 ? sample.delay : null;
         result.push({...n,id:p.id,source:p.name,revision:p.revision,ms,

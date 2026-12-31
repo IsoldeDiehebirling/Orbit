@@ -286,6 +286,85 @@ async function clarity(p){
   await home(p);
 }
 
+// Native state is supplied by the synthetic bridge. No probes, reconnection
+// attempts, profile changes or other client commands originate in the card.
+async function health(p){
+  await state(p,{center:true});
+  await enter(p);
+  const card='#ppHealth',open='#ppHealthOpen',status='#ppHealthStatus',proof='#ppHealthProof';
+  const update=async ({phase='ready',generation=4,mode='global',lease='owned',network={},reading={}}={})=>{
+    await p.evaluate(({phase,generation,mode,lease,network,reading})=>{
+      Object.assign(qa.s,{mode,lease,
+        networkRecovery:{phase,generation,updatedAt:Date.now(),...network},
+        readiness:{generation:4,revision:9,webMode:mode,webAt:Date.now()-5000,...reading}});
+      qa.update();
+    },{phase,generation,mode,lease,network,reading});
+    await nextFrame(p);
+  };
+  const check=async (label,tone)=>{
+    await active(p,card);
+    eq(await p.locator(status).innerText(),label,'professional status');
+    eq(await attr(p,card,'data-tone'),tone,'professional tone');
+    eq(await p.locator(proof).textContent(),await p.evaluate(()=>PrismDiagnostics.connection(qa.s,Date.now(),navigator.onLine).proof||''),
+      'same evidence as the shared status model');
+  };
+  await check('系统代理已开启','idle');
+  eq(await p.locator('.pp-health-note').innerText(),'待验证');
+  eq(await attr(p,'#routeOwnership','data-lease'),'owned','system lease has its own, independent indicator');
+  await controls(p,[open,...navButtons],'health card and navigation');
+  await update();await check('已连接 · 系统代理','ok');
+  ok((await p.locator(proof).innerText()).includes('HTTPS'),'the measured protocol is explicit');
+  await capture(p,'verified');
+  await update({mode:'rule',reading:{ruleReady:true}});
+  ok((await p.locator(proof).innerText()).includes('可能直连'),'rule checks are not evidence that a node carried this request');
+  await update({generation:5});await check('系统代理已开启','idle');
+  await update({lease:'external'});await check('其他代理生效','warn');
+  await update({lease:'off'});await check('系统代理已关闭','idle');
+  await update({phase:'paused',network:{reason:'suspend'}});await check('等待网络唤醒','wait');
+  await update({phase:'waiting',network:{stage:'settle'}});await check('等待网络稳定','wait');
+  await update({phase:'checking',network:{stage:'verify',attempt:2}});await check('正在检查网络','wait');
+  ok((await p.locator(proof).innerText()).includes('第 2 次'),'wake-up progress follows the host stage');
+  await tap(p,'#profilesNav');await active(p,'#profilesPage');
+  await check('正在检查网络','wait');
+  await capture(p,'wake-check');
+  await update({phase:'attention'});await check('网络待检查','warn');
+  await tap(p,'#ppOverview');await tap(p,'#ppTheme');
+  const now=await p.evaluate(()=>Date.now());
+  await update({reading:{webFailedAt:now}});await check('联网检查未通过','warn');
+  await update({reading:{webAt:now-599000}});await check('已连接 · 系统代理','ok');
+  await p.evaluate(()=>qa.tick(1001));
+  await p.waitForFunction(()=>document.querySelector('#ppHealth .pp-health-note').textContent==='验证过期');
+  await check('系统代理已开启','idle');
+  ok((await p.locator(proof).innerText()).includes('10 分钟前'),'eligibility expires even without another host event');
+  for(const [width,height] of [[1120,655],[1120,592],[940,592],[760,510]]){
+    await p.setViewportSize({width,height});await nextFrame(p);
+    await active(p,(height>=650?'#ppRail ':'#bottom ')+card);
+    await controls(p,[...toolbar,...navButtons,open,'#leaseStatus','#channelDetail','#todayTraffic','#refresh'],width+' layout');
+    eq(await p.locator(card).count(),1,'one evidence reading across layouts');
+    // The floating proof extends beyond the pill. The label and navigation
+    // must fit their own boxes, and the proof must fit the viewport.
+    ok(await p.evaluate(()=>['#bottom','.pp-health-line','#ppHealthStatus','#ppRail nav'].every(s=>{
+      const n=document.querySelector(s);
+      return n.scrollWidth<=n.clientWidth+1&&n.scrollHeight<=n.clientHeight+1;
+    })),'all controls fit without truncation at '+width+' by '+height);
+    if(height>=650)await capture(p,'expired-wide');
+  }
+  await p.locator(open).focus();await key(p,'Tab');await key(p,'Shift+Tab');
+  await p.waitForFunction(()=>getComputedStyle(document.getElementById('ppHealthProof')).opacity==='1');
+  ok(await p.locator(proof).evaluate(n=>{
+    const r=n.getBoundingClientRect();
+    return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight;
+  }),'compact focus reveals the complete proof on screen');
+  await capture(p,'expired-compact');
+  await state(p,{center:false});await gone(p,open);
+  eq(await attr(p,card,'tabindex'),'0','a host without the health centre still exposes evidence by keyboard');
+  eq(await attr(p,card,'aria-describedby'),'ppHealthStatus ppHealthProof');
+  await state(p,{center:true,hidden:true});await gone(p,card);
+  await state(p,{center:true});await check('系统代理已开启','idle');
+  eq(await attr(p,card,'tabindex'),null,'the normal button is the only keyboard stop when available');
+  await home(p);await gone(p,card);
+}
+
 async function responsive(p){
   await enter(p);
   for(const [width,height] of [[760,510],[888,592],[939,560],[940,592],[1024,684],[1119,720],
@@ -510,4 +589,5 @@ run({
   dialogs:[{},dialogs],
   pages:[{},pagesAndData],
   clarity:[{},clarity],
+  health:[{},health],
 }).catch(error=>{console.error(error);process.exitCode=1});

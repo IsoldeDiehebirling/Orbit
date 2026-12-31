@@ -502,13 +502,13 @@
     }
     const main=probes[port],other=probes[7899];
     let state=main?.Status||'Unknown';
-    let link={Up:'连接正常',Idle:'未启用',Down:'连接异常',Unknown:'待确认'}[state];
+    let link={Up:'端口可用',Idle:'未启用',Down:'端口异常',Unknown:'待确认'}[state];
     if(!main)link='检测中';
     if(snapshot.Error){state='Down';link='控制器离线'}
     else if(snapshot.Mode==='direct'||snapshot.Node==='DIRECT'){link='正在直连';state='Idle'}
     else if(gen>=0&&!(snapshot.MixedPort>0)){state='Unknown';link='未设置混合端口'}
     else if(!client?.state&&route.Port===7899&&port!==7899){link='已用临时通道';state='Unknown'}
-    else if(route.Port!==port&&!snapshot.Tun&&state==='Up'){link='节点可用';state='Up'}
+    else if(route.Port!==port&&!snapshot.Tun&&state==='Up'){link='端口可用';state='Up'}
     setStatus('connection',state);$('connection').querySelector('span').textContent=link;
     $('earth').dataset.health=colors[state]||'wait';
     $('connection').title=snapshot.Error||main?.Detail||'正在检测 本机代理';

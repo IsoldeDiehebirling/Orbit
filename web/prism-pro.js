@@ -1,7 +1,7 @@
 'use strict';
 // Keep one copy of each existing control. Handlers, pause logic, app commands
 // and the native window bridge continue to be owned by Orbit's controller.
-window.PrismProfessional=function({art,icon,chart,map,read,openOverview,toggleTheme,openCenter,openHub}){
+window.PrismProfessional=function({client,art,icon,chart,map,read,openOverview,toggleTheme,openCenter,openHub}){
   const id=name=>document.getElementById(name),body=document.body;
   const header=id('top'),nav=header.querySelector('nav'),brand=header.querySelector('.brand');
   const bar=header.querySelector('.title-buttons'),back=id('overview');
@@ -56,6 +56,74 @@ window.PrismProfessional=function({art,icon,chart,map,read,openOverview,toggleTh
   glyph(handoff,'shield','接管与诊断',19);handoff.onclick=()=>openCenter('transfer');
   const hub=key('ppHub','pp-round','控制中心');hub.hidden=true;
   glyph(hub,'hub','控制中心',19);hub.onclick=()=>openHub();
+  // Use one reading for all professional pages. The Windows lease and
+  // local port controls keep their own labels and actions in the footer.
+  const health=make('div','pp-health'),line=make('div','pp-health-line');
+  const mark=make('span','pp-health-mark'),status=make('strong','pp-health-status');
+  const note=make('span','pp-health-note'),proof=make('span','pp-health-proof');
+  const details=key('ppHealthOpen','pp-health-open','打开网络健康中心');
+  health.id='ppHealth';health.hidden=true;
+  health.setAttribute('role','group');health.setAttribute('aria-label','网络状态');
+  mark.setAttribute('aria-hidden','true');
+  line.setAttribute('role','status');line.setAttribute('aria-atomic','true');
+  status.id='ppHealthStatus';proof.id='ppHealthProof';
+  details.innerHTML='<span>网络健康中心</span>'+icon('chevron',14);
+  details.setAttribute('aria-describedby','ppHealthStatus ppHealthProof');
+  details.setAttribute('aria-haspopup','dialog');
+  details.onclick=()=>openCenter('health');
+  line.append(mark,status,note);health.append(line,proof,details);
+  const right=id('footRight');
+  let ticker=0;
+  function placeHealth(next){
+    const side=next==='wide'&&innerHeight>=650;
+    const anchor=side?bottom:right;
+    if(health.nextSibling!==anchor){
+      const focus=health.contains(document.activeElement);
+      anchor.before(health);
+      if(focus&&!health.hidden)(details.hidden?health:details).focus({preventScroll:true});
+    }
+    // In the compact footer, focus exposes the full evidence even when the
+    // host does not provide the health centre.
+    const focusable=!side&&details.hidden&&!!proof.textContent;
+    if(health.hasAttribute('tabindex')!==focusable){
+      if(focusable){
+        health.tabIndex=0;health.setAttribute('aria-describedby','ppHealthStatus ppHealthProof');
+      }else{
+        health.removeAttribute('tabindex');health.removeAttribute('aria-describedby');
+      }
+    }
+  }
+  function refreshHealth(){
+    if(health.hidden||document.hidden)return;
+    const s=client.state;
+    const result=s?.running&&read().snapshot?.Error?
+      {status:'内核状态待核对',tone:'warn'}:
+      window.PrismDiagnostics.connection(s,Date.now(),navigator.onLine);
+    const {tone,previous,recheck}=result;
+    if(health.dataset.tone!==tone){
+      health.dataset.tone=tone;
+      mark.innerHTML=icon(({ok:'tick',wait:'clock',warn:'info',idle:'pulse'})[tone],17);
+    }
+    const qualifier=previous?'验证过期':recheck&&tone==='idle'?'待验证':'';
+    if(status.textContent!==result.status)status.textContent=result.status;
+    if(note.textContent!==qualifier)note.textContent=qualifier;
+    if(proof.textContent!==(result.proof||''))proof.textContent=result.proof||'';
+  }
+  function syncHealth(v,canManage){
+    const hidden=!enabled||v.shellHidden||document.hidden||v.editing||v.observer||v.sample||v.practice||
+      v.link||client.state?.testing||body.classList.contains('fullscreen');
+    if(health.hidden!==!!hidden)health.hidden=!!hidden;
+    // Evidence can expire while the WebView receives no new snapshots. Age
+    // the same local reading as the home screen, never issue a network probe.
+    const age=!hidden&&!!client.state?.readiness;
+    if(!age&&ticker){clearInterval(ticker);ticker=0}
+    if(age&&!ticker)ticker=setInterval(refreshHealth,1000);
+    if(hidden)return;
+    if(details.hidden!==!canManage)details.hidden=!canManage;
+    refreshHealth();
+  }
+  window.addEventListener('online',refreshHealth);
+  window.addEventListener('offline',refreshHealth);
   const tools=make('div','pp-tools');
   tools.setAttribute('role','group');tools.setAttribute('aria-label','专业工具与外观');
   tools.append(hub,handoff,night);
@@ -106,6 +174,7 @@ window.PrismProfessional=function({art,icon,chart,map,read,openOverview,toggleTh
   function setLayout(){
     const size=innerWidth<940?'bar':innerWidth<1120?'icons':'wide';
     const next=!enabled?'':size==='wide'?(folded?'icons':'wide'):expanded?(size==='bar'?'popup':'float'):size;
+    if(enabled&&!health.hidden)placeHealth(next);
     if(next===mode)return;
     mode=next;
     const open=mode==='wide'||mode==='popup'||mode==='float';
@@ -195,7 +264,7 @@ window.PrismProfessional=function({art,icon,chart,map,read,openOverview,toggleTh
       }else if(changed){
         delete body.dataset.proUi;delete body.dataset.proPage;expanded=false;
       }
-      setLayout();
+      syncHealth(v,canManage);setLayout();
     },
     collapse
   };

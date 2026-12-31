@@ -48,13 +48,14 @@ window.PrismIndependence=({root,post,icon,make,model,action,schedule})=>{
   function clearMigration(){
     migration.remove();migration.open=false;migration.replaceChildren();
   }
-  function migrationPanel(hints,samePort){
+  function migrationPanel(hints,listenPort){
     clearMigration();
     if(!hints||typeof hints!=='object')return null;
     // These are references in settings, not observations of actual traffic.
     // Never display raw values, unfamiliar codes or task descriptions.
     const heading=make('summary'),rows=make('div','pi-migration-rows');
-    let startup=false,references=false,issues=0,unknown=0;
+    const samePort=listenPort===7897,alerts=document.createDocumentFragment();
+    let startup=false,scope='',issues=0,unknown=0;
     function item(key,label,value,tone,advice=''){
       const line=make('div','pi-check');
       line.dataset.check=key;line.dataset.tone=tone;
@@ -62,7 +63,7 @@ window.PrismIndependence=({root,post,icon,make,model,action,schedule})=>{
       else if(tone==='unknown')unknown++;
       line.append(make('span','',label),make('b','',value));
       if(advice)line.append(make('small','',advice));
-      rows.append(line);
+      (tone==='wait'?alerts:rows).append(line);
     }
     function launch(key,label,advice){
       const value=hints[key];
@@ -72,28 +73,35 @@ window.PrismIndependence=({root,post,icon,make,model,action,schedule})=>{
       else if(value==='missing')item(key,label,'未发现','');
       else item(key,label,'未核实','unknown');
     }
-    launch('verge','Clash Verge 自启动','只想启动星轨时，可在 Clash Verge 关闭开机自启。');
-    launch('watchdog','ClashWatchdog','此任务可能重启旧客户端。请在任务计划程序中核对后再决定是否停用。');
     function proxy(key,label,keys,advice){
       const matched=keys.filter(k=>hints[k]==='old');
       const uncertain=keys.some(k=>!['old','other','missing'].includes(hints[k]));
       if(matched.length){
-        references=true;
+        if(!samePort&&!scope)scope=key;
         item(key,label,samePort?'与星轨同端口':'本机 7897',samePort?'':'wait',samePort?'':advice(matched));
       }else if(uncertain)item(key,label,'未核实','unknown');
       else item(key,label,keys.some(k=>hints[k]==='other')?'未指向 7897':'未设置','');
     }
-    proxy('git','Git 全局代理',['git'],()=> '核对 Git 的 http.proxy，按需修改端口或移除旧设置。');
-    proxy('github','GitHub 专用代理',['github'],()=> '核对 Git 里的 GitHub 专用代理，它可能覆盖全局设置。');
+    // Show the most specific setting first. A repository can still override
+    // these settings, and a URL subsection may apply only to some paths.
+    proxy('github','GitHub 专用代理',['github'],()=>
+      '先查用户 Git 配置中 GitHub 对应的 proxy。它可能覆盖全局代理，只改全局端口可能无效。');
+    proxy('git','Git 全局代理',['git'],()=>
+      '核对用户 Git 配置中的 http.proxy。多个仓库拉取失败时，尤其要检查这一项。');
     proxy('env','环境变量',['http','https','all'],keys=>
-      '核对 '+keys.map(k=>k.toUpperCase()+'_PROXY').join('、')+'。修改后请重新打开终端或受影响的应用。');
+      '检查 '+keys.map(k=>k.toUpperCase()+'_PROXY').join('、')+'。部分应用会使用这些变量，更改后请重开终端或应用。');
+    launch('verge','Clash Verge 自启动','只想启动星轨时，可在 Clash Verge 关闭开机自启。');
+    launch('watchdog','ClashWatchdog','此任务可能重启旧客户端。请在任务计划程序中核对后再决定是否停用。');
+    if(scope&&listenPort)alerts.append(make('div','pi-port-guide',
+      '如需改用星轨，请核对当前监听端口 '+listenPort+'。调整后在原应用重试。'));
+    rows.prepend(alerts);
     const status=issues?issues+' 项需核对':unknown?unknown+' 项未核实':'未发现冲突';
     heading.append(glyph('branches',17),make('strong','','启动与应用代理'),make('span','pi-check-status',status),glyph('down',14));
-    rows.append(make('p','','只读核对常见启动项、用户 Git 配置和代理环境变量，未检查引用文件和各仓库的设置。'));
+    rows.append(make('p','','仅检查常见启动项、用户 Git 配置和代理环境变量。未读取引用文件和仓库设置，实际生效项可能不同。'));
     migration.dataset.tone=issues?'wait':unknown?'unknown':'good';
     migration.append(heading,rows);migration.open=!!issues;
     scroll.insertBefore(migration,issues?list:notes);
-    return {startup,port:references&&!samePort};
+    return {startup,scope};
   }
   function clearApps(){
     if(source)time.textContent=clock(source.at);
@@ -208,7 +216,7 @@ window.PrismIndependence=({root,post,icon,make,model,action,schedule})=>{
     const originMissing=certain&&prior&&s.previousSource==='lease'&&s.previousOwner==='missing'&&!m?.s?.localRetired;
     const problem=['conflict','recoverable'].includes(s.lease);
     const noAdmin=s.managed===true||s.owner==='managed';
-    const hints=migrationPanel(s.migration,live&&s.port===7897);
+    const hints=migrationPanel(s.migration,live?s.port:0);
     time.textContent=clock(s.checkedAt);
     if(linked&&!problem&&!noAdmin&&!auto){
       summary('wait','branches','星轨与另一代理端口有连接',
@@ -225,9 +233,13 @@ window.PrismIndependence=({root,post,icon,make,model,action,schedule})=>{
       else summary('wait','pulse','部分连接仍在使用其他端口',same?
         'Windows 已指向星轨。对照端口新发现 '+s.previousNew+' 条连接，建议核对相关应用的代理设置。':
         'Windows 已指向星轨。稍后点「重新检查」，看看是否出现了新连接。');
-    }else if(certain&&(hints?.port||hints?.startup)){
-      summary('wait','branches','系统代理已由星轨接管',hints.port?
-        '仍有设置指向本机 7897。退出旧代理前请先核对。':
+    }else if(certain&&(hints?.scope||hints?.startup)){
+      const review={
+        github:'GitHub 专用代理指向本机 7897。若网页正常但 Git 拉取失败，请先核对这项设置。',
+        git:'Git 全局代理指向本机 7897。Git 可能没有跟随 Windows 的代理设置。',
+        env:'代理环境变量指向本机 7897。部分应用可能没有跟随 Windows 的代理设置。'
+      };
+      summary('wait','branches','系统代理已由星轨接管',review[hints.scope]||
         '旧客户端可能再次自动启动。请核对下方的启动项。');
     }else if(certain){
       summary('good','tick','系统代理已由星轨接管',prior&&s.previousCount===0?

@@ -16,7 +16,7 @@ const read=async(p,sel='.pi-sum strong')=>p.locator(sel).innerText();
 const ordinary={running:true,port:17897,listener:true,listenerKnown:true,stale:false,desktopOnly:false,
  proxyOn:true,pac:false,autoDetect:false,managed:false,vergeRunning:true,mihomoRunning:true,lease:'owned',
  owner:'orbit',systemPort:17897,clientCount:16,previousPort:7897,previousOwner:'verge',previousSource:'lease',
- previousCount:0,previousNew:-1,previousKept:-1,login:'own',loginVersion:'6.8.9',tun:false,upstreamCount:0,dnsPath:'other'};
+ previousCount:0,previousNew:-1,previousKept:-1,login:'own',loginVersion:'6.9.10',tun:false,upstreamCount:0,dnsPath:'other'};
 const show=async(p,s={},canInspectApps=true)=>{
  await p.waitForFunction(()=>qa.calls.filter(m=>m.type==='independence').at(-1)?.ticket>0&&document.querySelector('.pm-inspector[aria-busy]'));
  const req=await current(p);
@@ -33,7 +33,7 @@ const reload=async(p,s={},canInspectApps=true)=>{
 const noOverflow=async(p,name)=>{
  const crop=await p.locator('.pm-inspector').evaluate(d=>{
   const b=d.getBoundingClientRect();
-  const child=[...d.querySelectorAll('.pi-row,.pi-head,.pi-data,.pi-first,.pi-next,.pi-again,.pi-scroll,.pi-migration summary,.pi-check')];
+  const child=[...d.querySelectorAll('.pi-row,.pi-head,.pi-data,.pi-first,.pi-next,.pi-again,.pi-scroll,.pi-migration summary,.pi-check,.pi-port-guide')];
   return b.top>=0&&b.left>=0&&b.bottom<=innerHeight+.1&&b.right<=innerWidth+.1&&child.every(x=>x.scrollWidth<=x.clientWidth+1)&&d.scrollHeight<=d.clientHeight+1;
  });
  ok(crop,'fit '+name);
@@ -168,6 +168,11 @@ async function migrationHints(b){
   ok(await panel.evaluate(d=>d.open),'review items are visible first');
   eq(await read(p,'.pi-check-status'),'5 项需核对','findings by setting');
   ok((await read(p,'.pi-sum p')).includes('7897'),'old app ports visible in summary');
+  ok((await read(p,'.pi-sum p')).includes('GitHub 专用代理'),'specific setting takes priority');
+  eq(await panel.locator('.pi-check').evaluateAll(els=>els.slice(0,3).map(e=>e.dataset.check)),
+    ['github','git','env'],'separate URL, Git-wide and environment hints');
+  ok((await read(p,'[data-check=github]')).includes('可能覆盖全局代理'),'explain GitHub override without asserting actual use');
+  ok((await read(p,'.pi-port-guide')).includes('17897'),'live listener shown only for reference');
   ok((await read(p,'[data-check=watchdog]')).includes('任务计划程序'),'watchdog remediation');
   const names=await read(p,'[data-check=env]');
   ok(['HTTP_PROXY','HTTPS_PROXY','ALL_PROXY'].every(s=>names.includes(s)),'which variable needs review');
@@ -192,8 +197,24 @@ async function migrationHints(b){
    await p.locator('.pi-migration summary').click();
    eq(await read(p,'[data-check=verge] b'),'未发现','absent task distinct from disabled task');
    ok(!(await read(p,'.pm-inspector')).includes('never.example'),'unrecognized values hidden');
+   eq(await panel.locator('.pi-port-guide').count(),0,'incomplete settings do not warrant proxy advice');
+   await reload(p,{migration:{...clean,github:'old'},port:22334,systemPort:22334});
+   eq(await read(p,'.pi-check-status'),'1 项需核对','GitHub-only conflict with another global proxy');
+   ok((await read(p,'.pi-sum p')).includes('GitHub 专用代理')&&(await read(p,'.pi-port-guide')).includes('22334'),'website works but Git may not use system proxy');
+   eq(await panel.locator('.pi-check').first().getAttribute('data-check'),'github','specific setting first');
+   await noOverflow(p,'GitHub-only hint');await shot(p,'69-github-proxy');
+   await reload(p,{migration:{...clean,git:'old',https:'old',github:'other'}});
+   ok((await read(p,'.pi-sum p')).startsWith('Git 全局代理'),'global hint when GitHub is not pointing at old port');
+   eq(await panel.locator('.pi-check').first().getAttribute('data-check'),'git','action first');
+   await reload(p,{migration:{...clean,https:'old'}});
+   ok((await read(p,'.pi-sum p')).startsWith('代理环境变量'),'env alone is not a Git finding');
+   const env=await read(p,'[data-check=env]');
+   ok(env.includes('HTTPS_PROXY')&&!env.includes('HTTP_PROXY')&&!env.includes('ALL_PROXY'),'show only matching variable');
+   await reload(p,{migration:{...clean,github:'old'},listenerKnown:false});
+   eq(await panel.locator('.pi-port-guide').count(),0,'unverified listener not recommended');
    await reload(p,{migration:{...clean,git:'old'},port:7897,systemPort:7897,previousPort:0});
    eq(await read(p,'.pi-check-status'),'未发现冲突','Orbit using 7897 is not a conflict');
+   eq(await panel.locator('.pi-port-guide').count(),0,'no suggestion to edit same port');
    await reload(p,{migration:{...clean,watchdog:'enabled'}});
    ok((await read(p,'.pi-sum p')).includes('自动启动'),'watchdog-only risk explained');
    await reload(p,{migration:conflict,upstreamCount:1,previousCount:2});

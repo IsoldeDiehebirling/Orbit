@@ -61,10 +61,10 @@ namespace Orbit
         private static Version ParseVersion(string text,Version running)
         {
             Version candidate;
-            if(running==null || text==null || text.Length<5 || text.Length>13 ||
-               !Regex.IsMatch(text,@"\A6(?:\.(?:0|[1-9][0-9]{0,4})){2}\z",
+            if(running==null || text==null || text.Length<5 || text.Length>17 ||
+               !Regex.IsMatch(text,@"\A[1-9][0-9]{0,4}(?:\.(?:0|[1-9][0-9]{0,4})){2}\z",
                    RegexOptions.CultureInvariant) || !Version.TryParse(text+".0",out candidate) ||
-               candidate.Minor>65534 || candidate.Build>65534 ||
+               candidate.Major<6 || candidate.Major>65534 || candidate.Minor>65534 || candidate.Build>65534 ||
                candidate.CompareTo(new Version(running.Major,running.Minor,Math.Max(0,running.Build),
                    Math.Max(0,running.Revision)))<=0) return null;
             return candidate;

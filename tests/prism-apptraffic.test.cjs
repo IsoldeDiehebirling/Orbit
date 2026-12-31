@@ -248,7 +248,7 @@ async function insights(b){
     row(6,'Edit.exe',{dials:dials(4)}),row(7,'Notes.exe',{dials:dials(3)}),
     row(8,'Browser.exe',{dials:dials(27,{other:1})}),row(9,'Weather.exe',{dials:dials(6)})];
   let req=await waitRead(p);await reply(p,req,rows,2000);await at('.at-switch').click();
-  assert.deepEqual(await values(pane,'.at-filters span'),['10','5','2']);
+  assert.deepEqual(await values(pane,'.at-filters span'),['10','5','2','—']);
   await tab('common');assert.deepEqual(await ids(),[8,4,2,3,9]);
   assert.match(await at('.at-summary').textContent(),/1 次失败/);
   await tab('watch');assert.deepEqual(await ids(),[3,2]);
@@ -271,7 +271,7 @@ async function insights(b){
   await at('.at-nomatch button').click();assert.equal(await at('.at-entry').count(),10);
   await tab('watch');await p.evaluate(()=>{qa.s.epoch++;qa.s.startedAt+=100;qa.update()});
   req=await waitRead(p,req.requestId);await reply(p,req,[row(2,'WorkFile.exe',{dials:dials(1)})],2000);
-  assert.deepEqual(await values(pane,'.at-filters span'),['1','0','0']);
+  assert.deepEqual(await values(pane,'.at-filters span'),['1','0','0','—']);
   assert.equal(await at('.at-filters [value=all]').getAttribute('aria-pressed'),'true');
   await tab('watch');assert.match(await at('.at-nomatch p').textContent(),/关注条件/);
   await tab('common');assert.match(await at('.at-nomatch p').textContent(),/3 次/);
@@ -279,6 +279,87 @@ async function insights(b){
   await reply(p,req,[row(2,'WorkFile.exe',{dials:dials(2,{dns:4})})],4500);
   await at('[data-id="2"]').click();
   if(await at('.at-mask').getAttribute('aria-pressed')==='true')await at('.at-mask').click();
+  await at('.at-follow').click();await p.locator('#pmCenter[open] .xh-evidence').waitFor();
+  assert.equal(await p.locator('[data-key="health-dns"]').getAttribute('aria-expanded'),'true');
+  assert.equal(await p.evaluate(()=>qa.calls.filter(m=>m.type==='localDns').length),0);
+  await p.keyboard.press('Escape');await noNames(p);assert.deepEqual(p.errors,[]);await p.close();
+}
+async function recentFailures(b){
+  const p=await open(b,{state:'live',width:1120,height:800,traffic:false,mode:'rule',timeout:7000});
+  await p.clock.install();await enabled(p,{center:true});await click(p,'activity');await click(p,api);
+  const pane=view(p),at=q=>pane.locator(q),filter=at('.at-filters [value=recent]');
+  const ids=()=>at('.at-entry').evaluateAll(items=>items.map(el=>Number(el.dataset.id)));
+  const dials=overrides=>({opened:0,successMs:0,last:1200,dns:0,tls:0,timeout:0,unreachable:0,other:0,...overrides});
+  const all=[
+    row(0,'',{dials:dials({unreachable:12})}),
+    row(1,'',{dials:dials({timeout:2})}),
+    row(2,'WorkFile.exe',{dials:dials({opened:20,successMs:1200,timeout:8})}),
+    row(3,'聊天工具.exe',{dials:dials({opened:20,successMs:800,timeout:10}),proxyTcp:1,directUdp:1}),
+    row(4,'Reader.exe',{dials:dials({opened:1,successMs:100})})
+  ];
+  let req=await waitRead(p);await reply(p,req,all,1500);
+  const sample=async elapsed=>{req=await tick(p,req);await reply(p,req,all,elapsed)};
+  await at('.at-switch').click();await filter.focus();await p.keyboard.press('Space');
+  assert.equal(await filter.getAttribute('aria-pressed'),'true');
+  assert.deepEqual(await ids(),[]);assert.match(await at('.at-nomatch p').innerText(),/下一次采样/);
+  await sample(3500);
+  assert.equal(await filter.locator('span').innerText(),'0');
+  assert.match(await at('.at-nomatch p').innerText(),/最近 2 秒.*没有新增/);
+  // Anonymous traffic can be noisy. Only individually attributable rows
+  // participate. The historical timeout category must not displace new DNS.
+  Object.assign(all[0].dials,{unreachable:23,last:5100});
+  Object.assign(all[1].dials,{timeout:10,last:5200});
+  Object.assign(all[3].dials,{opened:21,successMs:924,dns:3,last:5320});
+  Object.assign(all[4].dials,{tls:1,last:5380});
+  all.push(row(5,'Editor.exe',{dials:dials({timeout:1,other:1,last:5400})}));
+  await sample(5500);
+  assert.equal(await filter.locator('span').innerText(),'3');
+  assert.deepEqual(await ids(),[3,5,4]);
+  assert.match(await at('[data-id="3"] .at-qline').innerText(),/最近 4 秒.*新增失败 3 次.*DNS/);
+  assert.match(await at('[data-id="5"] .at-qline').innerText(),/最近 2 秒.*2 类失败/);
+  assert.deepEqual(await values(pane,'.at-qstats strong'),['1','3','124 ms']);
+  assert.equal(await at('.at-share span').innerText(),'25%');
+  assert.match(await at('.at-volume').innerText(),/最近 4 秒.*4 次尝试/);
+  assert.match(await at('.at-summary').innerText(),/DNS.*新增 3 次/);
+  assert.doesNotMatch(await at('.at-reasons').innerText(),/超时/);
+  assert.match(await at('.at-follow').innerText(),/DNS/);
+  assert.match(await at('.at-path-title').innerText(),/混合路径.*代理 1 条.*直连 1 条/);
+  assert.match(await at('.at-detail-note').innerText(),/无法将建连失败归到/);
+  if(process.env.ORBIT_APP_SHOT)await pane.screenshot({path:process.env.ORBIT_APP_SHOT.replace('.png','-recent.png'),animations:'disabled'});
+  await at('[data-id="5"]').click();assert.match(await at('.at-summary').innerText(),/并列/);
+  assert(!await at('.at-follow').isVisible());
+  await at('input').fill('reader');assert.deepEqual(await ids(),[4]);
+  assert.match(await at('.at-advice').innerText(),/证书/);await at('input').fill('');
+  await at('.at-mask').click();await noNames(p);assert(!await at('.at-recheck').isVisible());
+  await at('.at-mask').click();
+  for(const [width,height] of [[720,555],[390,844],[320,530]]){
+    await p.setViewportSize({width,height});
+    assert.deepEqual(await pane.evaluate(el=>[...el.querySelectorAll('.at-head,.at-filters,.at-filters button,.at-card,.at-tools,.at-footer')].filter(
+      t=>t.scrollWidth>t.clientWidth+1).map(t=>t.className||t.value)),[],width+' recent failures layout');
+  }
+  await p.setViewportSize({width:1120,height:800});
+  // Keep full intervals only. At 64000, the failing 3500–5500 sample
+  // straddles the cutoff. It must not be counted as a current failure.
+  for(let i=1;i<=11;i++)await sample(5500+5000*i);
+  assert.deepEqual(await ids(),[3,5,4]);
+  Object.assign(all[2].dials,{unreachable:1,last:63800});await sample(64000);
+  assert.deepEqual(await ids(),[2]);assert.match(await at('.at-follow').innerText(),/本地网络/);
+  await at('.at-pause').click();assert.match(await at('.at-volume').innerText(),/采样末段/);
+  await at('.at-pause').click();req=await waitRead(p,req.requestId);
+  Object.assign(all[2].dials,{unreachable:5,last:65200});await reply(p,req,all,66000);
+  assert.deepEqual(await ids(),[]);assert.equal(await filter.locator('span').innerText(),'—');
+  Object.assign(all[3].dials,{dns:4,last:67900});await sample(68000);
+  assert.deepEqual(await ids(),[3]);await at('.at-active').click();await at('.at-recheck').click();
+  assert.equal(await at('.at-filters [value=all]').getAttribute('aria-pressed'),'true');
+  assert.equal(await at('.at-active').getAttribute('aria-pressed'),'false');
+  await p.evaluate(()=>window.dispatchEvent(new Event('blur')));await p.clock.fastForward(3500);
+  await p.evaluate(()=>window.dispatchEvent(new Event('focus')));req=await waitRead(p,req.requestId);
+  all[3].proxyTcp=0;all[3].directUdp=0;Object.assign(all[3].dials,{opened:22,successMs:1024,last:71000});
+  await reply(p,req,all,72000);assert.equal(await at('#at-name').innerText(),'聊天工具.exe');
+  assert.match(await at('.at-attempts').innerText(),/成功 1 次.*失败 0 次/);
+  assert.equal(await filter.locator('span').innerText(),'—');
+  await at('.at-recheck').click();await filter.click();
+  Object.assign(all[3].dials,{dns:5,last:73800});await sample(74000);
   await at('.at-follow').click();await p.locator('#pmCenter[open] .xh-evidence').waitFor();
   assert.equal(await p.locator('[data-key="health-dns"]').getAttribute('aria-expanded'),'true');
   assert.equal(await p.evaluate(()=>qa.calls.filter(m=>m.type==='localDns').length),0);
@@ -383,6 +464,7 @@ async function layout(b){
   for(let i=1;i<=32;i++){
     req=await tick(p,req);
     rows[0].proxyDown+=i*1024;rows[0].proxyUp+=(35-i)*1024;
+    if(i===32)for(const item of rows)item.dials={opened:1,successMs:37,last:64900,dns:2,tls:0,timeout:0,unreachable:0,other:0};
     await reply(p,req,rows,1000+i*2000);
   }
   assert.match(await at('.at-range').textContent(),/60 秒/);
@@ -402,6 +484,13 @@ async function layout(b){
       return errors;
     });
     assert.deepEqual(issues,[],width+' x '+height+' overflow');
+  }
+  await at('.at-switch').click();
+  assert.deepEqual(await values(pane,'.at-filters span'),['130','5','128','128']);
+  await at('.at-filters [value=recent]').click();
+  for(const width of [320,398,684,790]){
+    await p.setViewportSize({width,height:560});
+    assert(await at('.at-filters').evaluate(el=>el.scrollWidth<=el.clientWidth+1),width+' full counters overflow');
   }
   await p.setViewportSize({width:760,height:510});
   await p.emulateMedia({forcedColors:'active',reducedMotion:'reduce'});
@@ -459,7 +548,7 @@ async function external(b){
 (async()=>{
   const b=await launch();
   try{
-    await appCheck(b);await insights(b);await processPreview(b);await dialQuality(b);await transitions(b);await layout(b);await idle(b);await external(b);
-    console.log('PASS application traffic · path, passive retest, health links, session, privacy, insights, measured deltas, rules, 130 entries, keyboard and responsive layout');
+    await recentFailures(b);await appCheck(b);await insights(b);await processPreview(b);await dialQuality(b);await transitions(b);await layout(b);await idle(b);await external(b);
+    console.log('PASS application traffic · recent failure ranking, mixed paths, passive retest, health links, session, privacy, insights, measured deltas, rules, 130 entries, keyboard and responsive layout');
   }finally{await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

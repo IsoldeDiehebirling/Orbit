@@ -1,7 +1,7 @@
 'use strict';
 // Only a native, foreground confirmation can start a probe. Keep the draft,
 // live readings and display keys in this dialog, never in persistent storage.
-window.PrismLineCheck=({root,post,model,make,art,nice,icon,search,action,schedule,notify,ranker})=>{
+window.PrismLineCheck=({root,post,model,make,art,nice,icon,search,action,schedule,notify,ranker,connectMeasured})=>{
   const box=make('dialog','pm-compare'),element=(tag,cls,value)=>make(tag,'pc-'+cls,value);
   const glyph=(name,size)=>{const s=element('span','symbol');s.innerHTML=icon(name,size);s.setAttribute('aria-hidden','true');return s};
   const button=(cls,text,run)=>{
@@ -38,8 +38,14 @@ window.PrismLineCheck=({root,post,model,make,art,nice,icon,search,action,schedul
   count.setAttribute('aria-live','polite');summary.setAttribute('role','status');summary.setAttribute('aria-atomic','true');
   note.setAttribute('role','status');list.setAttribute('aria-label','待选线路');list.setAttribute('role','group');
   const edit=button('edit','重新选择',()=>choose()),again=button('again','',start),primary=button('primary','',proceed);
+  const connect=button('connect','连接推荐线路',()=>{
+    if(phase!=='done'||!valid()||!fresh(at)||!canConnect()){unavailable();return}
+    const row=choice[picked],when=at;
+    dismiss(false);connectMeasured(row,when);
+  });
+  connect.hidden=true;connect.title='保存所选线路并启动内核，使用系统代理前仍需确认';
   const retryLabel=make('span','','再测一次');
-  again.append(glyph('repeat',15),retryLabel);foot.append(note,edit,again,primary);
+  again.append(glyph('repeat',15),retryLabel);foot.append(note,edit,again,primary,connect);
   box.append(head,sub,draft,score,foot);root.append(box);
   let supported=false,foreground=false,visible=false,restore=null,stamp='',site='both',phase='',choice=[],seq=0,pending=null,range=null,byPreference=false,
     timeout=0,expiry=0,results=[],winner=-1,picked=-1,at=0,displayed=[],limit=48,rounds=1,capacity=4,canExpand=false;
@@ -171,7 +177,7 @@ window.PrismLineCheck=({root,post,model,make,art,nice,icon,search,action,schedul
     if(send&&old)post({type:'lineCheck',action:'cancel',epoch:old.epoch,ticket:old.ticket});
   }
   function choose(warning=''){
-    stop(false);phase='choose';box.dataset.phase=phase;
+    stop(false);phase='choose';connect.hidden=true;box.dataset.phase=phase;
     board.replaceChildren();summary.replaceChildren();time.textContent='';results=[];at=0;winner=picked=-1;
     score.hidden=edit.hidden=again.hidden=true;draft.hidden=primary.hidden=false;primary.textContent='开始检测';
     configure(site,rounds);filter();focus(input);
@@ -188,7 +194,7 @@ window.PrismLineCheck=({root,post,model,make,art,nice,icon,search,action,schedul
       lines:choice.map(r=>({id:r.id,node:r.name,revision:r.revision}))};
     if(rounds!==1||choice.length>4)msg.rounds=rounds;
     pending={ticket:seq,epoch:msg.epoch};results=choice.map(()=>null);winner=picked=-1;at=0;phase='confirm';
-    draft.hidden=again.hidden=edit.hidden=true;score.hidden=primary.hidden=primary.disabled=false;
+    draft.hidden=again.hidden=edit.hidden=connect.hidden=true;score.hidden=primary.hidden=primary.disabled=false;
     primary.textContent='取消检测';time.textContent='';note.dataset.tone='';
     note.textContent='关闭面板会取消这次检测。';sub.textContent='请在星轨窗口确认所选线路和 '+rounds+' 轮检测。';
     draw();focus(h);timeout=setTimeout(expireRequest,125000);post(msg);
@@ -320,11 +326,23 @@ window.PrismLineCheck=({root,post,model,make,art,nice,icon,search,action,schedul
   function already(r){
     const m=model();return r.selected&&(m.running||m.profile?.id===r.id);
   }
+  function canConnect(){
+    const m=model(),s=m?.s,r=choice[picked];
+    if(!connectMeasured||!fromHome||!r||!s||m.running||m.busy||m.locked||s.pending||s.parallel||s.private||
+       m.profile?.id!==r.id||m.profile.autoCount||s.mode==='direct'||!['off','external'].includes(s.lease)||
+       picked!==winner||rounds!==3||site!=='both'||!byPreference||s.tun?.trialBusy||navigator.onLine===false)return false;
+    const best=ranker?.rank().best;
+    return best?.eligible&&best.row.key===r.key&&best.at===at;
+  }
   function pick(i){
-    picked=i;
+    picked=i;connect.hidden=!canConnect();
     for(const el of board.querySelectorAll('button.pc-result'))el.setAttribute('aria-pressed',String(+el.dataset.n===picked));
     const r=choice[i],m=model(),cross=m.running&&r&&r.id!==m.s.profileId,direct=m.s.mode==='direct';
     if(!r){primary.textContent='完成';note.textContent='建议更换线路或稍后再试。';return}
+    if(!connect.hidden){
+      primary.textContent=already(r)?'完成':'仅预选';
+      note.textContent='连接会保存推荐线路，开启系统代理前仍需确认。';return;
+    }
     if(already(r)){
       primary.textContent='完成';
       note.textContent=cross?'该订阅已预选此线路，当前连接不变。':
@@ -451,11 +469,12 @@ window.PrismLineCheck=({root,post,model,make,art,nice,icon,search,action,schedul
     }
     return draft;
   }
+  let fromHome=false;
   function open(smart=false,scoped=smart,suggest=false){
     if(!visible||!foreground||!available()||document.querySelector('dialog[open]'))return;
     const why=blocker();if(why){notify(why,'warn');return}
     const pref=scoped&&ranker?.preferences();
-    byPreference=!!(smart&&pref);
+    byPreference=!!(smart&&pref);fromHome=suggest&&byPreference;
     range=pref&&pref.scope!=='all'?pref:null;
     stamp=snapshot();restore=document.activeElement;site='both';rounds=1;capacity=4;
     const {rows,current,profile}=model(),r=rows.find(x=>current?.key===x.key&&eligible(x));
@@ -472,7 +491,12 @@ window.PrismLineCheck=({root,post,model,make,art,nice,icon,search,action,schedul
     if(!visible){dismiss(false);return}
     if(!valid()){unavailable();return}
     if(phase==='done'&&!fresh(at))choose(errors.expired);
+    else if(phase==='done'&&!connect.hidden&&!canConnect())pick(picked);
   }
+  // A stopped client may have no native network generation. Drop an in-flight
+  // ranking on link events rather than reusing the result after reconnection.
+  function resetLink(){if(box.open&&phase&&phase!=='choose')unavailable()}
+  window.addEventListener('offline',resetLink);window.addEventListener('online',resetLink);
   box.addEventListener('cancel',e=>{e.preventDefault();dismiss()});
   box.addEventListener('close',()=>{if(!box.open&&phase)dismiss(false)});
   return {receive,open,sync,available};

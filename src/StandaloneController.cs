@@ -482,7 +482,7 @@ namespace Orbit
                     defaultPath=running&&p.Mode=="rule"&&s.Applied.UseProvider(s.ProfileId)?
                         s.Nodes.Route(s.Nodes.Routes.Fallback,s.Choices,s.Automatic,s.Observed):new string[0],
                     defaultTarget=running&&p.Mode=="rule"&&s.Applied.UseProvider(s.ProfileId)?s.Nodes.Routes.Fallback:"",
-                    pending,uncertain=running && s.Uncertain,changedProfile=running && s.Updated,version="6.8.9",engine="native",tun=TunSnapshot(s),startedAt=running?s.Usage.Started:0L,
+                    pending,uncertain=running && s.Uncertain,changedProfile=running && s.Updated,version="6.9.10",engine="native",tun=TunSnapshot(s),startedAt=running?s.Usage.Started:0L,
                     network=new {port=p.Port,dns=p.Dns,dnsFilter=p.DnsFilter,ipv6=p.IPv6,closeOld=p.CloseOld,rules=p.Rules},
                     applied=running?new {dns=s.Applied.Dns,ipv6=s.Applied.IPv6,useProvider=s.Applied.UseProvider(s.ProfileId)}:null};
                 Post(new {type="clientState",state});
@@ -1057,7 +1057,14 @@ namespace Orbit
                             break;
                         case "pick":
                             if (tray) id=s.ProfileId;
+                            // A measured startup selection is bound to the exact profile revision.
+                            // Starting the engine and taking ownership remain separate requests.
+                            bool measured=msg.ContainsKey("measuredPick");
+                            if(measured&&(tray||auto||s!=null||Get(msg,"requestId",0)<1||
+                                Revision(msg)!=Need(id).Revision||!(msg["measuredPick"] is bool)||!(bool)msg["measuredPick"]))
+                                throw new FormatException("配置已变化，请重新选择启动线路。");
                             result=await Pick(s,id,S(msg,"previous"),S(msg,"node")).ConfigureAwait(false);
+                            if(measured)linkRevision=Need(id).Revision;
                             break;
                         case "policy":
                             if (!confirmed || tray) throw new FormatException("请先确认所选策略。");

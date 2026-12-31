@@ -96,14 +96,17 @@ namespace Orbit
 
     internal sealed class AppUpdateFeed
     {
-        internal const string StableUrl = "https://raw.githubusercontent.com/IsoldeDiehebirling/Orbit/updates/stable6/latest.json";
+        private const string OfficialRoot = "https://raw.githubusercontent.com/IsoldeDiehebirling/Orbit/updates/";
+        internal const string StableUrl = OfficialRoot+"stable/latest.json";
+        internal const string PriorStableUrl = OfficialRoot+"stable6/latest.json";
+        internal const string PriorSevenUrl = OfficialRoot+"stable7/latest.json";
         internal readonly string DefaultUrl;
         internal const int MaximumManifest = 65536;
         internal const long MaximumPackage = 512L*1024*1024;
         private readonly string local, key;
         // Storage also authenticates retained 5.x packages. A verified archive
         // is not necessarily eligible for installation by this client.
-        private static readonly Regex VersionText = new Regex(@"\A[56]\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\z",RegexOptions.CultureInvariant);
+        private static readonly Regex VersionText = new Regex(@"\A[1-9][0-9]{0,4}(?:\.(?:0|[1-9][0-9]{0,4})){2}\z",RegexOptions.CultureInvariant);
         private static readonly Regex HashText = new Regex(@"^[A-F0-9]{64}\z",RegexOptions.CultureInvariant);
         internal AppUpdateFeed(string folder,string keyXml) : this(folder,keyXml,"") {}
         internal AppUpdateFeed(string folder,string keyXml,string initialUrl)
@@ -117,8 +120,12 @@ namespace Orbit
                 if (data==null || data.Length>8192)throw new InvalidDataException();
                 using(var reader=new StreamReader(data,UpdateFiles.Utf8,true))
                     return new AppUpdateFeed(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                        "Orbit5Updates","stable6"),reader.ReadToEnd().Trim(),StableUrl);
+                        "Orbit5Updates","stable7"),reader.ReadToEnd().Trim(),StableUrl);
             }
+        }
+        internal static string Migrate(string url)
+        {
+            return url==PriorStableUrl||url==PriorSevenUrl||url==OfficialRoot+"stable5/latest.json"?StableUrl:url;
         }
         internal static string Normalize(string input)
         {
@@ -141,12 +148,12 @@ namespace Orbit
         internal static bool ValidVersion(string text)
         {
             Version v;
-            return text!=null && text.Length<=13 && VersionText.IsMatch(text)&&Version.TryParse(text,out v)
-                &&v.Minor<65535&&v.Build<65535&&v.ToString(3)==text;
+            return text!=null && text.Length<=17 && VersionText.IsMatch(text)&&Version.TryParse(text,out v)
+                &&v.Major>=5&&v.Major<65535&&v.Minor<65535&&v.Build<65535&&v.ToString(3)==text;
         }
         internal static bool SupportedUpdate(string text)
         {
-            return ValidVersion(text)&&text.StartsWith("6.",StringComparison.Ordinal);
+            return ValidVersion(text)&&new Version(text).Major>=6;
         }
         private static void Need(bool ok){if(!ok)throw new InvalidDataException();}
         private static Dictionary<string,object> Object(byte[] bytes,string names)
@@ -184,7 +191,7 @@ namespace Orbit
                 var p=Object(body,"schema product channel arch version publishedUtc title notes file bytes sha256 appSha256");
                 Need(ObjectEquals(p["schema"],1)&&ObjectEquals(p["product"],"Orbit5")&&
                      ObjectEquals(p["channel"],"stable")&&ObjectEquals(p["arch"],"win-x64"));
-                var result=new AppRelease{Number=Text(p["version"],13),Published=Text(p["publishedUtc"],20),
+                var result=new AppRelease{Number=Text(p["version"],17),Published=Text(p["publishedUtc"],20),
                     Title=Text(p["title"],48),FileName=Text(p["file"],80),Hash=Text(p["sha256"],64),
                     AppHash=Text(p["appSha256"],64),Envelope=bytes};
                 Need(ValidVersion(result.Number)&&result.FileName=="Orbit-"+result.Number+"-Setup-x64.exe"&&
@@ -222,7 +229,7 @@ namespace Orbit
                 string path=Path.Combine(local,release==null?"latest.json":release.FileName);
                 UpdateFiles.LocalPath(path);
                 if(!File.Exists(path))throw new UpdateFailure(release==null?
-                    "本机还没有发布清单。可以在更新来源中设置发布地址。":"本机找不到对应的安装包，请重新检查更新。");
+                    "本机尚无新版清单。可在「更新来源」选「使用 GitHub 官方源」，再点「保存并检查」。":"本机找不到对应的安装包，请重新检查更新。");
                 using(var input=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read))
                     Pump(input,input.Length,output,expected,progress,token);
                 return;

@@ -3,7 +3,7 @@
 const {launch,open,shot,click,assert}=require('./prism-host.cjs');
 let checks=0;
 const ok=(a,msg)=>{assert.ok(a,msg);checks++},eq=(a,b,msg)=>{assert.deepEqual(a,b,msg);checks++};
-const base={current:'6.8.9',phase:'available',version:'6.8.10',title:'本次更新',bytes:47860213,official:'https://example.invalid/stable6/latest.json',
+const base={current:'6.9.10',phase:'available',version:'6.9.11',title:'本次更新',bytes:47860213,official:'https://example.invalid/stable/latest.json',
   notes:['优化地球旋转时的流畅度','切换线路时保留当前搜索结果','修复深色外观下部分文字对比度偏低的问题'],
   received:0,published:'2026-12-30T09:05:00Z',lastChecked:'2026-12-30 17:06',url:'',offer:false,message:''};
 const send=(p,m)=>p.evaluate(m=>window.qa.send(m),m);
@@ -47,6 +47,7 @@ const fit=async p=>{
    await event(p,'install',{confirmed:true,version:base.version});
    ok(await button(p,'primary').isDisabled(),'double click guarded');
    await update(p,{phase:'downloading',received:20000000});await shot(p,'501-progress');
+   ok((await q('.pm-up-message').innerText()).includes('软件更新'),'background status location');
    eq(await q('progress').evaluate(el=>el.value),41,'deterministic progress');await press(p,'primary');
    await event(p,'cancel');await update(p,{phase:'available',message:'已取消下载。'});
    eq(await button(p,'primary').innerText(),'立即更新');
@@ -57,7 +58,7 @@ const fit=async p=>{
    await click(p,'softwareUpdate');await show(p);await shot(p,'501-installed');
    eq(await q('.pm-up-message').innerText(),'重新打开星轨时，当前连接会短暂中断。');
    await press(p,'source');
-   ok((await q('.pm-up-source p').innerText()).includes('星轨 6'),'source instructions name this release family');
+   ok((await q('.pm-up-source p').innerText()).includes('跨版本升级'),'one official channel across versions');
    ok(!await q('.pm-up-message').isVisible(),'no restart warning while editing a source');
    await press(p,'later');
    eq(await button(p,'primary').innerText(),'重新打开新版');await press(p,'primary');
@@ -109,6 +110,33 @@ const fit=async p=>{
    await press(d,'later');await none(d);await win(d,{hidden:true});await win(d,{});await update(d,{offer:true,offerDay:'2030-06-02'});await show(d);
    eq((await actions(d,'seen')).length,2,'host controls local days even while web clock is unchanged');
    await press(d,'later');await none(d);eq(d.errors,[]);await d.close();
+   const u=await open(b,{freeze:true,write:true,width:760,height:510});
+   await win(u,{});await tick(u);
+   const jump={current:'6.9.10',version:'7.1.9',offer:true,offerDay:'2030-01-01',title:'星轨 7.1.9 · 澄境'};
+   await update(u,jump);await show(u);await fit(u);
+   const detail=u.locator('.pm-up-detail'),hint=u.locator('.pm-up-message');
+   ok((await detail.innerText()).includes('6.9.10 → 7.1.9'),'full upgrade path');
+   ok((await hint.innerText()).includes('可直接升级'),'upgrade without a separate download');
+   await shot(u,'unified-bridge');
+   await press(u,'primary');await event(u,'install',{confirmed:true,version:jump.version});
+   await update(u,{...jump,offer:false,phase:'installed'});
+   await button(u,'primary').dispatchEvent('click',{detail:2});
+   eq((await actions(u,'restart')).length,0,'a double-click on install cannot restart');
+   await press(u,'primary');await event(u,'restart',{confirmed:true,version:jump.version});
+   await update(u,{phase:'current',version:''});await press(u,'later');await none(u);
+   await u.setViewportSize({width:1152,height:712});await tick(u);await click(u,'settings');await click(u,'softwareUpdate');await show(u);
+   await press(u,'source');const delayed={current:'7.1.9',version:'8.0.0',offer:true,offerDay:'2030-01-02'};
+   await update(u,delayed);await tick(u);
+   eq((await actions(u,'seen')).length,1,'source editing does not count as a visible offer');
+   await press(u,'later');await tick(u);await event(u,'seen',{version:delayed.version});
+   await button(u,'primary').dispatchEvent('pointerdown');
+   await update(u,{current:'7.1.9',version:'10.0.0',title:'星轨 10',notes:Array(6).fill('长'.repeat(100))});
+   await button(u,'primary').dispatchEvent('click',{detail:1});
+   eq((await actions(u,'install')).length,1,'changed package requires a fresh click');
+   ok((await detail.innerText()).includes('7.1.9 → 10.0.0'),'future multi-digit version');
+   await u.setViewportSize({width:760,height:510});await fit(u);await shot(u,'unified-long');
+   await press(u,'primary');await event(u,'install',{confirmed:true,version:'10.0.0'});
+   eq(u.errors,[]);await u.close();
    const t=await open(b,{freeze:true,write:true});
    await win(t,{appUpdates:false});await tick(t);await click(t,'settings');await tick(t);
    ok(!await t.locator('[data-act=softwareUpdate]').isVisible(),'hidden on read-only shell');

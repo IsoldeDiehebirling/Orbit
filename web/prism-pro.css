@@ -479,6 +479,96 @@ body[data-pro-ui="1"] #shell #bottom{
   & #footRight svg{width:15px;height:15px}
   & #leaseStatus:before{background:var(--pp-stroke)}
 }
+/* 澄境 · Keep ownership, the loopback listener and route evidence separate.
+   The card occupies spare rail space. Short windows use the existing foot
+   row so the virtual lists, map projection and window controls never move. */
+body[data-pro-ui="1"] #shell :is(#top,#bottom) #ppHealth {
+  --health-ink:var(--pp-blue);
+  position:relative;min-width:0;color:var(--pp-ink);
+  font:500 13px/1.45 var(--pp-font);font-variant-numeric:tabular-nums;
+  -webkit-app-region:no-drag;app-region:no-drag;
+  &[data-tone="ok"] {--health-ink:var(--pp-green)}
+  &[data-tone="warn"] {--health-ink:var(--pp-amber)}
+  &[data-tone="idle"]:not(:has(.pp-health-note:not(:empty))) {--health-ink:var(--pp-sub)}
+  & .pp-health-line {display:flex;align-items:center;min-width:0;gap:7px}
+  & .pp-health-mark {
+    display:grid;place-items:center;flex:none;width:22px;height:22px;border-radius:50%;
+    color:var(--health-ink);background:color-mix(in srgb,currentColor 10%,transparent)
+  }
+  & .pp-health-mark svg.pm-icon {width:16px;height:16px;stroke-width:2}
+  & .pp-health-status {font-weight:620;min-width:0;white-space:nowrap}
+  & .pp-health-proof {display:block;color:var(--pp-sub);font-size:12px;line-height:1.56;overflow-wrap:anywhere}
+  & :is(.pp-health-proof,.pp-health-note):empty {display:none}
+  & .pp-health-note {color:var(--health-ink);font-size:12px;white-space:nowrap;font-weight:550}
+  & #ppHealthOpen {
+    height:auto;min-height:0;width:auto;min-width:0;padding:0;margin:0;gap:3px;
+    border:0;background:none;box-shadow:none;color:var(--pp-blue);
+    font:560 12px/1.4 var(--pp-font);white-space:nowrap
+  }
+  & #ppHealthOpen svg.pm-icon {width:13px;height:13px;stroke-width:2}
+  & #ppHealthOpen::after {content:"";position:absolute;inset:0;border-radius:inherit}
+  &:has(#ppHealthOpen:not([hidden])) {cursor:pointer}
+  &:is(:focus-visible,:has(#ppHealthOpen:focus-visible)) {outline:2px solid var(--pp-blue);outline-offset:2px}
+  & #ppHealthOpen:focus-visible {outline:none}
+}
+body[data-pro-ui="1"] #shell #top #ppRail {
+  & #ppHealth:not([hidden]){
+    flex:none;display:grid;gap:7px;margin:auto 0 13px;padding:13px;
+    border:1px solid var(--pp-edge);border-radius:17px;
+    background:linear-gradient(135deg,color-mix(in srgb,var(--health-ink) 5%,transparent),transparent 78%),
+      light-dark(#ffffffc7,#d8e6ff09);
+    box-shadow:0 3px 12px -5px light-dark(#28436415,#0713282c);
+    & .pp-health-status {white-space:normal;overflow-wrap:anywhere}
+    & .pp-health-line:has(.pp-health-note:not(:empty)) .pp-health-mark {display:none}
+    & .pp-health-note {
+      margin-left:auto;border-radius:6px;background:color-mix(in srgb,currentColor 9%,transparent);
+      padding:2px 5px;font-size:11px
+    }
+    & .pp-health-proof {text-wrap:balance}
+    & #ppHealthOpen {justify-self:start;position:static;border-radius:16px}
+    &:has(#ppHealthOpen:enabled:not([hidden])):hover {border-color:color-mix(in srgb,var(--pp-blue) 28%,transparent)}
+  }
+  & #ppHealth:not([hidden])+.pp-bottom {margin-top:0}
+}
+body[data-pro-ui="1"] #shell #bottom {
+  & #leaseStatus:has(+ #ppHealth:not([hidden])) {margin-right:0}
+  & #ppHealth:not([hidden]) {
+    flex:0 1 auto;display:flex;align-items:center;gap:4px;
+    margin-inline:auto;padding:3px 9px;color:var(--health-ink);
+    border-radius:24px;background:color-mix(in srgb,var(--health-ink) 8%,transparent);
+    font-size:clamp(12px,.95vw,14px);
+    & .pp-health-line {gap:5px}
+    & .pp-health-mark {width:16px;height:16px;background:none}
+    & .pp-health-mark svg.pm-icon {width:15px;height:15px}
+    & .pp-health-status {font-weight:550;overflow:hidden;text-overflow:ellipsis}
+    & .pp-health-note {border-left:1px solid var(--pp-stroke);padding-left:6px}
+    & #ppHealthOpen {position:static;border-radius:24px;color:inherit}
+    & #ppHealthOpen span {display:none}
+    & .pp-health-proof:not(:empty){
+      position:absolute;bottom:calc(100% + 7px);left:50%;translate:-50% 0;z-index:12;
+      width:max-content;max-width:min(300px,55vw);padding:10px 13px;
+      background:light-dark(#fff,#25324d);border:1px solid var(--pp-stroke);
+      color:var(--pp-ink);white-space:normal;font-weight:450;border-radius:13px;
+      box-shadow:0 6px 26px light-dark(#253c5b22,#01061655);
+      opacity:0;pointer-events:none;
+    }
+    &:is(:hover,:focus-visible,:has(#ppHealthOpen:focus-visible)) .pp-health-proof {opacity:1}
+  }
+}
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  body[data-pro-ui="1"]:not([data-prism-still]) #shell #ppHealth {
+    transition:background-color var(--pp-transition),border-color var(--pp-transition),color var(--pp-transition);
+    & .pp-health-proof {transition:opacity var(--pp-transition)}
+    & #ppHealthOpen svg.pm-icon {transition:translate var(--pp-transition)}
+    &:hover #ppHealthOpen svg.pm-icon {translate:2px 0}
+  }
+}
+@media(forced-colors:active) {
+  body[data-pro-ui="1"] #shell :is(#top,#bottom) #ppHealth:not([hidden]){
+    border:1px solid CanvasText;
+    &:is(:focus-visible,:has(#ppHealthOpen:focus-visible)){outline-color:Highlight}
+  }
+}
 @media(max-height:570px){
   body[data-pro-ui="1"] #shell #overviewBody {
     & #hero .hero-info{gap:4px}

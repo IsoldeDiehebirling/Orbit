@@ -45,6 +45,9 @@ function host(theme){
         send({type:'clientChanges',id:m.id,ticket:rollback?'old-A':'update-A',requestId:m.requestId,rollback,
           updated:Date.now()-(rollback?8.64e7:0),count:2048,skipped:2,reasons:['第 4 项 · 缺少必要字段','第 9 项 · 暂不支持该协议'],name:state.profiles[0].name,selected:rows[18].name,sameBody:false,
           addedCount:7,removedCount:2,changedCount:3,policyReport:rollback?'':'策略组保留 3 / 3 个。',
+          impact:rollback?{startup:'same',pinCount:1,pinRemoved:0,pinChanged:0,automaticPath:false}:
+            {startup:'settings',pinCount:3,pinRemoved:1,pinChanged:1,beforeReady:2043,afterReady:2048,
+              rulesChanged:true,beforeRules:28,afterRules:28,automaticPath:false,onPathChanged:1},
           added:['东京 07','新加坡 05','香港 09','美国 12','英国 01'],removed:['德国 07','韩国 11'],
           changed:['高级 美国 03','日本 02 · 备用','香港 01']});
         answer();return;
@@ -139,7 +142,7 @@ async function run(browser,width,height,theme,full){
     }),[]);
   };
   try{
-    await page.goto('https://orbit.local/index.html?v=6.8.9');await enterProfessional(page);
+    await page.goto('https://orbit.local/index.html?v=6.9.10');await enterProfessional(page);
     await page.waitForSelector('.client-idle #launchHero');
     await page.waitForFunction(()=>document.querySelector('#earth')?.dataset.ready);
     const startup=await page.evaluate(()=>sample.queue.slice(0,sample.queue.findIndex(m=>m.type==='ready')+1));
@@ -207,17 +210,22 @@ async function run(browser,width,height,theme,full){
     const cancels=await count('discard');
     await click('refreshProfile');await page.waitForSelector('#changeChoice:not([hidden])');
     assert.match(await id('changeGroups').textContent(),/另有 2 个/);
+    assert.match(await id('changeImpact').textContent(),/连接参数会变化.*取消固定 2 个节点.*1 个已移除.*1 个参数变化.*1 个策略组.*2043.*2048.*条数不变/);
+    assert.equal(await id('changeImpact').getAttribute('data-review'),'true');
     assert.match(await id('changeHelp').textContent(),/策略组保留 3 \/ 3 个/);
     assert.match(await id('skipItems').textContent(),/第 4 项.*缺少必要字段.*第 9 项/);
     assert.equal(await count('commitChanges'),0);await validate();await shot('versions');
     await click('clCancel');await page.waitForFunction(n=>sample.queue.filter(x=>x.action==='discard').length>n,cancels);
     assert.equal(await count('commitChanges'),0);assert.equal(await id('changeNode').textContent(),'');
+    assert.equal(await id('changeImpact').count(),0);
     await page.evaluate(()=>sample.send({type:'clientChanges',requestId:0,id:'A',ticket:'stale',rollback:false}));
     assert.equal(await id('clientDialog').isVisible(),false);
     await click('refreshProfile');await page.waitForSelector('#changeChoice:not([hidden])');await click('clAccept');
     await page.waitForFunction(()=>sample.state.profiles[0].hasPrevious);
     assert.equal(await count('commitChanges'),1);
     await click('manageProfile');await click('previousProfile');await page.waitForSelector('#changeChoice:not([hidden])');
+    assert.match(await id('changeImpact').textContent(),/回退后，启动线路保持不变.*1 个节点全部保留/);
+    assert.equal(await id('changeImpact').getAttribute('data-review'),'false');
     assert.match(await id('changeHelp').textContent(),/暂停定时更新/);await validate();
     await click('clAccept');await page.waitForFunction(()=>sample.state.profiles[0].interval===0);
     assert.equal(await count('commitChanges'),2);assert.equal(await count('start'),0);

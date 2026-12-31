@@ -64,6 +64,11 @@
    & .pi-migration[open] summary .pi-symbol:last-child{transform:rotate(180deg)}
    & .pi-check-status{margin-left:auto;color:var(--pm-secondary);font-size:12px;text-align:right}
    & .pi-migration-rows{padding:0 16px 12px}
+   & .pi-port-guide{
+     margin:2px 0 10px;padding:9px 12px;border-radius:11px;
+     background:var(--pm-soft-blue);color:var(--pm-text);font-size:12px;line-height:18px;
+     font-variant-numeric:tabular-nums;overflow-wrap:anywhere;text-wrap:pretty
+   }
    & .pi-check{
      display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 9px;
      border-top:1px solid var(--pm-hair);padding:8px 0;overflow-wrap:anywhere
@@ -143,6 +148,7 @@
    background:Canvas;border:2px solid CanvasText;
    & button,& .pi-mark{border:1px solid ButtonText}
    & .pi-row+.pi-row,& .pi-app-row,& .pi-check{border-top:1px solid CanvasText}
+   & .pi-port-guide{border:1px solid CanvasText}
    & .pi-app-open:focus-visible,& .pi-migration summary:focus-visible{outline:2px solid Highlight}
  }
 }

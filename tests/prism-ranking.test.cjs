@@ -81,6 +81,44 @@ const changed=p=>p.evaluate(()=>qa.calls.filter(m=>m.type==='standby'||m.type===
   assert.equal(await pills.count(),3);
   assert.ok((await pills.allTextContents()).every(name=>/日本|东京/.test(name)));
   assert.equal(await changed(idle),0);assert.deepEqual(idle.errors,[]);
+  await idle.close();
+  // Only the current revision and an explicit foreground gesture may continue
+  // from the measured winner to Start. Takeover always needs another review.
+  for(const scenario of ['different','same','expired','changed','staleReply']){
+   const z=await open(b,{state:'idle',width:1130,height:752,write:scenario!=='staleReply',freeze:true,lease:'off',count:37,timeout:6000});
+   await enable(z);await click(z,'dailySuggest');await z.click('.pc-primary');
+   const request=await z.evaluate(()=>qa.calls.find(m=>m.type==='lineCheck'));
+   assert.equal(request.lines.length,3);const winner=scenario==='same'?0:1;
+   const samples=request.lines.map((r,slot)=>{const seq=[0,1,2].map(i=>pass(slot===winner?35+i:150+slot+i));return {slot,google:seq,cloudflare:seq}});
+   await z.evaluate(({request,winner,samples})=>{
+     const {epoch,ticket}=request,base={type:'lineCheckResult',epoch,ticket};
+     qa.send({...base,phase:'start'});qa.send({...base,phase:'done',at:Date.now(),rows:samples,best:winner});
+   },{request,winner,samples});
+   await z.locator('.pc-connect').waitFor({state:'visible',timeout:4000});
+   if(scenario==='different'){
+     await picture(z,'connect699');
+     for(const width of [390,320,1130]){
+       await z.setViewportSize({width,height:width<600?570:752});
+       const good=await z.locator('.pc-connect').evaluate(e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1});
+       assert.ok(good,'visible action at '+width);if(width===390)await picture(z,'connect699-phone');
+     }
+   }
+   if(scenario==='expired')await z.evaluate(()=>qa.tick(300001));
+   if(scenario==='changed')await z.evaluate(()=>{qa.s.profiles[0].revision++;qa.update()});
+   if(scenario!=='changed')await z.click('.pc-connect',{timeout:3000});
+   if(scenario==='staleReply')await z.evaluate(()=>{
+      const r=qa.calls.find(c=>c.action==='pick');qa.s.profiles[0].selected=r.node;qa.s.profiles[0].revision++;qa.update();
+      qa.send({type:'clientResult',action:'pick',ok:true,id:r.id,requestId:r.requestId,linkRevision:r.revision});
+   });
+   if(scenario==='same'||scenario==='different'){
+     await z.locator('#clientDialog[open] #clQuestion').waitFor({timeout:3500});
+     const starts=await z.evaluate(()=>qa.calls.filter(c=>c.action==='start'));assert.equal(starts.length,1);
+     assert.equal(await z.evaluate(()=>qa.s.selected),request.lines[winner].node);
+     await z.keyboard.press('Escape');
+   }else{await z.waitForTimeout(110);assert.equal(await z.evaluate(()=>qa.calls.some(c=>c.action==='start')),false)}
+   assert.equal(await z.evaluate(()=>qa.calls.some(c=>c.action==='takeover')),false);assert.deepEqual(z.errors,[]);await z.close();
+  }
+  console.log('PASS measured startup, same/different, expiry, revision, cancel and stale reply');
   console.log('PASS saved recommendation scope, restricted probes, measured-only ranking, favorites, widths and editable starter');
  }finally{await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -4,6 +4,7 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
   const command=$('.pm-command'),pool=$('.pm-results'),palette=$('.pm-switcher'),preview=$('.pm-keypreview');
   const known={US:'美国 usa america',JP:'日本 日区 japan',HK:'香港 hongkong',TW:'台湾 taiwan',SG:'新加坡 singapore 狮城',KR:'韩国 korea',DE:'德国 germany',FR:'法国 france',CA:'加拿大 canada',GB:'英国 uk britain',AU:'澳大利亚 澳洲 australia',NL:'荷兰 netherlands'};
   const collator=new Intl.Collator('zh-CN',{numeric:true});
+  const compareLabel=collator.compare;
   const verge=window.PrismVergeFilter;
   function searchHint(field,quick=false){
     if(!verge)return;
@@ -24,11 +25,14 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
     return r.selected&&(!s?.running||s.mode==='direct'||r.id!==s.profileId)?'预选':'';
   }
   const trim=v=>String(v||'').normalize('NFKC').toLocaleLowerCase().replace(/[\s\-_:·｜|.／/()[\]【】]+/gu,'');
+  const regionTerms=new Map(Object.entries(known).map(([code,text])=>[code,trim(text)]));
   const shown=r=>nice(r.name)||r.name;
   const pile=(...items)=>items.filter(Boolean).join(' · ');
   const tick=()=>{const e=make('span','pm-check');e.innerHTML=icon('tick',12);return e};
   let results=[],index=0,mode='all',query='',sort='default',focusKey='',lineRows=[],previous='',previousQuick='',previousCard='',prevList='',overId='',cached=new Map();
   const tokens=new Map(),quickBox=make('div','pm-keyrange');
+  const painted=new WeakMap();
+  let nameOrder=null,previewStamp='';
   let quickStart=0,lineStart=0,returnFilter=null;
   // Keep batch medians separate from the live baseline used in other views.
   let evidence=new Map(),source='',expires=0;
@@ -58,26 +62,50 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
     if(!cached.has(r.key))cached.set(r.key,art.destination(r));
     return cached.get(r.key);
   }
+  function lineNumber(name){
+    const n=name.match(/\d+(?!.*\d)/u)?.[0];
+    return n==null?null:Number(n);
+  }
   function match(r,parts){
     if(!parts.length)return true;
     const real=r.active&&model().dest;
     let record=tokens.get(r.key);
-    if(!record||record.source!==r.source||record.live!==(real?.name||'')){
+    if(!record||record.source!==r.source||record.live!==real?.name||record.region!==real?.region||
+      record.code!==real?.code||record.hint!==real?.hint){
+      // These exact country aliases are already part of the full text below.
+      // A hit needs neither a map lookup nor a per-node index allocation.
+      if(parts.length===1&&parts[0].id==null&&regionTerms.get(r.code)?.includes(parts[0].text))return true;
+      const number=lineNumber(r.name);
+      // A pasted JP02 can reject nearly every label by its number alone.
+      // Leave city inference and full text indexing to ambiguous matches.
+      if(parts.length===1&&parts[0].id!=null){
+        const {region,id}=parts[0];
+        if(number==null&&region)return false;
+        if(number!=null){
+          if(number!==id)return false;
+          if(!region)return true;
+          if(r.code){const c=trim(r.code);return !c||c===region}
+        }
+      }
       const pt=real||geo(r),c=r.code||pt?.region;
       const data=[r.name,shown(r),r.protocol,r.transport,r.transport==='WebSocket'?'ws':'',r.source,c,pt?.name,c&&known[c],pt?.hint!=='地区示意'&&pt?.code].filter(Boolean);
-      const value=trim(data.join(' ')),number=String(r.name.match(/\d+(?!.*\d)/u)?.[0]||'');
-      record={value,number,c:trim(c),source:r.source,live:real?.name||''};tokens.set(r.key,record);
+      const value=trim(data.join(' '));
+      record={value,number,c:trim(c),source:r.source,
+        live:real?.name,region:real?.region,code:real?.code,hint:real?.hint};tokens.set(r.key,record);
     }
     const {value,number,c}=record;
-    return parts.every(q=>{
-      const id=/^([a-z]{2})?(\d+)$/.exec(q);
-      if(!id)return value.includes(q);
-      if(id[1]&&c&&id[1]!==c)return false;
-      if(!number)return !id[1]&&value.includes(q);
-      return Number(id[2])===Number(number);
-    });
+    for(const part of parts){
+      if(part.region&&c&&part.region!==c)return false;
+      if(part.id!=null&&number!=null){if(part.id!==number)return false}
+      else if(part.region||!value.includes(part.text))return false;
+    }
+    return true;
   }
-  const terms=q=>q.trim().split(/\s+/u).map(trim).filter(Boolean);
+  // Parse JP02 / numeric suffixes once per input, not once per candidate.
+  const terms=q=>q.trim().split(/\s+/u).map(trim).filter(Boolean).map(text=>{
+    const id=/^([a-z]{2})?(\d+)$/.exec(text);
+    return {text,region:id?.[1],id:id?Number(id[2]):null};
+  });
   function search(text){
     const filter=verge?.compile(text),parts=terms(filter?.plain??text);
     return {active:!!(parts.length||filter?.test),hint:filter?.hint,suffix:filter?.summary?' · '+filter.summary:'',
@@ -177,6 +205,35 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
     b.setAttribute('aria-pressed',String(pinned));b.disabled=!!client.pinJob||!model().s?.pinsSupported||!!model().busy||!pinned&&!r.available;return b;
   }
   const rank=r=>Number(!!r.available)*20+Number(r.pinned)*8+Number(current(r))*4+Number(r.id===model().profile?.id)*2+Number(r.selected);
+  // Catalog keys live for one profile revision. Cache only their original
+  // sequence and permutation, never the rows or any latency/selection state.
+  // A stable name sort commutes with filtering, even for duplicate labels.
+  function sameOrder(rows){
+    return nameOrder&&rows.length===nameOrder.keys.length&&rows.every((r,i)=>r.key===nameOrder.keys[i]);
+  }
+  function byName(rows){
+    if(rows.length<2)return rows;
+    if(!sameOrder(rows)){
+      const labels=rows.map(shown),positions=Array.from(rows.keys());
+      const compare=(a,b)=>compareLabel(labels[a],labels[b]);
+      const sorted=verge?verge.sortProxies(positions,2,65536,undefined,compare):positions.sort(compare);
+      nameOrder={keys:rows.map(r=>r.key),positions:sorted};
+    }
+    return nameOrder.positions.map(i=>rows[i]);
+  }
+  // Keep visible cells when only the query changes. The key covers immutable
+  // node labels. Include all volatile fields used in text, actions and badges.
+  function cellStamp(r,quick){
+    const m=model(),item=!quick&&evidence.get(r.key);
+    return JSON.stringify([r.key,m.dark,r.active&&m.dest,r.source,r.ms,r.measure,
+      quick?quickState(r):[current(r),r.pinned,m.busy,!!client.pinJob,m.s?.pinsSupported,
+        item&&[source,proof(item),item.ok,item.samples,item.jitter]]]);
+  }
+  function insertAt(box,el,index){
+    let next=box.lastElementChild;
+    while(next&&+next.dataset.index>index)next=next.previousElementSibling;
+    box.insertBefore(el,next?next.nextElementSibling:box.firstElementChild);
+  }
   function suggested(rows){
     const selected=[],extras=[];
     for(const r of rows){
@@ -277,13 +334,14 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
     index=Math.max(0,curr);if(fromInput)quickStart=0;
     $('.pm-keyclear').hidden=!q;palette.dataset.empty=String(!results.length);
     label($('.pm-keycount'),filter.active?results.length+' 条匹配线路'+filter.suffix:results.some(r=>r.available)?'常用线路':'全部线路');
-    const describe=r=>r&&[r.key,r.pinned,r.ms,r.source,r.available,r.reason,r.transport,r.protocol,quickState(r)];
+    const describe=r=>r&&[r.key,r.pinned,r.ms,r.measure,r.source,r.available,r.reason,r.transport,r.protocol,quickState(r)];
     const sig=JSON.stringify([q,m.dark,m.dest,m.origin,m.loading,m.busy,!!client.pinJob,m.s?.libraryClosed,m.s?.parallel,
-      m.s?.profileId,m.s?.mode,m.s?.running,m.s?.pinsSupported,results.length,describe(results[index]),results.slice(quickStart,quickStart+36).map(describe)]);
+      m.s?.profileId,m.s?.mode,m.s?.running,m.s?.pinsSupported,Math.floor(Date.now()/60000),results.length,describe(results[index]),results.slice(quickStart,quickStart+36).map(describe)]);
     if(sig===previousQuick&&!fromInput)return;previousQuick=sig;
     const inPool=pool.contains(document.activeElement),inPreview=preview.contains(document.activeElement);
-    const top=pool.scrollTop;pool.replaceChildren();quickBox.replaceChildren();overId='';
+    const top=pool.scrollTop;overId='';
     if(!results.length){
+      pool.replaceChildren();quickBox.replaceChildren();previewStamp='';
       const box=make('div','pm-keyempty');
       const lens=make('span','pm-qlens');lens.innerHTML=icon(filter.active?'search':'globe',28);box.append(lens);
       box.append(make('strong','',m.loading?'正在读取线路':filter.hint||(filter.active?'没有找到匹配的线路':m.s?.libraryClosed?'代理库尚未打开':m.s?.parallel?'并行窗口不读取配置':'还没有可选线路')));
@@ -295,13 +353,14 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
       pool.append(box);preview.replaceChildren();command.removeAttribute('aria-activedescendant');
       focusKey='';if(inPool||inPreview)command.focus({preventScroll:true});return;
     }
-    pool.append(quickBox);quickBox.style.height=(quickStep*results.length-2)+'px';pool.scrollTop=fromInput?0:top;paintQuick();
+    if(quickBox.parentElement!==pool)pool.replaceChildren(quickBox);
+    quickBox.style.height=(quickStep*results.length-2)+'px';pool.scrollTop=fromInput?0:top;paintQuick(true);
     mark(index,fromInput,true);
     if(inPool||inPreview&&!preview.contains(document.activeElement))command.focus({preventScroll:true});
   }
   // A fixed-height virtual list allows direct first/last jumps without
   // creating every row between them. Keep the selected ARIA option alive.
-  function paintQuick(){
+  function paintQuick(refresh=false){
     if(!results.length||!quickBox.isConnected)return;
     const length=results.length,visible=Math.max(6,Math.ceil(pool.clientHeight/quickStep));
     quickStart=length<=36?0:Math.min(length-1,Math.max(0,Math.floor(pool.scrollTop/quickStep)-5));
@@ -310,7 +369,13 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
     if(index>=0&&index<length)indices.add(index);
     for(const el of Array.from(quickBox.children)){
       const i=+el.dataset.index;
-      if(indices.has(i)&&el.dataset.key===results[i].key)indices.delete(i);else el.remove();
+      if(indices.has(i)&&el.dataset.key===results[i].key&&(!refresh||painted.get(el)===cellStamp(results[i],true))){
+        indices.delete(i);
+        if(refresh){
+          if(el.getAttribute('aria-selected')!==String(i===index))el.setAttribute('aria-selected',String(i===index));
+          if(el.getAttribute('aria-setsize')!==String(length))el.setAttribute('aria-setsize',String(length));
+        }
+      }else el.remove();
     }
     for(const j of indices){
       const b=button(results[j],'pm-keymatch','quick');
@@ -319,8 +384,8 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
       b.setAttribute('aria-posinset',String(j+1));b.setAttribute('aria-setsize',String(length));
       b.style.top=(j*quickStep)+'px';
       b.onpointermove=e=>{if(e.pointerType!=='touch'&&(e.movementX||e.movementY))mark(j,false)};
-      const next=Array.from(quickBox.children).find(el=>+el.dataset.index>j);
-      quickBox.insertBefore(b,next||null);
+      painted.set(b,cellStamp(results[j],true));
+      insertAt(quickBox,b,j);
     }
   }
   function mark(i,reveal=true,force=false){
@@ -334,6 +399,10 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
     const row=results[n],el=quickAt(index);if(!el)return;
     focusKey=overId=row.key;el.setAttribute('aria-selected','true');command.setAttribute('aria-activedescendant',el.id);
     if(reveal)el.scrollIntoView({block:'nearest'});
+    const m=model(),stamp=JSON.stringify([cellStamp(row,true),row.pinned,current(row),!!client.pinJob,
+      m.origin,m.busy,m.s?.running,m.s?.profileId,m.s?.mode,m.s?.pinsSupported,Math.floor(Date.now()/60000)]);
+    if(previewStamp===stamp&&preview.firstElementChild)return;
+    previewStamp=stamp;
     const prior=preview.contains(document.activeElement)?document.activeElement.dataset.act:'';
     scene(row,row.active&&model().dest?model().dest:geo(row));
     if(prior)preview.querySelector('[data-act="'+prior+'"]')?.focus({preventScroll:true});
@@ -420,34 +489,58 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
     };
     updateList(true);
   }
-  function appendLines(){
+  function describeLine(b,r,k,length){
+    const measure=b.querySelector('.pm-ping');
+    const text=pile('第 '+(k+1)+' 条，共 '+length+' 条线路',
+      !r.available?r.reason:b.dataset.proof?measure.title:r.ms>0?'延迟 '+measure.textContent:measure.title);
+    if(b.getAttribute('aria-description')!==text)b.setAttribute('aria-description',text);
+  }
+  function appendLines(refresh=false,firstHeight=0){
     const box=$('.pm-linesbox'),list=$('.pm-lines');if(!box||!lineRows.length)return;
-    const length=lineRows.length,visible=Math.max(6,Math.ceil(list.clientHeight/lineStep));
-    lineStart=length<=76?0:Math.min(length-1,Math.max(0,Math.floor(list.scrollTop/lineStep)-6));
+    const length=lineRows.length,visible=Math.max(6,Math.ceil((firstHeight||list.clientHeight)/lineStep));
+    lineStart=firstHeight||length<=76?0:Math.min(length-1,Math.max(0,Math.floor(list.scrollTop/lineStep)-6));
     const last=length<=76?length:Math.min(length,lineStart+visible+13);
     const remaining=new Set();for(let k=lineStart;k<last;k++)remaining.add(k);
+    const slots=refresh?new Map():null;
+    if(slots)for(const k of remaining)slots.set(lineRows[k].key,k);
+    let shifted=false;
     for(const el of Array.from(box.children)){
-      const k=+el.dataset.index;
-      if(remaining.has(k)&&el.firstElementChild?.dataset.key===lineRows[k].key)remaining.delete(k);
-      else if(!el.contains(document.activeElement))el.remove();
+      const old=+el.dataset.index,key=el.firstElementChild?.dataset.key;
+      const k=refresh?slots.get(key):old;
+      if(remaining.has(k)&&key===lineRows[k].key&&
+        (!refresh||painted.get(el)===cellStamp(lineRows[k],false))){
+        remaining.delete(k);
+        if(k!==old){el.dataset.index=k;el.style.top=(k*lineStep)+'px';shifted=true}
+        if(refresh)describeLine(el.firstElementChild,lineRows[k],k,length);
+      }else if(refresh||!el.contains(document.activeElement))el.remove();
+    }
+    if(shifted){
+      // Reuse cells across sorting and filtering. Match DOM order to their
+      // new positions so native Tab navigation also follows the visual order.
+      let at=box.firstElementChild;
+      for(const el of Array.from(box.children).sort((a,b)=>a.dataset.index-b.dataset.index)){
+        if(el===at)at=at.nextElementSibling;else box.insertBefore(el,at);
+      }
     }
     for(const k of remaining){
       const r=lineRows[k],wrap=make('div','pm-listed'),b=button(r,'pm-listrow pm-lineitem','line');
       b.setAttribute('aria-pressed',String(current(r)));
-      const measure=b.querySelector('.pm-ping');
-      b.setAttribute('aria-description',pile('第 '+(k+1)+' 条，共 '+length+' 条线路',
-        !r.available?r.reason:b.dataset.proof?measure.title:r.ms>0?'延迟 '+measure.textContent:measure.title));
+      describeLine(b,r,k,length);
       wrap.dataset.index=k;wrap.style.top=(k*lineStep)+'px';
       if(current(r))b.append(tick());
       if(!r.available)wrap.dataset.blocked='1';
       wrap.append(b,star(r));
-      const next=Array.from(box.children).find(el=>+el.dataset.index>k);
-      box.insertBefore(wrap,next||null);
+      painted.set(wrap,cellStamp(r,false));
+      insertAt(box,wrap,k);
     }
   }
   window.addEventListener('resize',()=>{if(view()==='routes')appendLines();if(overlay()==='quick')paintQuick()});
   function updateList(reset=false){
-    if(view()!=='routes'||!$('.pm-lines'))return;
+    const list=$('.pm-lines');
+    if(view()!=='routes'||!list)return;
+    // Typing and sorting at the top need one layout. Measure before touching
+    // the toolbar and avoid forcing layout again on the outgoing rows.
+    const firstHeight=reset&&prevList&&!list.scrollTop?list.clientHeight:0;
     const m=model(),filter=search(query),best=mode==='best';
     const data=best?recommendations():null;
     if(!best)clearEvidence();
@@ -462,18 +555,25 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
         settings.title='推荐偏好 · '+text;settings.setAttribute('aria-label',settings.title);
       }
     }
-    check.disabled=!!(compare&&(data.paused||!data.scopeCount));
+    const disabled=!!(compare&&(data.paused||!data.scopeCount));
+    if(check.disabled!==disabled)check.disabled=disabled;
     label(check.querySelector('span'),compare?'三轮测速':'线路测速');
     const testHint=compare?'先选线路，再开始三轮对比。检测期间保持当前连接。':'先选线路，再开始测速。可快速检测或对比三轮。';
     if(check.title!==testHint)check.title=testHint;
-    check.dataset.act=compare?'compareRecommended':'lineCheck';
+    const action=compare?'compareRecommended':'lineCheck';
+    if(check.dataset.act!==action)check.dataset.act=action;
     label($('.pm-meta-kind'),best?'检测通过':'协议');
     label($('.pm-meta-delay'),best?'中位延迟':'延迟');
-    lineRows=best?Array.from(evidence.values(),item=>({...item.row,ms:item.delay})).filter(filter.accepts):m.rows.filter(r=>(mode==='all'||mode==='saved'&&r.pinned||mode==='profile'&&r.id===m.profile?.id||mode==='available'&&r.available)&&filter.accepts(r));
-    const compareName=(a,b)=>collator.compare(shown(a),shown(b));
-    if(verge)lineRows=verge.sortProxies(lineRows,sort==='ms'?1:sort==='name'?2:0,65536,undefined,compareName);
-    else if(sort==='ms')lineRows.sort((a,b)=>(a.ms??Infinity)-(b.ms??Infinity));
-    else if(sort==='name')lineRows.sort(compareName);
+    const candidates=best?Array.from(evidence.values(),item=>({...item.row,ms:item.delay})):m.rows;
+    const accepts=r=>(best||mode==='all'||mode==='saved'&&r.pinned||mode==='profile'&&r.id===m.profile?.id||mode==='available'&&r.available)&&filter.accepts(r);
+    if(sort==='name'&&sameOrder(candidates)){
+      lineRows=[];
+      for(const i of nameOrder.positions)if(accepts(candidates[i]))lineRows.push(candidates[i]);
+    }else{
+      lineRows=candidates.filter(accepts);
+      if(sort==='name')lineRows=byName(lineRows);
+      else if(sort==='ms')lineRows=verge?verge.sortProxies(lineRows,1,65536):lineRows.sort((a,b)=>(a.ms??Infinity)-(b.ms??Infinity));
+    }
     for(const b of root.querySelectorAll('.pm-scopes [data-scope]')){
       const on=String(mode===b.dataset.scope);if(b.getAttribute('aria-pressed')!==on)b.setAttribute('aria-pressed',on);
     }
@@ -494,9 +594,9 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
     const filtered=mode!=='all'||filter.active;
     label($('.pm-listcount span'),lineRows.length+(filtered&&!best?' / '+m.rows.length:'')+(best?' 条推荐':' 条线路')+filter.suffix+(m.loading?' · 读取中':''));
     if(reset)lineStart=0;
-    const hash=JSON.stringify([m.dark,m.dest,m.s?.libraryClosed,m.s?.parallel,m.loading,m.busy,!!client.pinJob,query,sort,mode,source,data?.note,compare,lineRows.length,lineRows.slice(lineStart,lineStart+80).map(r=>[r.key,current(r),r.source,r.pinned,r.ms,best&&proof(evidence.get(r.key))])]);
+    const hash=JSON.stringify([m.dark,m.dest,m.s?.libraryClosed,m.s?.parallel,m.loading,m.busy,!!client.pinJob,m.s?.pinsSupported,query,sort,mode,source,data?.note,compare,lineRows.length,lineRows.slice(lineStart,lineStart+80).map(r=>cellStamp(r,false))]);
     if(hash===prevList&&!reset)return;prevList=hash;
-    const list=$('.pm-lines'),box=$('.pm-linesbox'),focused=document.activeElement.closest('.pm-listed');
+    const box=$('.pm-linesbox'),focused=document.activeElement.closest('.pm-listed');
     const focus=focused&&box.contains(focused)?{...document.activeElement.dataset,index:+focused.dataset.index}:null;
     let top=reset?0:list.scrollTop;
     if(focus&&!reset){
@@ -504,7 +604,8 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
       if(next>=0&&focus.index*lineStep>=top-lineStep&&focus.index*lineStep<top+list.clientHeight)
         top+=(next-focus.index)*lineStep;
     }
-    box.replaceChildren();box.classList.toggle('pm-ranged',!!lineRows.length);
+    if(!lineRows.length||!box.classList.contains('pm-ranged'))box.replaceChildren();
+    box.classList.toggle('pm-ranged',!!lineRows.length);
     box.style.height=lineRows.length?(lineRows.length*lineStep)+'px':'';
     if(!lineRows.length){
       const block=make('div','pm-empty'),symbol=make('div','pm-empty-symbol');
@@ -523,7 +624,8 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
       }
       box.append(block);
     }
-    list.scrollTop=top;appendLines();
+    if(!firstHeight)list.scrollTop=top;
+    appendLines(true,firstHeight);
     if(focus){
       const same=Array.from(box.querySelectorAll('button')).find(b=>b.dataset.key===focus.key&&b.dataset.act===focus.act);
       const fallback=box.querySelector('[data-index="'+Math.min(focus.index,lineRows.length-1)+'"] .pm-lineitem');
@@ -535,7 +637,7 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
     // The virtual list is unmounted when leaving Routes. Drop the old row
     // objects too, including the search index built for large subscriptions.
     if(view()!=='routes'&&prevList){
-      clearEvidence();lineRows=[];prevList=query='';lineStart=0;returnFilter=null;
+      clearEvidence();lineRows=[];prevList=query='';lineStart=0;returnFilter=null;nameOrder=null;
       if(overlay()!=='quick'){cached.clear();tokens.clear()}
     }
     if(cached.size>Math.max(100,model().rows.length*1.8)){cached.clear();tokens.clear()}
@@ -572,10 +674,11 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
     return true;
   }
   function release(){
+    nameOrder=null;previewStamp='';
     clearEvidence();cached.clear();tokens.clear();quickBox.replaceChildren();results=[];lineRows=[];returnFilter=null;previous=previousQuick=previousCard=prevList='';command.value='';pool.replaceChildren();preview.replaceChildren();$('.pm-map-card').replaceChildren();
   }
   function clearQuick(){
-    command.value='';focusKey=previousQuick=overId='';index=quickStart=0;results=[];
+    command.value='';focusKey=previousQuick=overId=previewStamp='';index=quickStart=0;results=[];
     if(view()!=='routes'||!query.trim()){tokens.clear();cached.clear()}
     quickBox.replaceChildren();pool.replaceChildren();preview.replaceChildren();command.removeAttribute('aria-activedescendant');
   }

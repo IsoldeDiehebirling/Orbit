@@ -10,7 +10,7 @@ window.PrismNetwork=function({chart,client,read,root,make,btn,icon,label,format,
   // A local link change invalidates latency estimates, not recorded byte counts.
   // Redraw from the bridge's existing evidence. Never initiate a network test here.
   let linkAt=0,latencyStamp='';
-  function linkChanged(){linkAt=Date.now();schedule?.('localLink')}
+  function linkChanged(){linkAt=Date.now();window.PrismDiagnostics?.linkChanged(linkAt);schedule?.('localLink')}
   window.addEventListener('offline',linkChanged);
   window.addEventListener('online',linkChanged);
   function since(s){

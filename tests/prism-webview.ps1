@@ -12,8 +12,8 @@ $root = Split-Path -Parent $PSScriptRoot
 if(!$AppDir){$AppDir = Join-Path $root 'build\bin5'}
 $bin = (Get-Item -LiteralPath $AppDir -Force).FullName
 $program = Join-Path $bin 'Orbit5.exe'
-if([Diagnostics.FileVersionInfo]::GetVersionInfo($program).FileVersion -ne '6.8.9.0'){
-    throw 'Build Orbit 6.8.9 before running the isolated WebView test.'
+if([Diagnostics.FileVersionInfo]::GetVersionInfo($program).FileVersion -ne '6.9.10.0'){
+    throw 'Build Orbit 6.9.10 before running the isolated WebView test.'
 }
 $work = Join-Path $root 'build\webviewQA'
 $run = Join-Path $work ('run-' + [guid]::NewGuid().ToString('N'))

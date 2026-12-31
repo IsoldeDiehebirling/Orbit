@@ -29,7 +29,7 @@ async function exercise(browser,options){
   };
   window.sleepTextures();
  });
- await p.goto('https://orbit.local/index.html?v=6.8.9');
+ await p.goto('https://orbit.local/index.html?v=6.9.10');
   await enterProfessional(p);
  const layer=p.locator('#earth .earth-wire');
  const state=async hidden=>p.evaluate(hidden=>sim.send({type:'windowState',hidden,lowMemory:hidden,maximized:false,compact:false,pinned:false,fullscreen:false}),hidden);

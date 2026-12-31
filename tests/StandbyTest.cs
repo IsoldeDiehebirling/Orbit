@@ -460,6 +460,93 @@ namespace Orbit
                 standby==null&&standbyDetail.Contains("备用 1"),"first valid candidate consumes authorization");
         }
 
+        private void SmartRecoveryChecks()
+        {
+            var a=Fake("Recovery","Primary","Backup");
+            store.Save(a);
+            options=new PlanOptions{Mode="rule",Dns="alidns"};
+            Interlocked.Exchange(ref smartAfter,0);
+            Start(store.Get(a.Id),false,active).GetAwaiter().GetResult();
+            var s=active;
+            var arm=Arm(a,null);arm.Add("smart",true);
+            var log=new List<string>();
+            int settle=0;
+            StandbyFixtureSettle=()=>settle++;
+            StandbyFixture=(engine,node,ct)=>{log.Add(node);return Task.FromResult(log.Count==1?0:2);};
+            Send(arm,text=>text.Contains("观察 2 秒"));
+            Verify(standby!=null&&!standby.Continuous&&standby.Smart,"single smart recovery grant");
+            var ours=new NativeTrace.Attempt{Rule="Match",Protocol="socks5",DefaultRevision=standby.Stamp};
+            Action burst=delegate{
+                s.Native.Trace.Record(false,ours,new TimeoutException());
+                s.Native.Trace.Record(false,ours,new IOException());
+            };
+            Action trigger=delegate{
+                standby.Since=Now()-1;burst();
+                CheckStandby(s);WaitStandby();
+            };
+            trigger();
+            Verify(log.SequenceEqual(new[]{"Primary","Primary"})&&settle==0&&standby.Review=="recovered"&&
+                standby.First==0&&standby.Second==2&&standby.Attempts==0&&standby.Transfers==0&&s.Selected=="Primary",
+                "short outage treated as recovery without touching reserves");
+            string json=new JavaScriptSerializer().Serialize(StandbySnapshot(s));
+            Verify(json.Contains("\"smartReview\":{\"kind\":\"recovered\"")&&json.Contains("\"first\":0")&&
+                json.Contains("\"second\":2")&&standby.Next>StandbyClock()&&standby.Next-StandbyClock()<=90000,
+                "bounded, anonymous primary evidence");
+            log.Clear();TryStandby();
+            burst();CheckStandby(s);WaitStandby();
+            Verify(log.Count==0&&standby.Review=="recovered","no manual or automatic probe while observing");
+            standby.Next=StandbyClock()-1;CheckStandby(s);CheckStandby(s);WaitStandby();
+            Verify(log.Count==0&&standby.Review==""&&standby.First==-1&&standby.Second==-1,
+                "old failures inside observation window do not retrigger");
+            StandbyFixture=(engine,node,ct)=>{log.Add(node);return Task.FromResult(1);};
+            trigger();
+            Verify(log.Count==1&&standby.Review=="partial"&&standby.First==1&&standby.Second==-1,
+                "single reachable site retains main and skips second round");
+            StandbyFixtureNetwork++;
+            json=new JavaScriptSerializer().Serialize(StandbySnapshot(s));
+            Verify(json.Contains("\"smartReview\":null")&&json.Contains("\"phase\":\"paused\"")&&
+                json.Contains("\"checkedAt\":0")&&!json.Contains("一个检测站点"),"stale evidence hidden before heartbeat");
+            CheckStandby(s);
+            Verify(standby.Review=="network"&&standby.First==-1&&standby.Second==-1&&standbyAt==0,
+                "network transition removes old evidence without lifting the hold");
+            Send(Op("stop"));
+            Verify(standby==null&&s.Selected=="Primary","stop overrides observation");
+            arm["smart"]="session";
+            Send(arm,text=>true);log.Clear();
+            StandbyFixture=(engine,node,ct)=>{log.Add(node);return Task.FromResult(2);};
+            trigger();
+            Verify(log.Count==1&&standby.Review=="healthy"&&standby.Transfers==0,"healthy first pair keeps switch budget");
+            Send(Op("stop"));
+            Send(arm,text=>true);log.Clear();
+            StandbyFixture=(engine,node,ct)=>{log.Add(node);return Task.FromResult(node=="Primary"?0:2);};
+            StandbyFixtureSettle=()=>{settle++;StandbyBeforeCommand("pick");};
+            trigger();
+            Verify(log.Count==2&&settle==1&&standby==null&&s.Selected=="Primary","manual pick wins during grace");
+            Send(arm,text=>true);log.Clear();
+            StandbyFixtureSettle=()=>{StandbyFixtureNetwork++;CancelPendingStandby();};
+            trigger();
+            Verify(log.Count==2&&standby!=null&&standby.Review==""&&standbyPhase=="paused"&&s.Selected=="Primary",
+                "network transition during grace cancels backup probes");
+            CheckStandby(s);Send(Op("stop"));
+            Send(arm,text=>true);log.Clear();
+            StandbyFixtureSettle=()=>s.Native.Trace.Record(false,ours,null);
+            trigger();
+            Verify(log.SequenceEqual(new[]{"Primary","Primary"})&&standby.Review=="uncertain"&&
+                standby.Transfers==0&&standby.Attempts==0&&s.Selected=="Primary",
+                "real flow during grace prevents unnecessary probes and switching");
+            long last=Now();
+            Verify(SpinWait.SpinUntil(()=>Now()>last,1000),"fresh timestamp for new fault");
+            standby.Next=StandbyClock()-1;CheckStandby(s);
+            log.Clear();
+            StandbyFixtureSettle=()=>s.Native.Trace.Record(false,new NativeTrace.Attempt{
+                Rule="Match",Protocol="socks5",DefaultRevision=ours.DefaultRevision+22},null);
+            trigger();
+            Verify(log.SequenceEqual(new[]{"Primary","Primary","Backup","Backup"})&&standby.Review==""&&
+                standby.Transfers==1&&s.Selected=="Backup"&&standbyPhase=="cooldown",
+                "fresh outage switches after grace, ignoring an unrelated selector success");
+            Send(Op("stop"));StandbyFixtureSettle=null;
+        }
+
         private void SmartSessionChecks()
         {
             var a=Fake("Session","Primary","Backup");
@@ -768,6 +855,7 @@ namespace Orbit
             ContinuousChecks();
             SmartChecks();
             DualSmartChecks();
+            SmartRecoveryChecks();
             SmartSessionChecks();
         }
         internal static int Main()

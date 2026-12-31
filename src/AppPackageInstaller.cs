@@ -61,7 +61,7 @@ namespace Orbit
         internal string Apply(AppUpdateFeed feed,string url,AppRelease release,Action<string,long> report,CancellationToken token)
         {
             if(release==null||!AppUpdateFeed.SupportedUpdate(release.Number))
-                throw new UpdateFailure("此安装包不适用于星轨 6。");
+                throw new UpdateFailure("此安装包不适用于当前版本。");
             CheckPrivileges();token.ThrowIfCancellationRequested();
             if(Installed(release))return "新版已安装，重新打开即可使用。";
             UpdateFiles.Folder(staging);
