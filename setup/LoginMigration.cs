@@ -40,6 +40,8 @@ namespace OrbitSetup
         internal const string Release530="FBEC6FDE067114C385299C718637896AAFC66BE30151B032D16A068591F9947F";
 
         internal const string Release630="D1831D858E201D5E425A62318551D91A1430285A71E92E6CC0650DF809F36E31";
+        internal const string Release709="2F874E6B972D975A748158E7FB0CADCB835184515915A77E2D6C191387D2F6DD";
+        internal const string Release6910="528CD22EA557EB381C2F2D8A87EC40FC117EF1352472A30989769248E68D13DE";
         internal const string Release699="597CBD82D1F678249622D3B58989AA18976B759497D3878DD8AC9AC1B0975A13";
         internal const string Release689="07C18A5802FE5A97E14F955CB310D429CEE0DE547C56168B613D33E5C7F3290F";
         internal const string Release6710="9D931E22A9E3013DBEA8017C718EE1DC02B4503B53349CD78FD50F9F7BDB11E8";
@@ -58,7 +60,7 @@ namespace OrbitSetup
 
         internal static IEnumerable<string> PreviousInstallations()
         {
-            foreach(string hash in new[]{Release699,Release689,Release6710,Release679,Release673,Release672,Release671,Release670,Release660,Release650,Release640,Release630,Release620,Release610,Release601,Release600,Release530,Release521,Release520,Release510,Release501})yield return PriorVersion(hash);
+            foreach(string hash in new[]{Release709,Release6910,Release699,Release689,Release6710,Release679,Release673,Release672,Release671,Release670,Release660,Release650,Release640,Release630,Release620,Release610,Release601,Release600,Release530,Release521,Release520,Release510,Release501})yield return PriorVersion(hash);
         }
 
         // Share the same closed list between the pre-metadata digest check
@@ -73,6 +75,8 @@ namespace OrbitSetup
                 case Release520:return "5.2.0";
                 case Release521:return "5.2.1";
                 case Release530:return "5.3.0";
+                case Release709:return "7.0.9";
+                case Release6910:return "6.9.10";
                 case Release699:return "6.9.9";
                 case Release689:return "6.8.9";
                 case Release6710:return "6.7.10";

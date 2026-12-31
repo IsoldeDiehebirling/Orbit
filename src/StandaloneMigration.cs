@@ -49,7 +49,7 @@ namespace Orbit
                 !Get(msg,"confirmed",false) || Get(msg,"epoch",-1)!=epoch || work!="importOrbit4" ||
                 !msg.TryGetValue("nativeMigration",out proof) || !Object.ReferenceEquals(proof,migrationStamp) ||
                 !FirstUseImportAllowed())
-                throw new FormatException("请在空白的星轨 6 主窗口确认从星轨 4 导入。");
+                throw new FormatException("请在空白的星轨 7 主窗口确认从星轨 4 导入。");
         }
 
         private async Task<string> ImportOrbit4(Map msg,bool auto)

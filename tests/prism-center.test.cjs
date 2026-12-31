@@ -26,7 +26,7 @@ const ready=async(p,extra={})=>{
     const s=qa.s,owned=s.lease==='owned',off=s.lease==='off';
     const state={checkedAt:Date.now(),running:s.running,port:s.port,listener:s.running,listenerKnown:s.running,lease:s.lease,stale:false,desktopOnly:false,
       proxyOn:!off,managed:false,autoDetect:false,pac:false,owner:owned?'orbit':off?'off':'verge',systemPort:owned?s.port:off?0:7897,
-      tun:!!s.tun?.active,login:'own',loginVersion:'6.9.10',vergeRunning:true,mihomoRunning:true,previousOwner:'verge',clientCount:6,
+      tun:!!s.tun?.active,login:'own',loginVersion:'7.1.9',vergeRunning:true,mihomoRunning:true,previousOwner:'verge',clientCount:6,
       previousPort:7897,previousSource:owned?'lease':'current',previousCount:12,previousNew:0,previousKept:12,...extra};
     qa.send({type:'independenceResult',ticket,state});
   },{ticket:request.ticket,extra});
@@ -280,7 +280,12 @@ async function paths(b){
   await find(p,'restore').click();ok(await p.locator('#clientDialog[open]').isVisible(),'recovery confirmation');
   eq((await calls(p,'recover')).length,0,'no automatic recovery');await p.keyboard.press('Escape');
   await set(p,{lease:'external',running:false,profileId:'',selected:'',port:0,trial:{canStart:false},profiles:[]});
-  await start(p);ok((await body(p)).includes('先添加一份配置'),'no configuration guidance');
+  // No empty connection menu in a fresh library. Diagnostics remain in Settings.
+  ok(!await p.locator('.pm-connect-options').isVisible(),'empty library has no secondary connect action');
+  await click(p,'settings');
+  await p.locator('.pm-screen .pa-scope[data-scope="network"]').click();
+  await p.locator('.pm-screen [data-act="center"]').click();
+  await ready(p);ok((await body(p)).includes('先添加一份配置'),'no configuration guidance');
   await find(p,'migrate').click();ok(await p.locator('dialog[open]:visible').count()===1,'migration opens existing wizard');
   eq((await calls(p,'start')).length,0,'no starts from preview');
   await end(p);

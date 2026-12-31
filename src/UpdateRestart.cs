@@ -38,6 +38,8 @@ namespace Orbit
         private readonly Version current;
         private PinnedImage image;
         private bool committed,disposed;
+        internal const string ResumeKey="ORBIT_UPDATE_PREVIOUS_OWNER";
+        internal bool PreviousOwner {private get;set;}
 
 #if ORBIT_UPDATE_RESTART_TEST
         private readonly string isolatedLocal;
@@ -64,7 +66,7 @@ namespace Orbit
             if(running==null || text==null || text.Length<5 || text.Length>17 ||
                !Regex.IsMatch(text,@"\A[1-9][0-9]{0,4}(?:\.(?:0|[1-9][0-9]{0,4})){2}\z",
                    RegexOptions.CultureInvariant) || !Version.TryParse(text+".0",out candidate) ||
-               candidate.Major<6 || candidate.Major>65534 || candidate.Minor>65534 || candidate.Build>65534 ||
+               candidate.Major<7 || candidate.Major>65534 || candidate.Minor>65534 || candidate.Build>65534 ||
                candidate.CompareTo(new Version(running.Major,running.Minor,Math.Max(0,running.Build),
                    Math.Max(0,running.Revision)))<=0) return null;
             return candidate;
@@ -103,6 +105,7 @@ namespace Orbit
 
         internal void Cancel()
         {
+            PreviousOwner=false;
             var old=image;
             image=null;
             committed=false;
@@ -112,6 +115,8 @@ namespace Orbit
         internal bool StartAfterRelease(Func<bool> guardsReleased)
         {
             if(!Committed)return false;
+            bool resume=PreviousOwner;
+            PreviousOwner=false;
             var target=image;
             image=null;
             committed=false;
@@ -119,6 +124,9 @@ namespace Orbit
                 try {
                     if(guardsReleased==null || !guardsReleased())return false;
                     var start=target.VerifiedStart();
+                    // Hint only. The target must still obtain the saved grant for its own verified login entry.
+                    if(resume)start.EnvironmentVariables[ResumeKey]="1";
+                    else start.EnvironmentVariables.Remove(ResumeKey);
 #if ORBIT_UPDATE_RESTART_TEST
                     return simulate(start);
 #else

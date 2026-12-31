@@ -88,18 +88,20 @@ namespace Orbit
                 capped.Select(r=>r.id).Distinct().Count()==capped.Length,"bounded overflow and stable IDs");
             using(var flow=LocalFlow("BROWSER.exe",false,true))flow.CountDatagram(500,501);
             check(ReadAppTraffic().Single(r=>r.id==app.id).directUp==591,"existing keys survive cap");
-            CountAppDial("BROWSER.exe",System.Diagnostics.Stopwatch.GetTimestamp(),new TimeoutException("never-send-password"));
-            CountAppDial("additional.exe",System.Diagnostics.Stopwatch.GetTimestamp(),new IOException("never-send.example"));
-            CountAppDial(@"C:\secret\bad.exe",System.Diagnostics.Stopwatch.GetTimestamp(),new System.Security.Authentication.AuthenticationException());
+            CountAppDial("BROWSER.exe",0,new TimeoutException("never-send-password"));
+            CountAppDial("additional.exe",0,new IOException("never-send.example"));
+            CountAppDial(@"C:\secret\bad.exe",0,new System.Security.Authentication.AuthenticationException());
             check(ReadAppTraffic().Single(r=>r.id==app.id).dials.timeout==1&&app.dials.timeout==0,"quality names merge and snapshots do not alias");
             check(ReadAppTraffic().Single(r=>r.id==0).dials.tls==1&&ReadAppTraffic().Single(r=>r.id==1).dials.other==1,"quality obeys privacy and name budget");
+            CountAppDial("BROWSER.exe",System.Diagnostics.Stopwatch.Frequency/2,null);
+            check(ReadAppTraffic().Single(r=>r.id==app.id).dials.successMs==500,"dial timing excludes attribution metadata");
             CheckAppTotals(check);
         }
         internal void ExerciseFailures(Action<bool,string> check)
         {
             Parallel.For(0,500,i=>{
-                CountAppDial("OnlyAttempts.exe",System.Diagnostics.Stopwatch.GetTimestamp(),new SocketException((int)SocketError.HostNotFound));
-                CountAppDial("OnlyAttempts.exe",System.Diagnostics.Stopwatch.GetTimestamp(),new SocketException((int)SocketError.ConnectionRefused));
+                CountAppDial("OnlyAttempts.exe",0,new SocketException((int)SocketError.HostNotFound));
+                CountAppDial("OnlyAttempts.exe",0,new SocketException((int)SocketError.ConnectionRefused));
             });
             var row=ReadAppTraffic().Single();
             check(row.dials.dns==500&&row.dials.unreachable==500&&row.dials.opened==0&&row.dials.successMs==0&&row.dials.last<=AppClock,

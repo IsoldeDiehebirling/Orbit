@@ -142,7 +142,7 @@ async function run(browser,width,height,theme,full){
     }),[]);
   };
   try{
-    await page.goto('https://orbit.local/index.html?v=6.9.10');await enterProfessional(page);
+    await page.goto('https://orbit.local/index.html?v=7.1.9');await enterProfessional(page);
     await page.waitForSelector('.client-idle #launchHero');
     await page.waitForFunction(()=>document.querySelector('#earth')?.dataset.ready);
     const startup=await page.evaluate(()=>sample.queue.slice(0,sample.queue.findIndex(m=>m.type==='ready')+1));

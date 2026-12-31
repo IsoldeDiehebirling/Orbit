@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Text;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
@@ -24,6 +25,7 @@ namespace Orbit
         internal void FreezePage(bool value){}
         internal bool HostOnly { get { return true; } }
         internal bool CanSleep { get { return true; } }
+        internal bool OwnedBeforeUpdate { get { return false; } }
         internal bool CanObserve { get { return true; } }
         internal bool LibraryAccessible { get { return false; } }
         internal string CurrentLease{get{return "off";}}
@@ -313,6 +315,35 @@ namespace Orbit
             foreach (object stale in new object[]{null,false,true,new object(),first,0,-1,(long)current,current.ToString()})
                 Assert(!idle.Accept(stale));
             Assert(idle.Accept(current) && idle.Accepted && idle.Token==current && idle.Offer()==0);
+            int attempts=0,pauses=0;
+            Func<Task> pause=()=>Task.FromResult(++pauses);
+            Func<Task<bool>> decline=()=>{attempts++;return Task.FromResult(false);};
+            Assert(idle.Suspend(current,()=>Task.FromResult(++attempts==1),()=>true,pause).Result);
+            Assert(attempts==1 && pauses==0);
+            Assert(idle.Suspend(current,()=>Task.FromResult(++attempts==3),()=>true,pause).Result);
+            Assert(attempts==3 && pauses==1);
+            Assert(!idle.Suspend(current,decline,()=>true,pause).Result);
+            Assert(attempts==5 && pauses==2);
+            bool eligible=true;
+            Assert(!idle.Suspend(current,decline,()=>eligible,()=>{
+                eligible=false;return pause();
+            }).Result);
+            Assert(attempts==6 && pauses==3);
+            Assert(!idle.Suspend(current,decline,()=>false,pause).Result);
+            Assert(!idle.Suspend(first,decline,()=>true,pause).Result);
+            Assert(attempts==6 && pauses==3);
+            Assert(!idle.Suspend(current,decline,()=>true,()=>{
+                Assert(idle.Reset());
+                current=idle.Offer();
+                Assert(idle.Accept(current));
+                return pause();
+            }).Result);
+            Assert(attempts==7 && pauses==4);
+            // A successful reply after a wake must reach Resume in the caller.
+            Assert(idle.Suspend(current,()=>Task.FromResult(idle.Reset()),()=>true,pause).Result);
+            Assert(!idle.Accepted && pauses==4);
+            current=idle.Offer();
+            Assert(idle.Accept(current));
             Assert(!idle.Accept(current) && idle.Reset() && idle.Token==0 && !idle.Accepted && !idle.Reset());
             for(int cycle=0;cycle<24;cycle++)
             {
@@ -471,7 +502,7 @@ namespace Orbit
             string data=new JavaScriptSerializer().Serialize(ShellBridge.ParallelState(9));
             Assert(data.Contains("\"parallel\":true") && data.Contains("\"sequence\":9") &&
                 data.Contains("\"profiles\":[]") && data.Contains("\"lease\":\"parallel\""));
-            Assert(data.Contains("\"version\":\"6.9.10\"") && data.Contains("\"running\":false") &&
+            Assert(data.Contains("\"version\":\"7.1.9\"") && data.Contains("\"running\":false") &&
                 data.Contains("\"canImportOrbit4\":false") && data.Contains("\"port\":0"));
         }
 

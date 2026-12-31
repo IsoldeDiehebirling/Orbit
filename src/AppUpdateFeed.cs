@@ -98,14 +98,15 @@ namespace Orbit
     {
         private const string OfficialRoot = "https://raw.githubusercontent.com/IsoldeDiehebirling/Orbit/updates/";
         internal const string StableUrl = OfficialRoot+"stable/latest.json";
-        internal const string PriorStableUrl = OfficialRoot+"stable6/latest.json";
-        internal const string PriorSevenUrl = OfficialRoot+"stable7/latest.json";
+        internal const string PreviousStableUrl = OfficialRoot+"stable6/latest.json";
         internal readonly string DefaultUrl;
         internal const int MaximumManifest = 65536;
         internal const long MaximumPackage = 512L*1024*1024;
         private readonly string local, key;
-        // Storage also authenticates retained 5.x packages. A verified archive
+        // Storage also authenticates retained 5.x and 6.x packages. A verified archive
         // is not necessarily eligible for installation by this client.
+        // Components use the Windows assembly-version range. New major versions
+        // retain the same signed schema, product identity and installation protocol.
         private static readonly Regex VersionText = new Regex(@"\A[1-9][0-9]{0,4}(?:\.(?:0|[1-9][0-9]{0,4})){2}\z",RegexOptions.CultureInvariant);
         private static readonly Regex HashText = new Regex(@"^[A-F0-9]{64}\z",RegexOptions.CultureInvariant);
         internal AppUpdateFeed(string folder,string keyXml) : this(folder,keyXml,"") {}
@@ -123,10 +124,6 @@ namespace Orbit
                         "Orbit5Updates","stable7"),reader.ReadToEnd().Trim(),StableUrl);
             }
         }
-        internal static string Migrate(string url)
-        {
-            return url==PriorStableUrl||url==PriorSevenUrl||url==OfficialRoot+"stable5/latest.json"?StableUrl:url;
-        }
         internal static string Normalize(string input)
         {
             if (input==null || input.Length>1024)throw BadAddress();
@@ -142,6 +139,10 @@ namespace Orbit
             if(!address.EndsWith("/latest.json",StringComparison.Ordinal))
                 address=address.TrimEnd('/')+"/latest.json";
             if(address.Length>1024)throw BadAddress();
+            // Upgrade only exact official aliases. Third-party feeds and the
+            // historical on-disk stable7 directory keep their original identity.
+            if(address==PreviousStableUrl || address==OfficialRoot+"stable7/latest.json" ||
+                address==OfficialRoot+"stable5/latest.json")return StableUrl;
             return address;
         }
         private static UpdateFailure BadAddress(){return new UpdateFailure("请输入 HTTPS 发布目录或 latest.json 地址，地址中不能包含账户、参数或片段。");}
@@ -153,7 +154,7 @@ namespace Orbit
         }
         internal static bool SupportedUpdate(string text)
         {
-            return ValidVersion(text)&&new Version(text).Major>=6;
+            return ValidVersion(text)&&new Version(text).Major>=7;
         }
         private static void Need(bool ok){if(!ok)throw new InvalidDataException();}
         private static Dictionary<string,object> Object(byte[] bytes,string names)
@@ -229,7 +230,7 @@ namespace Orbit
                 string path=Path.Combine(local,release==null?"latest.json":release.FileName);
                 UpdateFiles.LocalPath(path);
                 if(!File.Exists(path))throw new UpdateFailure(release==null?
-                    "本机尚无新版清单。可在「更新来源」选「使用 GitHub 官方源」，再点「保存并检查」。":"本机找不到对应的安装包，请重新检查更新。");
+                    "本机还没有发布清单。可以在更新来源中设置发布地址。":"本机找不到对应的安装包，请重新检查更新。");
                 using(var input=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read))
                     Pump(input,input.Length,output,expected,progress,token);
                 return;

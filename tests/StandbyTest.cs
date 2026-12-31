@@ -578,10 +578,32 @@ namespace Orbit
                 "bounded session reviewed before consent");
             Send(arm(),accept);
             Verify(standby.Smart&&standby.Continuous&&standby.Transfers==0&&log.Count==0,"explicit smart session opt in");
+            StandbyFixture=(engine,node,ct)=>{
+                if(node=="Backup"){StandbyFixtureNetwork++;standbyRun.Source.Cancel();}
+                return Task.FromResult(0);
+            };
+            TryStandby();
+            Verify(standby.Attempts==0&&standby.Transfers==0&&s.Selected=="Primary",
+                "timeout racing a network change never spends a grant");
+            CheckStandby(s);standby.Next=0;
+            StandbyFixture=(engine,node,ct)=>{
+                log.Add(node);
+                if(node=="Other")standby.Next=StandbyClock()-1;
+                return Task.FromResult(0);
+            };
             TryStandby();TryStandby();
-            Verify(standby.Attempts==1&&log.Count==4,"manual retries cannot bypass session debounce");
-            for(int i=0;i<2;i++){standby.Next=0;TryStandby();}
-            Verify(standby==null&&log.Count==12&&standbyDetail.Contains("三次")&&s.Selected=="Primary",
+            Verify(standby.Attempts==1&&log.Count==4&&standby.Next>StandbyClock(),
+                "slow failed checks renew session debounce from completion");
+            StandbyFixture=(engine,node,ct)=>{
+                log.Add(node);
+                if(node=="Backup")standbyRun.Source.Cancel();
+                return Task.FromResult(0);
+            };
+            standby.Next=0;TryStandby();TryStandby();
+            Verify(standby.Attempts==2&&standbyDetail.Contains("超时")&&log.Count==7,
+                "backup timeout consumes a single attempt and blocks repeated probes");
+            standby.Next=0;TryStandby();
+            Verify(standby==null&&log.Count==10&&standbyDetail.Contains("三次")&&s.Selected=="Primary",
                 "three failed rounds exhaust the grant");
             log.Clear();Send(arm(),accept);
             StandbyFixture=(engine,node,ct)=>{log.Add(node);return Task.FromResult(node=="Other"?2:0);};

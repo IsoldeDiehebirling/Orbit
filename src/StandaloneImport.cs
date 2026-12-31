@@ -132,6 +132,23 @@ namespace Orbit
             p.Choices=next;
         }
 
+        // A provider can rotate endpoints in place. If the prior parameters
+        // are still present under another label, following the old label
+        // silently would be ambiguous. Compare in memory without serializing.
+        private static bool Reassigned(NodeList before,int from,NodeList after,int to)
+        {
+            var same=new ProfileParser.SameNode();
+            var copy=new Map(before.Proxies[from],StringComparer.OrdinalIgnoreCase);
+            copy["name"]=after.Names[to];
+            if(same.Equals(copy,after.Proxies[to]))return false;
+            for(int i=0;i<after.Names.Length;i++) {
+                if(i==to)continue;
+                copy["name"]=after.Names[i];
+                if(same.Equals(copy,after.Proxies[i]))return true;
+            }
+            return false;
+        }
+
         // A valid node count alone is insufficient. The live engine can still
         // be using an older revision, including a UDP-capable automatic exit.
         private static void CheckRefreshPath(NodeList original,string[] route,Dictionary<string,string> pending,
@@ -150,6 +167,8 @@ namespace Orbit
                 int next=Array.IndexOf(after.Names,target);
                 if(next<0 || (!String.IsNullOrEmpty(after.Unavailable[next]) && String.IsNullOrEmpty(original.Unavailable[prior])))
                     throw new ReviewRequired("当前线路在新版本中不可用，请手动检查更新。");
+                if(Reassigned(original,prior,after,next))
+                    throw new ReviewRequired("同名线路已变更，原线路出现在其他名称下。请手动检查更新。");
 #if ORBIT_NATIVE
                 if(original.DatagramReady[prior] && !after.DatagramReady[next])
                     throw new ReviewRequired("更新后当前线路将不再支持 UDP，请手动检查更新。");
@@ -300,16 +319,27 @@ namespace Orbit
                                 CheckRefreshPath(live.Nodes,live.Nodes.Route(live.Nodes.Routes.Fallback,live.Choices,live.Automatic,live.Observed),
                                     live.NextNames,diff,list);
                         }
-                        if(String.IsNullOrEmpty(p.Selected))p.Selected=previousList.Initial;
                     }
+                    if(String.IsNullOrEmpty(p.Selected))p.Selected=previousList.Initial;
                     try { CarryChoices(p,previousList,list,diff,notes); }
                     catch (FormatException error) {
                         if (auto) throw new ReviewRequired(error.Message);
                         throw;
                     }
                     if (p.Selected.Length!=0 && p.Selected!=list.Initial) list=new NodeList(p);
-                    if (auto && !previousRoute.Select(n=>Carry(n,diff)).SequenceEqual(list.Route(list.Initial,p.Choices,false)))
+                    var candidateRoute=list.Route(list.Initial,p.Choices,false);
+                    if (auto && !previousRoute.Select(n=>Carry(n,diff)).SequenceEqual(candidateRoute))
                         throw new ReviewRequired("默认线路会发生变化，请手动检查更新。");
+                    if(!auto) {
+                        int prior=Array.IndexOf(previousList.Names,previousRoute.LastOrDefault());
+                        int next=Array.IndexOf(list.Names,candidateRoute.LastOrDefault());
+                        if(prior>=0 && next>=0) {
+                            if(String.IsNullOrEmpty(previousList.Unavailable[prior]) && !String.IsNullOrEmpty(list.Unavailable[next]))
+                                throw new ReviewRequired("更新后已选线路不再受支持。已保留原配置，请先改选其他线路，或另存一份订阅。");
+                            if(Carry(previousList.Names[prior],diff)==list.Names[next] && Reassigned(previousList,prior,list,next))
+                                notes.Insert(0,"原线路仍在其他名称下。确认更新后，将采用预览中所选线路的新参数。");
+                        }
+                    }
                 }
             }
             p.Selected=list.Initial;

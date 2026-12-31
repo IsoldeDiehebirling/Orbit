@@ -32,7 +32,7 @@ function host(opts){
     if(!s.running)return;
     const rr=rows[+s.profileId.slice(-1)],r=rr.find(n=>n.name===s.selected)||rr[0],Node=r.name;
     const Regions=Array.from(new Set(rr.slice(0,8).map(r=>r.code))).map(Code=>({Code,Error:'',Nodes:rr.slice(0,8).filter(n=>n.code===Code).map(n=>({Name:n.name,Selected:n===r,Delay:n.delay,CanSelect:true,At:'/Date('+t+')/'}))}));
-    const data={Node,GlobalSelection:Node,Mode:s.mode,Error:'',Version:'6.9.10',MixedPort:17897,Regions,Tun:false,ActiveDelay:r.delay};
+    const data={Node,GlobalSelection:Node,Mode:s.mode,Error:'',Version:'7.1.9',MixedPort:17897,Regions,Tun:false,ActiveDelay:r.delay};
     send({type:'snapshot',epoch:s.epoch,generation:++gen,port:17897,enabled:true,route:{Kind:'Local',Port:17897},data});
     send({type:'probe',generation:gen,probe:{Port:17897,Status:'Up',Detail:'正常',Milliseconds:100}});
     if(!opts.unlocated)send({type:'exit',generation:gen,result:{Valid:true,City:r.city,Lat:r.lat,Lon:r.lon,Country:r.code}});

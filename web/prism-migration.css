@@ -3,7 +3,7 @@
  & .pm-route-actions .xm-start{display:none}
  @container (min-width:370px) and (max-width:445px){
    & .pm-window[data-layout=split] .pm-overview .pm-caption .pm-route-actions:has(.xm-start:not([hidden])){gap:8px}
-   & .pm-window[data-layout=split] .pm-overview .pm-caption .pm-route-actions:has(.xm-start:not([hidden])) button:is(.pm-route-change,.pm-center-entry,.xm-start){font-size:14px;padding-inline:9px;gap:4px}
+   & .pm-window[data-layout=split] .pm-overview .pm-caption .pm-route-actions:has(.xm-start:not([hidden])) button:is(.pm-center-entry,.xm-start){font-size:14px;padding-inline:9px;gap:4px}
  }
  @container (min-width:370px){
    & .pm-window[data-layout=split] .pm-route-actions .xm-start:not([hidden]){display:inline-flex;gap:7px;padding:0 13px;height:clamp(44px,5.45vh,51px);border-radius:15px;

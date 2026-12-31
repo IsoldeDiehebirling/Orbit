@@ -26,7 +26,7 @@ namespace Orbit
                 if (!String.Equals(Path.GetFileName(directory),"Orbit5",StringComparison.OrdinalIgnoreCase) ||
                     profiles.Count!=0 || previous.Count!=0 || fingerprint!="" ||
                     File.Exists(file) || Directory.Exists(file))
-                    throw Error("星轨 6 已有配置库，请使用备份导入。");
+                    throw Error("星轨 7 已有配置库，请使用备份导入。");
                 return Path.Combine(Path.GetDirectoryName(directory),"Orbit4");
             }
         }

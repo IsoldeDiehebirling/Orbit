@@ -41,7 +41,7 @@ namespace Orbit
             AppUpdateFeed channel,AppPackageInstaller setup,Func<DateTime> clock,string version)
         {
             this.publish=publish;this.restart=restart;feed=channel;installer=setup;now=clock;current=version;
-            stateFile=Path.Combine(dataRoot,"SoftwareUpdate","stateBridge.json");
+            stateFile=Path.Combine(dataRoot,"SoftwareUpdate","state7.json");
             Load();
         }
         private static string Day(DateTime at){return at.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);}
@@ -59,34 +59,35 @@ namespace Orbit
         {
             try
             {
-                // Retain old clients' caches for rollback. A new major may
-                // already be available on the same day the bridge was offered.
+                // Keep all predecessor files intact for rollback. Migrate only the
+                // source, preferring the bridge over 6.x and 5.x.
                 bool migrate=!File.Exists(stateFile);
                 string path=stateFile;
                 if(migrate){
-                    var folder=Path.GetDirectoryName(stateFile);
-                    path=Path.Combine(folder,"state6.json");
+                    string folder=Path.GetDirectoryName(stateFile);
+                    path=Path.Combine(folder,"stateBridge.json");
+                    if(!File.Exists(path))path=Path.Combine(folder,"state6.json");
                     if(!File.Exists(path))path=Path.Combine(folder,"state.json");
                 }
                 // An existing empty URL is the user's local channel. Only a
                 // fresh profile with no previous preference takes the default.
                 if(!File.Exists(path)){url=feed.DefaultUrl;return;}
                 var row=json.DeserializeObject(UpdateFiles.Utf8.GetString(UpdateFiles.Read(path,150000))) as Dictionary<string,object>;
-                url=AppUpdateFeed.Normalize(Value(row,"url"));
-                if(url!=AppUpdateFeed.Migrate(url)){
-                    url=AppUpdateFeed.StableUrl;
-                    return;
-                }
+                string savedUrl=Value(row,"url");
+                url=AppUpdateFeed.Normalize(savedUrl);
                 if(migrate)return;
+                // An old 7.x check must not suppress the first unified-channel
+                // refresh. Keep the verified high-water mark across this move.
+                bool moved=url==AppUpdateFeed.StableUrl&&url!=savedUrl;
                 DateTime when;
-                if(DateTime.TryParseExact(Value(row,"shown"),"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out when))
+                if(!moved&&DateTime.TryParseExact(Value(row,"shown"),"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out when))
                     shown=Day(when);
                 string manifest=Value(row,"manifest");
                 if(String.IsNullOrEmpty(manifest))return;
                 var cached=feed.Verify(Convert.FromBase64String(manifest));
-                if(!AppUpdateFeed.SupportedUpdate(cached.Number)){shown="";return;}
+                if(!AppUpdateFeed.SupportedUpdate(cached.Number)||new Version(cached.Number)<new Version(current)){shown="";return;}
                 latest=cached;
-                if(DateTime.TryParseExact(Value(row,"lastChecked"),"yyyy-MM-dd HH:mm",CultureInfo.InvariantCulture,DateTimeStyles.None,out when) &&
+                if(!moved&&DateTime.TryParseExact(Value(row,"lastChecked"),"yyyy-MM-dd HH:mm",CultureInfo.InvariantCulture,DateTimeStyles.None,out when) &&
                     when<=now())lastChecked=Stamp(when);
                 ready=installer!=null&&Newer&&installer.Installed(latest);
                 RestorePhase();
@@ -155,7 +156,7 @@ namespace Orbit
             if(!Approved(data))return;
             if(action=="source"&&Value(data,"url")!=null)
             {
-                try {Check(AppUpdateFeed.Migrate(AppUpdateFeed.Normalize(Value(data,"url"))),false,true);}
+                try {Check(AppUpdateFeed.Normalize(Value(data,"url")),false,true);}
                 catch(UpdateFailure e){Fail("source",e,"更新来源无效。");}
                 return;
             }
@@ -194,7 +195,9 @@ namespace Orbit
                 if(disposed)return;
                 token.ThrowIfCancellationRequested();
                 if(!AppUpdateFeed.SupportedUpdate(release.Number))
-                    throw new UpdateFailure("这个来源提供的是星轨 5。请在「更新来源」中选择新版发布目录。");
+                    throw new UpdateFailure("这个来源提供的是星轨 "+release.Number+"。请选择官方稳定版或兼容的更新源。");
+                if(new Version(release.Number)<new Version(current))
+                    throw new UpdateFailure("更新来源的版本低于当前版本，已停止更新。");
                 if(latest!=null)
                 {
                     int difference=new Version(release.Number).CompareTo(new Version(latest.Number));

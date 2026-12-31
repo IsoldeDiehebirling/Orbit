@@ -91,6 +91,10 @@ namespace Orbit
                     token.ThrowIfCancellationRequested();
                     report("installing",release.Size);
                     int code=Deploy(file,false);
+                    if(code==3)throw new UpdateFailure("安装包校验失败，请重新检查更新。");
+                    if(code==20)throw new UpdateFailure("磁盘空间不足。请释放系统盘空间后重试。");
+                    if(code==21)throw new UpdateFailure("安装文件被占用。请退出占用该文件的程序后重试。");
+                    if(code==22)throw new UpdateFailure("同版本目录的现有文件与安装包不一致，已保留。请先检查该目录。");
                     if(code==5)throw new UpdateFailure("安装目录不可写，请检查当前账户的权限。");
                     if(code!=0&&code!=10&&code!=11&&code!=12)
                         throw new UpdateFailure("无法安装新版，请检查磁盘空间和安装目录后重试。");

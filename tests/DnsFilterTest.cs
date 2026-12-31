@@ -145,13 +145,30 @@ namespace Orbit
                 Refused(()=>bridge.Answer(1,"example.org",None).GetAwaiter().GetResult());
                 Refused(()=>bridge.ClaimLiteral(ip));
             }
-            foreach(string bad in new[]{"127.0.0.1","0.0.0.0","100.64.1.9","192.168.2.1","10.0.0.1","172.31.10.8","198.18.0.1",
+            foreach(string bad in new[]{"127.0.0.1","0.0.0.0","100.64.1.9","168.63.129.16","192.168.2.1","10.0.0.1","172.31.10.8","198.18.0.1",
                 "198.19.0.2","224.0.0.1","169.254.1.2","192.0.2.4","fd00::1","2606:4700::1%2","2001:db8::2","2002::1",
                 "::1","::ffff:1.1.1.1","fe80::1","64:ff9b::1","ff02::1"}){
                 using(var b=new DnsFilterBridge(policy,Key(),true,(name,t)=>Task.FromResult(
                     new[]{IPAddress.Parse("1.1.1.1"),IPAddress.Parse(bad)}),()=>true,None)){
                     Refused(()=>b.Answer(1,"example.org",None).GetAwaiter().GetResult());
                     Need(b.ClaimLiteral(IPAddress.Parse("1.1.1.1"))==null,"partial pin");
+                }
+            }
+            foreach(bool ipv6 in new[]{false,true}){
+                byte kind=ipv6?(byte)28:(byte)1;
+                var first=IPAddress.Parse(ipv6?"2606:4700:4700::1111":"1.1.1.1");
+                var second=IPAddress.Parse(ipv6?"2606:4700:4700::1001":"1.0.0.1");
+                var third=IPAddress.Parse(ipv6?"2620:fe::fe":"9.9.9.9");
+                var other=IPAddress.Parse(ipv6?"8.8.8.8":"2001:4860:4860::8888");
+                var candidates=new[]{first,second,other};
+                using(var b=new DnsFilterBridge(policy,Key(),true,(n,t)=>Task.FromResult(candidates),()=>true,None)){
+                    Need(b.Answer(kind,"example.org",None).Result.SequenceEqual(first.GetAddressBytes()),"initial DNS selection");
+                    candidates=new[]{other,second,first};
+                    Need(b.Answer(kind,"example.org",None).Result.SequenceEqual(first.GetAddressBytes()),"rotation retains pin");
+                    Need(b.Answer(kind,"two.example.org",None).Result.SequenceEqual(second.GetAddressBytes()),"spare still unclaimed");
+                    candidates=new[]{other,second,third};
+                    Need(b.Answer(kind,"example.org",None).Result.SequenceEqual(third.GetAddressBytes()),"retired address not replayed");
+                    Need(b.ClaimLiteral(first)=="example.org"&&b.ClaimLiteral(second)=="two.example.org","existing ownership stable");
                 }
             }
             using(var b=new DnsFilterBridge(policy,Key(),false,Fixed,()=>true,None)){
@@ -172,6 +189,24 @@ namespace Orbit
             closed.Dispose();
             Refused(()=>waiting.GetAwaiter().GetResult());
             Refused(()=>closed.Answer(0,"",None).GetAwaiter().GetResult());
+            // Simulate an upstream that ignores cancellation and reports a
+            // stale answer even after switching physical networks.
+            foreach(bool stopSession in new[]{false,true}){
+                var stale=new TaskCompletionSource<IPAddress[]>();
+                using(var cancel=new CancellationTokenSource())
+                using(var b=new DnsFilterBridge(policy,Key(),true,(name,ct)=>
+                    name=="example.org"?stale.Task:Fixed(name,ct),()=>true,None)){
+                    var pending=b.Answer(28,"example.org",cancel.Token);
+                    if(stopSession)b.Dispose();else cancel.Cancel();
+                    Need(Task.WaitAny(new Task[]{pending},1500)==0&&pending.IsCanceled,"abandoned AAAA lookup");
+                    if(stopSession)stale.SetException(new IOException());
+                    else{
+                        stale.SetResult(Fixed("example.org",None).Result);
+                        var reply=b.Answer(28,"two.example.org",None).Result;
+                        Need(reply.Length==16&&b.ClaimLiteral(new IPAddress(reply))=="two.example.org","late DNS pin");
+                    }
+                }
+            }
         }
 
         private static void Fixture()

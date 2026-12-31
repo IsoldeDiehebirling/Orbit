@@ -96,7 +96,7 @@ namespace Orbit
             Check(System.Text.Encoding.ASCII.GetString((byte[])typeof(WindowsDesktop).GetField("Salt",flags).GetValue(null))=="Orbit5.Desktop.v1",
                 "desktop settings isolated from version 4");
             Check(WindowsDesktop.ValidExe(@"C:\Program Files\星轨 5\Orbit5.exe"),"local path");
-            Check(WindowsDesktop.ValidExe(@"C:\Users\Test\AppData\Local\Programs\Orbit5-6.9.10\Orbit5.exe"),"per-user installer path");
+            Check(WindowsDesktop.ValidExe(@"C:\Users\Test\AppData\Local\Programs\Orbit5-7.1.9\Orbit5.exe"),"per-user installer path");
             foreach(var name in new[]{"",null,@"\\host\share\Orbit5.exe",@"\\?\C:\Orbit5.exe",@"C:Orbit5.exe",
                 @"C:\test\Orbit3.exe",@"C:\Program Files\星轨 4\Orbit4.exe",@"C:\portable\Orbit4.exe",
                 @"C:\Orbit5.exe:Other",@"C:\portable\..\Orbit5.exe",
@@ -567,6 +567,27 @@ namespace Orbit
                 Check(reads==3&&c.lease.acquisitions==1&&c.active.Requests==1,
                     "unchanged scheduled refresh may finish before a single guarded handoff");
             }
+            foreach(string outcome in new[]{"ready","replaced","revoked","new network","proxy"}){
+                int reads=0;
+                var c=new StandaloneController();
+                bool grant=true;
+                c.LoginUplink=()=>{
+                    if(++reads<=20)return "";
+                    if(reads==22){c.busy=1;c.work="refreshProfile";}
+                    if(reads==23){
+                        c.work="";c.busy=0;
+                        if(outcome=="replaced")c.active.Updated=true;
+                        if(outcome=="revoked")grant=false;
+                        if(outcome=="new network")c.networkGeneration++;
+                        if(outcome=="proxy")c.lease.changes++;
+                    }
+                    return "wifi";
+                };
+                int expected=outcome=="ready"?1:0;
+                c.ResumeProxy(expected==1,true,()=>grant);
+                Check(reads==23&&c.loginWaitMs==35400&&c.lease.acquisitions==expected&&
+                    c.active.Requests==expected,"last DHCP confirmation races scheduled refresh "+outcome);
+            }
             foreach(string confirmation in new[]{"wifi","wired","",null}){
                 int reads=0;
                 var c=new StandaloneController();
@@ -574,6 +595,28 @@ namespace Orbit
                 c.ResumeProxy(confirmation=="wifi",true);
                 Check(reads==22&&c.loginWaitMs==34700&&c.lease.acquisitions==(confirmation=="wifi"?1:0)&&
                     c.active.Requests==c.lease.acquisitions,"last scheduled address gets exactly one local confirmation");
+            }
+            foreach(string change in new[]{"stable","generation","tunnel","changed","lost","settings","grant"}){
+                int reads=0;
+                bool grant=true;
+                var c=new StandaloneController();
+                c.LoginUplink=()=>{
+                    if(++reads<20)return "";
+                    if(reads==20)return "provisional";
+                    if(reads==22){
+                        if(change=="generation")c.networkGeneration++;
+                        if(change=="tunnel")return null;
+                        if(change=="changed")return "wired";
+                        if(change=="lost")return "";
+                        if(change=="settings")c.lease.changes++;
+                        if(change=="grant")grant=false;
+                    }
+                    return "wifi";
+                };
+                c.ResumeProxy(change=="stable",true,()=>grant);
+                int expected=change=="stable"?1:0;
+                Check(reads==22&&c.loginWaitMs==33400&&c.probes==2*expected&&c.active.Requests==expected&&
+                    c.lease.acquisitions==expected,"DHCP replaces tentative address at login boundary "+change);
             }
             foreach(string mode in new[]{"global","rule"}){
                 int reads=0;

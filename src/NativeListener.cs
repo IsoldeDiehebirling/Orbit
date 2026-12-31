@@ -301,7 +301,10 @@ namespace Orbit
         {
             private readonly Stream stream;
             private readonly Peer peer;
-            private readonly byte[] buffer=new byte[16384];
+            private byte[] buffer=new byte[4096];
+            // Only sustained, unframed relay traffic can borrow a larger working set.
+            // Bound both directions together across all listeners. No cross-flow data reuse.
+            private static readonly SemaphoreSlim bulk=new SemaphoreSlim(64,64);
             private int start,end;
             internal Input(Stream stream,Peer peer) { this.stream=stream; this.peer=peer; }
 #if ORBIT_LAN
@@ -350,16 +353,43 @@ namespace Orbit
             }
             internal async Task Pump(Stream target,long remaining)
             {
-                while (remaining!=0) {
-                    if (start==end && !await Fill().ConfigureAwait(false)) {
-                        if (remaining>0) throw new EndOfStreamException();
-                        return;
+                byte[] small=null;
+                int untilBulk=32768,window=Environment.TickCount,last=window,bytes=0;
+                try {
+                    while (remaining!=0) {
+                        if (start==end && !await Fill().ConfigureAwait(false)) {
+                            if (remaining>0) throw new EndOfStreamException();
+                            return;
+                        }
+                        int n=remaining<0 ? end-start : (int)Math.Min(end-start,remaining);
+                        await target.WriteAsync(buffer,start,n,peer.Token).ConfigureAwait(false);
+                        peer.Progress();
+                        start+=n;
+                        if (remaining>0) remaining-=n;
+                        if(remaining>=0)continue;
+                        // A long-lived chat or heartbeat should not reserve 64 KiB simply
+                        // because its cumulative transfer eventually passes the threshold.
+                        // Resize only after the previous write finished and the input is empty.
+                        int now=Environment.TickCount;
+                        if(unchecked((uint)(now-window))>=2000U){
+                            if(small!=null && (bytes<32768 || unchecked((uint)(now-last))>=2000U)){
+                                buffer=small;small=null;start=end=0;bulk.Release();
+                            }
+                            window=now;bytes=0;untilBulk=32768;
+                        }
+                        last=now;
+                        if(bytes<32768)bytes+=n;
+                        if(small==null && (untilBulk-=n)<=0){
+                            // Every pending byte has been written before replacing the array.
+                            if(bulk.Wait(0)){
+                                small=buffer;
+                                buffer=new byte[65536];
+                                start=end=0;window=now;bytes=0;
+                            }else untilBulk=262144;
+                        }
                     }
-                    int n=remaining<0 ? end-start : (int)Math.Min(end-start,remaining);
-                    await target.WriteAsync(buffer,start,n,peer.Token).ConfigureAwait(false);
-                    peer.Progress();
-                    start+=n;
-                    if (remaining>0) remaining-=n;
+                } finally {
+                    if(small!=null){buffer=small;start=end=0;bulk.Release();}
                 }
             }
         }

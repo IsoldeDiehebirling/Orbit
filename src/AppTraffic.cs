@@ -94,10 +94,10 @@ namespace Orbit
                 lock(this)return (AppDials)MemberwiseClone();
             }
         }
-        partial void CountAppDial(string app,long began,Exception error)
+        partial void CountAppDial(string app,long elapsedTicks,Exception error)
         {
             try {
-                long duration=(long)Math.Max(0,Math.Min(3600000,1000.0*(Stopwatch.GetTimestamp()-began)/Stopwatch.Frequency));
+                long duration=(long)Math.Max(0,Math.Min(3600000,1000.0*elapsedTicks/Stopwatch.Frequency));
                 var kind=NativeTrace.Classify(error);
                 var q=appLedger.Resolve(app).Quality;
                 lock(q){

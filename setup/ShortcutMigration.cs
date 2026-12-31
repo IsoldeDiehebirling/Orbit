@@ -193,7 +193,7 @@ namespace OrbitSetup
             return SetFileInformationByHandle(stream.SafeFileHandle,4,ref remove,1);
         }
 
-        private static readonly string[] Predecessors={"6.9.9","6.8.9","6.7.10"};
+        private static readonly string[] Predecessors={"7.0.9","6.9.10","6.9.9","6.8.9","6.7.10"};
 
         private static string BackupRoot(string directory)
         {

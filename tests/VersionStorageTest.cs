@@ -44,7 +44,7 @@ namespace Orbit
     }
     internal sealed class StorageFixture : IDisposable
     {
-        internal const string Current="6.9.10", Previous="5.3.0", Older="5.2.1", Oldest="5.0.1";
+        internal const string Current="7.1.9", Previous="5.3.0", Older="5.2.1", Oldest="5.0.1";
         internal readonly string[] Known={Previous,Older,Oldest};
         internal readonly string Root;
         internal string Desktop,Alternate="",Login="",Running="",Busy="",LastLaunch="",OldStage,RecentStage,StageWithUserFile;
@@ -57,12 +57,12 @@ namespace Orbit
         private readonly HashSet<string> generated=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> directories=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         internal string Stable {get{return Path.Combine(Root,"Orbit5Updates","stable");}}
-        internal string Stable6 {get{return Path.Combine(Root,"Orbit5Updates","stable6");}}
+        internal string Stable7 {get{return Path.Combine(Root,"Orbit5Updates","stable7");}}
         internal string Staging {get{return Path.Combine(Root,"Orbit5","SoftwareUpdate","staging");}}
         internal string Channel {get{return Path.Combine(Stable,"latest.json");}}
-        internal string Channel6 {get{return Path.Combine(Stable6,"latest.json");}}
+        internal string Channel7 {get{return Path.Combine(Stable7,"latest.json");}}
         internal static string Setup(string v){return "Orbit-"+v+"-Setup-x64.exe";}
-        internal string Archive(string v){return Path.Combine(v.StartsWith("6.",StringComparison.Ordinal)?Stable6:Stable,Setup(v));}
+        internal string Archive(string v){return Path.Combine(new Version(v).Major>=7?Stable7:v.StartsWith("6.",StringComparison.Ordinal)?Path.Combine(Root,"Orbit5Updates","stable6"):Stable,Setup(v));}
         internal string Home(string v){return Path.Combine(Root,"Programs","Orbit5-"+v);}
         internal string App(string v){return Path.Combine(Home(v),"Orbit5.exe");}
         internal string Helper(string v){return Path.Combine(Home(v),"Uninstall.exe");}
@@ -132,9 +132,9 @@ namespace Orbit
                 Install(v);
                 Write(Archive(v),Package(v));
             }
-            Install("5.1.2");Install("6.9.12");
+            Install("5.1.2");Install("7.1.11");
             Write(Channel,Text("valid "+Previous));
-            Write(Channel6,Text("valid "+Current));
+            Write(Channel7,Text("valid "+Current));
             OldStage=Stage(Older,48);RecentStage=Stage(Oldest,1);
             StageWithUserFile=Stage(Older,48);
             Write(Path.Combine(Path.GetDirectoryName(StageWithUserFile),"notes.txt"),Text("User file"));
@@ -142,6 +142,7 @@ namespace Orbit
             Write(Path.Combine(Root,"Downloads",Setup(Older)),Package(Older));
             Write(Path.Combine(Root,"Orbit5","SoftwareUpdate","state.json"),Text("state"));
             Write(Path.Combine(Root,"Orbit5","SoftwareUpdate","state6.json"),Text("state6"));
+            Write(Path.Combine(Root,"Orbit5","SoftwareUpdate","state7.json"),Text("state7"));
             Write(Path.Combine(Root,"Orbit5Shortcuts","Previous","星轨 5.3.0 · 澄境 backup.lnk"),Text("backup"));
             Write(Path.Combine(Root,"Orbit5","history","local.log"),Text("local"));
             Write(Path.Combine(Root,"Orbit5","profile"),Text("profile"));
@@ -156,7 +157,7 @@ namespace Orbit
         internal AppRelease Authenticate(byte[] b)
         {
             if(Entered!=null){Entered.Set();if(!Resume.WaitOne(6000))throw new TimeoutException();}
-            string v=new[]{Current,Previous,Older,"6.9.12","6.9.11"}.Single(x=>Text("valid "+x).SequenceEqual(b));
+            string v=new[]{Current,Previous,Older,"6.9.9","6.9.10","7.0.9","10.0.0","7.1.11","7.1.10"}.Single(x=>Text("valid "+x).SequenceEqual(b));
             return new AppRelease{Number=v,FileName=Setup(v),Size=Package(v).Length,Hash=Hash(Package(v))};
         }
         internal void RecordLaunch(string path)
@@ -185,9 +186,10 @@ namespace Orbit
                 Path.Combine(Stable,"personal.txt"),Path.Combine(Root,"Downloads",Setup(Older)),
                 Path.Combine(Root,"Orbit5","SoftwareUpdate","state.json"),
                 Path.Combine(Root,"Orbit5","SoftwareUpdate","state6.json"),
+                Path.Combine(Root,"Orbit5","SoftwareUpdate","state7.json"),
                 Path.Combine(Root,"Orbit5Shortcuts","Previous","星轨 5.3.0 · 澄境 backup.lnk"),
                 Path.Combine(Root,"Orbit5","history","local.log"),Path.Combine(Root,"Orbit5","profile"),
-                App(Current),App(Previous),App(Older),App(Oldest),Helper(Oldest),Channel,Channel6};
+                App(Current),App(Previous),App(Older),App(Oldest),Helper(Oldest),Channel,Channel7};
             foreach(var path in files)VersionStorageTest.Check(File.Exists(path),"unselected data preserved");
         }
         public void Dispose()
@@ -267,7 +269,7 @@ namespace Orbit
                 Check((bool)Row(data,Current)["verified"]&&!(bool)Row(data,Current)["canUninstall"],"current immutable");
                 Check((bool)Row(data,Previous)["previous"]&&(bool)Row(data,Previous)["canUninstall"],"last rollback");
                 Check((bool)Row(data,Older)["canUninstall"]&&!(bool)Row(data,Older)["previous"],"older permitted");
-                Check((string)Row(data,"5.1.2")["reason"]=="unknown"&&(string)Row(data,"6.9.12")["reason"]=="newer","invalid versions locked");
+                Check((string)Row(data,"5.1.2")["reason"]=="unknown"&&(string)Row(data,"7.1.11")["reason"]=="newer","invalid versions locked");
                 foreach(var version in f.Known.Concat(new[]{Current})){
                     var bytes=Directory.GetFiles(f.Home(version),"*",SearchOption.AllDirectories).Sum(x=>new FileInfo(x).Length);
                     Check(Size(Row(data,version))==bytes,"actual file lengths");
@@ -330,10 +332,11 @@ namespace Orbit
         private static void Families()
         {
             using(var f=new StorageFixture()){
-                foreach(var v in new[]{"5.0.0","5.1.0","5.2.0","4.3.0","7.0.0","6.00.0","6.65535.0"})f.Install(v);
+                foreach(var v in new[]{"5.0.0","5.1.0","5.2.0","4.3.0","8.0.0","6.00.0","6.65535.0"})f.Install(v);
                 var m=new VersionStorage(f,false,Current,"5.1.0","5.2.0");
                 var data=Scan(m);
-                Check(Rows(data).Count()==9,"only canonical Orbit5 and Orbit6 version numbers");
+                Check(Rows(data).Count()==10,"only canonical Orbit versions");
+                Check((string)Row(data,"8.0.0")["reason"]=="newer"&&!(bool)Row(data,"8.0.0")["canUninstall"],"next major never selected for removal");
                 Check(!(bool)Row(data,"5.0.0")["verified"]&&!(bool)Row(data,"5.0.0")["canUninstall"],
                     "portable 5.0.0 cannot acquire uninstall rights");
                 foreach(string v in new[]{"5.0.1","5.1.0","5.2.0","5.2.1","5.3.0"})
@@ -401,7 +404,7 @@ namespace Orbit
         {
             using(var f=new StorageFixture()){
                 var m=f.Manager;
-                foreach(var version in new[]{Current,Previous,"5.1.2","6.9.12"}){
+                foreach(var version in new[]{Current,Previous,"5.1.2","7.1.11"}){
                     var denied=Action(Scan(m),version);
                     Check(m.Confirmation(denied)=="","native default protection");
                     Run(m,denied,"protected");
@@ -553,8 +556,52 @@ namespace Orbit
         private static void Channels()
         {
             using(var f=new StorageFixture()){
+                const string bridge="6.9.10",legacy="6.9.9",future="10.0.0";
+                foreach(string v in new[]{bridge,legacy,future}){
+                    f.Install(v);f.Write(f.Archive(v),f.Package(v));
+                }
+                f.Write(Path.Combine(Path.GetDirectoryName(f.Archive(bridge)),"latest.json"),StorageFixture.Text("valid "+bridge));
+                f.Write(f.Channel7,StorageFixture.Text("valid "+future));
+                var stage=f.Stage(future,72);
+                var m=new VersionStorage(f,false,Current,bridge,legacy);
+                var data=Scan(m);
+                Check((bool)Row(data,bridge)["previous"]&&!(bool)Row(data,legacy)["previous"],"6.9.10 bridge is nearest rollback");
+                Check((string)Row(data,future)["reason"]=="newer"&&!(bool)Row(data,future)["canUninstall"],"future major stays protected");
+                Check(((object[])Cache(data)["channels"]).SequenceEqual(new[]{future,bridge,Previous}),"stable7 can serve a future major");
+                Run(m,Action(data),"ok");
+                Check(File.Exists(stage)&&File.Exists(f.Archive(future))&&File.Exists(f.App(future)),"future package and installation untouched");
+                Check(File.Exists(f.Archive(bridge))&&File.Exists(f.App(bridge))&&File.Exists(f.Helper(bridge)),"bridge rollback untouched");
+                Check(!File.Exists(f.Archive(legacy)),"verified old 6.x archive cleaned");
+            }
+            using(var f=new StorageFixture()){
+                const string prior="7.0.9",legacy="6.9.9";
+                foreach(string v in new[]{prior,legacy}){
+                    f.Install(v);f.Write(f.Archive(v),f.Package(v));
+                }
+                f.Write(Path.Combine(Path.GetDirectoryName(f.Archive(legacy)),"latest.json"),StorageFixture.Text("valid "+legacy));
+                var m=new VersionStorage(f,false,Current,prior,legacy);
+                var data=Scan(m);
+                Check((bool)Row(data,prior)["previous"]&&!(bool)Row(data,legacy)["previous"],"7.0.9 is the nearest verified rollback");
+                Run(m,Action(data),"ok");
+                foreach(string v in new[]{prior,legacy})
+                    Check(File.Exists(f.Archive(v))&&File.Exists(f.App(v))&&File.Exists(f.Helper(v)),"protected fallback and channel survive cleanup "+v);
+            }
+            using(var f=new StorageFixture()){
+                const string prior="6.9.9";
+                f.Install(prior);
+                string archive=f.Archive(prior),channel=Path.Combine(Path.GetDirectoryName(archive),"latest.json");
+                f.Write(archive,f.Package(prior));
+                f.Write(channel,StorageFixture.Text("valid "+prior));
+                var m=new VersionStorage(f,false,Current,prior);
+                var data=Scan(m);
+                Check((bool)Row(data,prior)["previous"]&&!(bool)Row(data,Previous)["previous"],"verified 6.9.9 protected after 7.x migration");
+                Check(((object[])Cache(data)["channels"]).SequenceEqual(new[]{Current,prior,Previous}),"separate 7.x, 6.x and 5.x signed heads");
+                Run(m,Action(data),"ok");
+                Check(File.Exists(archive)&&File.Exists(f.App(prior))&&File.Exists(f.Helper(prior)),"6.9.9 fallback survives cleanup");
+            }
+            using(var f=new StorageFixture()){
                 var m=f.Manager;
-                var foreign=Path.Combine(f.Stable6,StorageFixture.Setup(Older));
+                var foreign=Path.Combine(f.Stable7,StorageFixture.Setup(Older));
                 f.Write(foreign,f.Package(Older));
                 var data=Scan(m);
                 Check(Size(Cache(data),"archived")==2,"wrong generation package never selected twice");
@@ -562,15 +609,15 @@ namespace Orbit
                 f.Write(f.Channel,StorageFixture.Text("valid "+Current));
                 data=Scan(m);
                 Check(((object[])Cache(data)["channels"]).SequenceEqual(new[]{Current})&&Size(Cache(data))==0,
-                    "valid 6.x envelope cannot authorize cleaning 5.x");
+                    "valid 7.x envelope cannot authorize cleaning 5.x");
                 Check(((object[])Cache(data)["unavailable"]).SequenceEqual(new object[]{5}),"5.x unavailable reason");
                 Run(m,Action(data),"empty");
                 f.Write(f.Channel,StorageFixture.Text("valid "+Previous));
-                f.Write(f.Channel6,StorageFixture.Text("valid "+Older));
+                f.Write(f.Channel7,StorageFixture.Text("valid "+Older));
                 data=Scan(m);
                 Check(((object[])Cache(data)["channels"]).SequenceEqual(new[]{Previous})&&Size(Cache(data),"archived")==2,
-                    "wrong 6.x channel leaves independent verified 5.x channel available");
-                Check(((object[])Cache(data)["unavailable"]).SequenceEqual(new object[]{6}),"6.x unavailable reason");
+                    "wrong 7.x channel leaves independent verified 5.x channel available");
+                Check(((object[])Cache(data)["unavailable"]).SequenceEqual(new object[]{7}),"7.x unavailable reason");
                 Run(m,Action(data),"ok");
                 Check(File.Exists(foreign)&&File.Exists(Path.Combine(f.Stable,StorageFixture.Setup(Current))),
                     "foreign installers never touched");
@@ -590,30 +637,30 @@ namespace Orbit
             using(var f=new StorageFixture()){
                 // In a later build the last installed rollback and BOTH
                 // signed channel heads can be three separate versions.
-                const string build="6.9.13",prior="6.9.12",live="6.9.11";
+                const string build="7.1.12",prior="7.1.11",live="7.1.10";
                 foreach(string v in new[]{build,prior,live}){
                     f.Install(v);f.Write(f.Archive(v),f.Package(v));
                 }
                 f.Desktop=f.App(build);
-                f.Write(f.Channel6,StorageFixture.Text("valid "+live));
+                f.Write(f.Channel7,StorageFixture.Text("valid "+live));
                 string liveStage=f.Stage(live,48),priorStage=f.Stage(prior,48),oldLive=f.Stage(Previous,48),outdated=f.Stage(Current,48);
                 var m=new VersionStorage(f,false,build,prior,live,Current);
                 var data=Scan(m);
-                Check((bool)Row(data,prior)["previous"]&&!(bool)Row(data,Previous)["previous"],"independent 6.x rollback");
+                Check((bool)Row(data,prior)["previous"]&&!(bool)Row(data,Previous)["previous"],"independent 7.x rollback");
                 Check(((object[])Cache(data)["channels"]).SequenceEqual(new[]{live,Previous}),"two signed channel heads");
                 Check(((object[])Cache(data)["versions"]).SequenceEqual(new[]{Current,Older,Oldest}),"cross-channel selection");
                 Check(Size(Cache(data),"archived")==3&&Size(Cache(data),"staged")==2,"both generations measured");
                 string notice=m.Confirmation(Action(data));
                 Check(notice.Contains(live)&&notice.Contains(prior)&&notice.Contains(Previous),"native prompt states all protections");
-                f.Write(f.Channel6,StorageFixture.Text("valid "+Current));
+                f.Write(f.Channel7,StorageFixture.Text("valid "+Current));
                 Run(m,Action(data),"changed");
-                Check(File.Exists(outdated)&&File.Exists(f.Archive(Older)),"a changed 6.x channel aborts the entire confirmed selection");
-                f.Write(f.Channel6,StorageFixture.Text("valid "+live));
+                Check(File.Exists(outdated)&&File.Exists(f.Archive(Older)),"a changed 7.x channel aborts the entire confirmed selection");
+                f.Write(f.Channel7,StorageFixture.Text("valid "+live));
                 Run(m,Action(Scan(m)),"ok");
                 Check(!File.Exists(outdated)&&!File.Exists(f.Archive(Current))&&!File.Exists(f.Archive(Older)),
                     "obsolete verified package removed in each channel");
                 foreach(string protectedFile in new[]{f.Archive(build),f.Archive(prior),f.Archive(live),f.Archive(Previous),
-                    liveStage,priorStage,oldLive,f.App(Current),f.App(Older),f.Channel,f.Channel6})
+                    liveStage,priorStage,oldLive,f.App(Current),f.App(Older),f.Channel,f.Channel7})
                     Check(File.Exists(protectedFile),"retained protected installation, channel and download");
             }
         }

@@ -51,14 +51,14 @@ function New-OrbitSampleBatch([string]$Folder,[string]$Version,[string]$PublicXm
     $zip=Join-Path $batch $archive
     $setup="Orbit-$Version-Setup-x64.exe"
     $full=Join-Path $batch $setup
-    New-OrbitSampleBinary $app $Version 'ORBIT 6' @("/resource:$PublicXml,Orbit.PublisherPublic.xml")
+    New-OrbitSampleBinary $app $Version 'ORBIT 7' @("/resource:$PublicXml,Orbit.PublisherPublic.xml")
     Write-OrbitFixture (Join-Path $run '读我.md') ("本批次仅用于离线测试。"+$Folder)
     Write-OrbitSampleList $run @('Orbit5.exe','读我.md')
     [IO.Compression.ZipFile]::CreateFromDirectory($run,$zip,[IO.Compression.CompressionLevel]::Optimal,$false,[Text.Encoding]::UTF8)
     $tag=Join-Path $sandbox 'fixture-tag.txt'
     Write-OrbitFixture $tag (Get-OrbitFileDigest $zip)
     $stub=Join-Path $batch 'Orbit5Setup.exe'
-    $binaryVersion=if($ForeignSetup){'6.0.9'}else{$Version}
+    $binaryVersion=if($ForeignSetup){'7.0.9'}else{$Version}
     New-OrbitSampleBinary $stub $binaryVersion "星轨 $Version · 澄境" @("/resource:$zip,Orbit.Payload","/resource:$tag,Orbit.Digest")
     [IO.File]::Move($stub,$full)
     Write-OrbitSampleList $batch @($archive,$setup)
@@ -136,16 +136,18 @@ try {
     Assert-OrbitRefusal {New-OrbitPublisherIdentity (Join-Path $sandbox 'new-key') $testPublic} '公钥已存在' '已存在'
     Assert-OrbitCase ((Get-OrbitFileDigest $testPublic) -ceq $pubHash -and (Get-OrbitFileDigest $blob) -ceq $keyHash) '密钥未变化'
     New-OrbitTestReader
-    foreach($invalidVersion in @('5.3.0','7.0.0','6.0.01','6.0.65535','6.65535.0','6.0.0.0','6.0.0-beta')){
-        Assert-OrbitRefusal {Confirm-OrbitVersion $invalidVersion} '拒绝不适用的版本' '星轨 6 正式版本'
+    foreach($invalidVersion in @('5.3.0','6.9.9','6.9.10','07.0.0','65535.0.0','100000.0.0','7.0.01','7.0.65535','7.65535.0','7.0.0.0','7.0.0-beta')){
+        Assert-OrbitRefusal {Confirm-OrbitVersion $invalidVersion} '拒绝不适用的版本' '星轨 7 正式版本'
     }
-    $one=New-OrbitSampleBatch 'first' '6.0.0' $testPublic
-    $two=New-OrbitSampleBatch 'next' '6.0.1' $testPublic
-    $wrong=New-OrbitSampleBatch 'wrong' '6.0.1' $otherPublic
-    $mismatch=New-OrbitSampleBatch 'wrong-version' '6.0.1' $testPublic -ForeignSetup
-    $conflict=New-OrbitSampleBatch 'rebuild' '6.0.0' $testPublic
+    $one=New-OrbitSampleBatch 'first' '7.0.0' $testPublic
+    $two=New-OrbitSampleBatch 'next' '7.0.1' $testPublic
+    $wrong=New-OrbitSampleBatch 'wrong' '7.0.1' $otherPublic
+    $mismatch=New-OrbitSampleBatch 'wrong-version' '7.0.1' $testPublic -ForeignSetup
+    $conflict=New-OrbitSampleBatch 'rebuild' '7.0.0' $testPublic
     $legacyDir=Join-Path $sandbox 'Orbit5Updates\stable'
     Assert-OrbitRefusal {Invoke-OrbitSample $one -To $legacyDir} '为星轨 5 保留原频道' '保留给星轨 5'
+    $priorDir=Join-Path $sandbox 'Orbit5Updates\stable6'
+    Assert-OrbitRefusal {Invoke-OrbitSample $one -To $priorDir} '为星轨 6 保留原频道' '星轨 6'
     Assert-OrbitCase (![IO.Directory]::Exists($legacyDir)) '旧频道没有写入'
     $mixedDir=Join-Path $sandbox 'mixed-channel'
     [void][IO.Directory]::CreateDirectory($mixedDir)
@@ -158,7 +160,7 @@ try {
     $firstBytes=[IO.File]::ReadAllBytes($manifest)
     $firstDigest=Get-OrbitFileDigest $manifest
     $firstSetup=Get-OrbitFileDigest $sent.Package
-    Assert-OrbitCase ($sent.Version -ceq '6.0.0' -and !$sent.ManifestReused -and $firstBytes[0] -eq 123) '首个版本、无 BOM'
+    Assert-OrbitCase ($sent.Version -ceq '7.0.0' -and !$sent.ManifestReused -and $firstBytes[0] -eq 123) '首个版本、无 BOM'
     Assert-OrbitCase ($sent.AppSha256 -ceq (Get-OrbitFileDigest $one.App) -and $sent.SetupSha256 -ceq $firstSetup) '摘要与发布的文件一致'
     Assert-OrbitCase ((Get-ChildItem -LiteralPath $channel -Force).Count -eq 2) '频道无临时数据'
     Test-OrbitActualReader $one
@@ -172,21 +174,21 @@ try {
     Assert-OrbitRefusal {Invoke-OrbitSample $one -To $testPrivate} '拒绝发布到密钥目录' '独立'
     $bad=Join-Path $sandbox 'test-notes.json'
     foreach($sampleJson in @(
-        '{"version":"6.0.0","title":"不同标题","notes":["不同内容"]}',
+        '{"version":"7.0.0","title":"不同标题","notes":["不同内容"]}',
         '{"version":"5.0.0","title":"版本过低","notes":["旧版"]}',
         '{"version":"5.3.0","title":"旧频道","notes":["旧版"]}',
-        '{"version":"7.0.0","title":"其他系列","notes":["错误"]}',
-        '{"version":"6.0.01","title":"版本无效","notes":["错误"]}',
-        '{"version":"6.0.1","title":"多余键","notes":["错误"],"file":"wrong.exe"}',
-        '{"version":"6.0.1","title":"重复键","title":"标题","notes":["错误"]}',
-        '{"version":"6.0.1","title":"无内容","notes":[]}',
-        '{"version":"6.0.1","title":"空行","notes":[" "]}',
-        '{"version":"6.0.1","title":"多行","notes":["两\n行"]}',
-        '{"version":"6.0.1","title":"格式","notes":["一","二","三","四","五","六","七"]}',
-        '{"version":"6.0.1","title":"wrong","notes":["错误"]}',
-        '{"version":"6.0.1","title":"错误类型","notes":[false]}',
-        ('{"version":"6.0.1","title":"'+('长'*49)+'","notes":["错误"]}'),
-        ('{"version":"6.0.1","title":"错误","notes":["'+('长'*101)+'"]}'))){
+        '{"version":"8.0.0","title":"其他系列","notes":["错误"]}',
+        '{"version":"7.0.01","title":"版本无效","notes":["错误"]}',
+        '{"version":"7.0.1","title":"多余键","notes":["错误"],"file":"wrong.exe"}',
+        '{"version":"7.0.1","title":"重复键","title":"标题","notes":["错误"]}',
+        '{"version":"7.0.1","title":"无内容","notes":[]}',
+        '{"version":"7.0.1","title":"空行","notes":[" "]}',
+        '{"version":"7.0.1","title":"多行","notes":["两\n行"]}',
+        '{"version":"7.0.1","title":"格式","notes":["一","二","三","四","五","六","七"]}',
+        '{"version":"7.0.1","title":"wrong","notes":["错误"]}',
+        '{"version":"7.0.1","title":"错误类型","notes":[false]}',
+        ('{"version":"7.0.1","title":"'+('长'*49)+'","notes":["错误"]}'),
+        ('{"version":"7.0.1","title":"错误","notes":["'+('长'*101)+'"]}'))){
         Write-OrbitFixture $bad $sampleJson
         if($sampleJson.Contains('不同标题')){
             Assert-OrbitRefusal {Invoke-OrbitSample $one -Notes $bad} '同版本不同说明' '冲突'
@@ -232,11 +234,18 @@ try {
     Assert-OrbitCase ((Get-OrbitFileDigest $manifest) -ceq $firstDigest -and (Get-OrbitFileDigest $newPath) -ceq (Get-OrbitFileDigest $two.Setup)) '先放包，后换清单'
     Assert-OrbitCase ((Get-ChildItem -LiteralPath $channel -Force).Count -eq 3) '中断后无锁文件和临时文件'
     $sentNext=Invoke-OrbitSample $two
-    Assert-OrbitCase ($sentNext.Version -ceq '6.0.1' -and !$sentNext.ManifestReused) '支持中断后重试'
+    Assert-OrbitCase ($sentNext.Version -ceq '7.0.1' -and !$sentNext.ManifestReused) '支持中断后重试'
     Test-OrbitActualReader $two
     $nextDigest=Get-OrbitFileDigest $manifest
     Assert-OrbitRefusal {Invoke-OrbitSample $one} '拒绝降级' '更高版本'
     Assert-OrbitCase ((Get-OrbitFileDigest $sent.Package) -ceq $firstSetup -and (Get-OrbitFileDigest $manifest) -ceq $nextDigest) '回退被拒后文件不变'
+    foreach($number in '8.0.0','10.2.3','65534.65534.65534'){
+        $future=New-OrbitSampleBatch ('future-'+$number) $number $testPublic
+        $published=Invoke-OrbitSample $future
+        Assert-OrbitCase ($published.Version -ceq $number) '跨代发布成功'
+        Test-OrbitActualReader $future
+        Assert-OrbitRefusal {Invoke-OrbitSample $two} '跨代禁止回退' '更高版本'
+    }
 }finally{
     $env:TEMP=$priorTemp
     $env:TMP=$priorTmp

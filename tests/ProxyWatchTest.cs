@@ -160,6 +160,19 @@ namespace Orbit
             var r=new Case();r.Flip();
             int seen=0;
             Check(!r.ticket.Repair(()=>++seen<2)&&r.h.Writes==1,"lost authority");
+            foreach(string change in new[]{"journal","effective","script","lease"}){
+                r=new Case();r.Flip();seen=0;
+                Check(!r.ticket.Repair(()=>{
+                    if(++seen==2){
+                        if(change=="journal")r.h.Records.Stored[0]^=1;
+                        if(change=="effective")r.h.Effective="changed.example:80";
+                        if(change=="script")r.h.HasScript=true;
+                        if(change=="lease")Check(!r.lease.Owned,"disabled lease was observed");
+                    }
+                    return true;
+                })&&seen==2&&r.h.Writes==1&&r.h.Notices==1&&!r.ticket.Repair(()=>true),
+                    "last authority callback cannot hide drift "+change);
+            }
             r=new Case();r.Flip();r.h.FailedNotices=1;
             Check(!r.ticket.Repair(()=>true)&&!r.ticket.Repair(()=>true)&&r.h.Writes==2,"notification failure not retried");
             r=new Case();r.Flip();var h2=r.h;

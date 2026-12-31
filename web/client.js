@@ -220,6 +220,30 @@ const OrbitClient = (() => {
       });
       for(const b of document.querySelectorAll('[data-client-mode]'))b.onclick=()=>this.changeMode(b.dataset.clientMode);
       for(const b of document.querySelectorAll('[data-source]'))b.onclick=()=>this.importTab(b.dataset.source);
+      // Work only with text pasted into this visible field. Never inspect the clipboard in the background.
+      const address=$('importUrl');
+      const editingUrl=()=>this.dialog.open&&this.panel==='clImport'&&this.source==='remote'&&!this.inFlight&&!address.disabled;
+      address.addEventListener('paste',e=>{
+        if(!editingUrl()||e.defaultPrevented||!e.clipboardData)return;
+        const text=e.clipboardData.getData('text/plain');
+        // Password inputs otherwise join lines and silently truncate long addresses.
+        const remaining=address.maxLength-address.value.length+(address.selectionEnd-address.selectionStart);
+        if(!/[\r\n]/.test(text)&&text.length<=remaining)return;
+        e.preventDefault();
+        const value=text.trim();
+        if(!value||/[\r\n]/.test(value)||value.length>remaining){
+          this.error(value.length>remaining?'订阅地址过长，请检查链接是否完整。':'请只粘贴一个订阅地址。多条节点请用「粘贴配置」。','importUrl');
+          // The old address is masked. Don't submit it if the replacement failed.
+          address.select();$('clAccept').disabled=true;return;
+        }
+        address.setRangeText(value,address.selectionStart,address.selectionEnd,'end');this.error('');
+      });
+      address.addEventListener('keydown',e=>{
+        if(e.key!=='Enter'||e.defaultPrevented||e.isComposing||e.keyCode===229||e.repeat||
+          e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||!editingUrl()||document.hidden||!this.visible||
+          !this.state||this.state.busy||this.state.parallel||this.state.libraryClosed||this.state.fault||this.state.runtimeMissing)return;
+        e.preventDefault();$('clAccept').click();
+      });
       link('revokeSources',()=>{
         const p=this.profile;
         if(!p?.sourceCount||p.id!==this.editId||p.revision!==this.editRevision)return this.error('配置已更新，请重新打开管理窗口。');
@@ -238,6 +262,8 @@ const OrbitClient = (() => {
       link('skipPrev',()=>this.skipRows(this.skipOffset-10));link('skipNext',()=>this.skipRows(this.skipOffset+10));
       $('skipPage').onchange=()=>this.skipRows(Number($('skipPage').value));
       link('clAccept',()=>this.submit());link('previewRule',()=>this.preview());
+      const join=el('button','cl-cta','添加并连接');join.id='clJoin';join.type='button';join.hidden=true;
+      join.onclick=()=>{if(!join.hidden&&!join.disabled)this.submit(true)};$('clAccept').after(join);
       $('previewHost').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();this.preview()}};
       for(const id of ['previewHost','clientRules','ruleProcess','rulePort','ruleNetwork','clientRoutes']){
         $(id).oninput=()=>{this.previewRequest=0;this.probedGroup='';$('ruleGroup').hidden=true;put('ruleOutput','');if(id==='clientRoutes')this.routeDescription();this.ruleLink?.probe(null)};
@@ -407,16 +433,28 @@ const OrbitClient = (() => {
             if(!m.cancelled)this.record(m.message);
             return true;
           }
+          if(m.action==='commitImport'&&this.callback?.requestId&&m.requestId!==this.callback.requestId)return true;
           if(m.ok&&m.action==='commitImport'){
+            const join=this.callback?.join;
             this.id=m.id;this.key='';
             const home=this.firstRun&&this.dialog.open&&this.inFlight==='commitImport'&&
               !this.state.running&&this.state.profiles?.some(p=>p.id===m.id);
             this.navigate(home?'overview':'profiles');this.draw();
-            if(home)m={...m,message:'配置已添加。可点「切换线路」选择节点，再确认连接。'};
+            if(home){
+              m={...m,message:'已添加。点击线路名可切换节点。'};
+              if(join&&join.ticket===m.id&&join.requestId===m.requestId){
+                const profile=this.profile;
+                m={...m,message:'订阅已添加。'};
+                // The host emits its new profile list before the commit receipt.
+                // Do not carry a launch intent into another dialog, session or revision.
+                queueMicrotask(()=>this.firstConnect?.start(join,profile));
+              }
+            }
           }
           if(this.dialog.open&&this.inFlight===m.action){
             const next=m.ok&&m.action==='archiveProxy'?this.callback?.afterArchive:null;
             this.inFlight='';
+            if(m.action==='commitImport'&&this.callback){this.callback.join=null;$('clJoin').disabled=false;}
             if(m.ok||m.action==='retireLocal')this.close();else{
               this.error(m.message);
               if(m.action==='takeover'&&this.handoff){
@@ -492,6 +530,8 @@ const OrbitClient = (() => {
           (state.epoch===last?.epoch&&Number.isSafeInteger(state.sequence)&&Number.isSafeInteger(last?.sequence)&&state.sequence<=last.sequence))return;
       const changed=!last||last.epoch!==state.epoch||last.running!==state.running||last.profileId!==state.profileId;
       this.state=state;
+      const joining=this.callback?.join;
+      if(joining&&(!this.firstConnect?.available(state)||joining.mode!==state.mode||joining.epoch!==state.epoch))this.callback.join=null;
       this.proxyWatch?.sync();
       this.standby?.sync();this.processRules?.sync();this.ruleEdit?.sync();
       if(this.dialog.open&&!this.inFlight){
@@ -616,6 +656,7 @@ const OrbitClient = (() => {
       $('editNetwork').disabled=$('addProfile').disabled=$('emptyAdd').disabled=disabled;
       $('emptyVerge').disabled=verge;$('useVergeFile').disabled=verge||!!this.reading;
       if((this.panel==='clInspect'||this.panel==='clStart')&&!this.inFlight)$('clAccept').disabled=disabled;
+      if(this.panel==='clInspect'&&!$('clJoin').hidden)$('clJoin').disabled=!!(disabled||this.inFlight||!this.joinReady());
       if(this.panel==='clSources'&&(this.reading||this.review))this.sourceStatus();
       $('emptyVerge').hidden=!!s.testing;
       document.querySelector('[data-source=verge]').hidden=!!s.testing;
@@ -1246,7 +1287,7 @@ const OrbitClient = (() => {
       const previous=this.panel,transition=this.dialog.open&&previous!==panel;
       $('clRetireLocal').hidden=true;
       this.panel=panel;this.inFlight='';this.callback=null;this.showSkips([]);
-      this.dialog.dataset.panel=panel;$('clAccept').classList.remove('cl-confirm-danger');
+      this.dialog.dataset.panel=panel;$('clAccept').classList.remove('cl-confirm-danger');this.joinButtons(false);
       for(const section of this.dialog.querySelectorAll('section'))section.hidden=section.id!==panel;
       put('clDialogTitle',title);put('clAccept',confirm);this.error('');
       if(!this.dialog.open)this.dialog.showModal();
@@ -1254,7 +1295,7 @@ const OrbitClient = (() => {
       if(transition)OrbitMotion.change($(panel),7);
     }
     erase(){
-      this.firstRun=false;
+      this.firstRun=false;this.joinButtons(false);
       this.connectIntent=null;
       this.clearHandoff();
       this.discardDnsPreview();this.ruleLink?.dismiss();
@@ -1323,6 +1364,17 @@ const OrbitClient = (() => {
       put('clAccept',action==='chooseVerge'?'等待选择文件':fields.remote?'正在读取订阅…':'正在校验…');
       this.send(action,{...fields,requestId:this.reading.requestId});
     }
+    joinButtons(paired){
+      $('clCancel').hidden=paired;$('clJoin').hidden=!paired;
+      $('clAccept').classList.toggle('cl-cta',!paired);$('clAccept').classList.toggle('cl-btn',paired);
+      if(paired)put('clAccept','仅添加');
+    }
+    joinReady(){
+      const s=this.state,c=this.callback;
+      return !!(this.dialog.open&&this.panel==='clInspect'&&this.firstRun&&this.visible&&
+        c?.preview&&c.fields.epoch===s.epoch&&c.preview.mode===s.mode&&s.profiles.length===0&&
+        this.firstConnect?.available(s));
+    }
     showImport(m){
       this.reading=null;
       this.importBusy(false);
@@ -1341,6 +1393,16 @@ const OrbitClient = (() => {
         '\n规则与 DNS 沿用星轨设置，系统代理保持不变。预览两分钟内有效。');
       this.showSkips(m.reasons);
       this.callback={action:'commitImport',fields:{epoch:this.state.epoch,ticket:m.ticket,confirmed:true}};
+      if(this.firstRun&&m.remote===true&&!m.external&&m.autoCount===0&&m.available>0&&m.selected&&
+         (!m.expire||m.expire>Date.now())&&m.ticket&&this.source==='remote'){
+        this.callback.preview={mode:this.state.mode,ticket:m.ticket,selected:m.selected,count:m.count,expire:m.expire};
+        if(this.joinReady()){
+          this.joinButtons(true);$('clJoin').disabled=!!this.state.busy;
+          put('clDialogTitle','添加订阅');
+          put('inspectHelp',coverage(m)+'订阅将加密保存。连接前会请你确认 Windows 系统代理。');
+          $('clDialogTitle').tabIndex=-1;$('clDialogTitle').focus();return;
+        }
+      }
       $('clCancel').focus();
     }
     showSkips(reasons,failed=false){
@@ -1391,7 +1453,7 @@ const OrbitClient = (() => {
         put('importHelp','不会改动 Clash Verge、切换当前连接或接管系统代理。副本不随订阅更新。');
         $('clAccept').focus();return;
       }
-      put('importHelp',(tab==='remote'?'通过 HTTPS 直连订阅服务器，默认手动更新。':'单份最多 2 MiB，支持含节点的 YAML、JSON 和常见节点链接。')+'可保留策略组，读取外部源前逐项确认。忽略脚本。规则与 DNS 沿用星轨设置。');
+      put('importHelp',(tab==='remote'?'在地址栏按回车预览。通过 HTTPS 直连，默认手动更新。':'每份最多 2 MiB，支持 YAML、JSON 和节点链接。')+'可保留策略组，外部源逐项确认。忽略脚本，沿用星轨规则和 DNS。');
       $(tab==='remote'?'importUrl':tab==='file'?'importFile':'importContent').focus();
     }
     manage(){
@@ -1643,10 +1705,10 @@ const OrbitClient = (() => {
         const check=s.mode==='global'?'先通过当前线路检查 Cloudflare HTTPS。':
           s.mode==='rule'?'先按当前规则检查 Cloudflare HTTPS，此请求可能直连。':'接管前只检查本机端口。';
         v.help.replaceChildren(
-          el('span','',external?'星轨将接管当前用户的 HTTP 和 HTTPS 代理。请保持原代理运行，避免其他客户端自动改回设置。':
-            '星轨将直接开启 Windows 的 HTTP 和 HTTPS 代理，无需启动其他代理软件。'),
+          el('span','',external?'切换当前用户的 HTTP 和 HTTPS 代理。请保持原代理运行，避免自动改回。':
+            '开启 Windows HTTP 和 HTTPS 代理，无需启动其他代理软件。'),
           el('span','',check+(external?'检查失败会保留原代理。':'检查失败会保留原设置。')),
-          el('span','','接管后会再检查端口，失败时尝试恢复。正常停止内核或退出时，'+
+          el('span','','接管后会再检查端口，失败时尝试恢复。正常停止或退出时，'+
             (external?'星轨会恢复原设置。':'系统代理会恢复为关闭。')));
       }
       const stage=v.waiting?'pending':v.failed?'failed':ready?'ready':'blocked';
@@ -1695,9 +1757,9 @@ const OrbitClient = (() => {
       }
       if(!s.running){this.navigate('profiles');this.notify('先启动一份配置，再选择是否接管系统代理。');return}
       if(s.proxyReview)return this.openHandoff(s);
-      this.ask('接管 Windows 系统代理？',(s.lease==='external'?'当前已有其他代理。请保持原代理运行，确认其代理守护不会改回设置。\n\n':'')+
+      this.ask('接管 Windows 系统代理？',(s.lease==='external'?'请保持原代理运行，避免其他客户端自动改回设置。\n\n':'')+
         '将当前用户的 HTTP 和 HTTPS 代理指向 127.0.0.1:'+s.port+'。当前为'+modes[s.mode]+'模式。'+
-        (s.mode==='global'?'先通过当前线路检查 Cloudflare HTTPS。':s.mode==='rule'?'先通过星轨端口按当前规则检查 Cloudflare HTTPS，此请求可能直连。':'接管前只检查本机端口。')+
+        (s.mode==='global'?'先通过当前线路检查 Cloudflare HTTPS。':s.mode==='rule'?'先按当前规则检查 Cloudflare HTTPS，可能直连。':'接管前只检查本机端口。')+
         '检查失败会保留原代理。\n\n接管后会再检查端口，失败时尝试恢复。正常停止或退出时恢复原设置。','确认接管','takeover',{lease:s.lease,mode:s.mode,previous:s.selected,takeoverKey:s.takeoverKey});
     }
     changeMode(mode){
@@ -1780,8 +1842,9 @@ const OrbitClient = (() => {
         put('startFoot','仅本次启动有效。系统代理保持不变，接管需要单独确认。');
         $('clAccept').focus();
     }
-    async submit(){
+    async submit(join=false){
       if(!this.dialog.open||this.inFlight)return;
+      if(join&&(!this.joinReady()||$('clJoin').hidden||$('clJoin').disabled||this.state.busy||this.state.operation))return;
       if(this.handoff&&!this.drawHandoff())return;
       if(this.callback?.ruleStamp&&!this.ruleLink?.checkMode())return;
       if(this.callback?.localExit&&!this.checkLocalExit())return;
@@ -1828,6 +1891,12 @@ const OrbitClient = (() => {
         if(p&&!!p.useProvider!==$('clientRoutes').checked)Object.assign(command.fields,{confirmed:true,id:p.id,revision:p.revision,useProvider:$('clientRoutes').checked});
       }
       if(!command)return;
+      if(command.action==='commitImport'&&command.preview){
+        const requestId=++this.serial;
+        command.fields.requestId=command.requestId=requestId;
+        command.join=join?{...command.preview,epoch:this.state.epoch,requestId,at:performance.now()}:null;
+        $('clJoin').disabled=true;
+      }
       if(command.action==='archiveProxy'&&(this.state.lease!=='conflict'||this.state.archiveTicket!==command.fields.ticket||
         this.state.epoch!==command.fields.epoch||this.state.busy||this.state.operation||this.state.tun?.active)){
         this.error('代理设置已变化，请关闭窗口后重新核对。');$('clAccept').disabled=true;return;

@@ -19,6 +19,12 @@ namespace Orbit
         [STAThread]
         private static int Main(string[] args)
         {
+#if ORBIT_PREVIEW
+            // The portable preview never participates in the installed product's
+            // startup, proxy rescue, version handoff or elevation protocol.
+            if(args.Length==0)args=new[]{"--test-window"};
+            if(args[0]!="--test-window")return 2;
+#endif
 #if ORBIT_NATIVE && ORBIT_PROXY_WATCH && ORBIT_TUN_NATIVE
             if(args.Length==1 && args[0]=="--proxy-rescue")return ProxyRescueHost.Run();
 #endif
@@ -35,6 +41,16 @@ namespace Orbit
             Application.SetCompatibleTextRenderingDefault(false);
             try
             {
+#if ORBIT_PREVIEW
+                if(test && capture==null){
+                    bool created;
+                    using(var signal=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Orbit71Preview.Show"))
+                    using(var instance=new Mutex(false,@"Local\Orbit71Preview.Instance",out created)){
+                        if(!created){signal.Set();return 0;}
+                        return Run(true,null,signal);
+                    }
+                }
+#endif
                 if (test) return Run(true, capture, null);
 
                 const string editionName=@"Local\Orbit5";
@@ -281,8 +297,8 @@ namespace Orbit
                 applied=(object)null,route=new string[0],choices=new object[0],pinsSupported=false,
                 qualityScoped=false,runtimeMissing=true,testing=false,libraryClosed=false,busy=false,
                 operation="",profileId="",preferred="",selected="",port=0,pending=false,uncertain=false,
-                automatic=false,changedProfile=false,balanced=false,version="6.9.10",canImportOrbit4=false,
-                fault="另一版本的星轨正在运行。当前窗口仅供查看。要使用配置或连接，请先从托盘退出另一版本，再重新打开星轨 6。"
+                automatic=false,changedProfile=false,balanced=false,version="7.1.9",canImportOrbit4=false,
+                fault="另一版本的星轨正在运行。当前窗口仅供查看。要使用配置或连接，请先从托盘退出另一版本，再重新打开星轨 7。"
             }};
         }
 
@@ -599,6 +615,20 @@ namespace Orbit
             return true;
         }
 
+        // A busy WebView may decline suspension just as its last frame is
+        // retired. Retry once on the UI thread, only for that hidden document.
+        // Return even late successes so the caller can resume a reopened view.
+        internal async Task<bool> Suspend(int token, Func<Task<bool>> attempt,
+            Func<bool> eligible, Func<Task> pause)
+        {
+            if (!Accepted || Token!=token || !eligible()) return false;
+            if (await attempt()) return true;
+            if (!Accepted || Token!=token || !eligible()) return false;
+            await pause();
+            if (!Accepted || Token!=token || !eligible()) return false;
+            return await attempt();
+        }
+
         internal bool Reset()
         {
             bool wake=Accepted;
@@ -700,7 +730,7 @@ namespace Orbit
 
     internal sealed partial class OrbitWindow : Form
     {
-        internal const string Caption = "ORBIT 6 · 星轨 6.9.10";
+        internal const string Caption = "ORBIT 7 · 星轨 7.1.9 · 澄境";
         private const string Host = "orbit.local";
         // A fresh entry point per release, with the same origin for stored preferences.
         private static readonly string Page = "https://orbit.local/index.html?v=" +
@@ -720,9 +750,14 @@ namespace Orbit
         private UpdateRestart updateRestart;
         private int updateDocument;
         private string requestedUpdate;
+        private bool checkUpdateResume;
         internal void AttachUpdateRestart(UpdateRestart restart)
         {
-            if(!test && !parallel && capture==null && wake!=null)updateRestart=restart;
+            if(!test && !parallel && capture==null && wake!=null){
+                updateRestart=restart;
+                checkUpdateResume=Environment.GetEnvironmentVariable(UpdateRestart.ResumeKey)=="1";
+                if(checkUpdateResume)Environment.SetEnvironmentVariable(UpdateRestart.ResumeKey,null);
+            }
         }
 #endif
         private readonly bool login;
@@ -872,7 +907,7 @@ namespace Orbit
                 // The viewer never offers engine, clipboard or proxy actions.
                 foreach (ToolStripItem item in menu.Items)
                     if (item!=trayStatus && item.Text!="显示星轨" && item.Text!="退出") item.Available=false;
-                trayStatus.Text="星轨 6.9.10 · 并行只读";
+                trayStatus.Text="星轨 7.1.9 · 并行只读";
             }
             menu.Opening += delegate { RefreshTray(); };
             // Native menus can outlive a parked WebView. Release expanded
@@ -886,7 +921,12 @@ namespace Orbit
             };
             dataRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 parallel ? "Orbit5-Viewer" : "Orbit5");
+#if ORBIT_PREVIEW
+            if(test)dataRoot=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Orbit71Preview","Sandbox");
+#else
             if (test) dataRoot = Path.Combine(dataRoot, "TestSandbox");
+#endif
             pagePath=Path.Combine(dataRoot, "WebView2");
             parkTimer.Tick += delegate { ParkView(); };
             memory = new BackgroundMemoryPolicy(SetMemoryTarget);
@@ -977,7 +1017,7 @@ namespace Orbit
         private void RefreshTray()
         {
             if (parallel) {
-                trayStatus.Text=parked ? "星轨 6.9.10 · 休眠中" : "星轨 6.9.10 · 并行只读";
+                trayStatus.Text=parked ? "星轨 7.1.9 · 休眠中" : "星轨 7.1.9 · 并行只读";
                 return;
             }
             bool ready = (isReady || parked) && !closing && controller != null;
@@ -1508,7 +1548,7 @@ namespace Orbit
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
-            if (!IsolatedView(pagePath)) { Fail("星轨 6 的数据目录被重定向，已停止打开。"); return; }
+            if (!IsolatedView(pagePath)) { Fail("星轨 7 的数据目录被重定向，已停止打开。"); return; }
             if (wake != null)
                 registration = ThreadPool.RegisterWaitForSingleObject(wake, delegate { OnUI(Restore); }, null, -1, false);
             if (legacy != null)
@@ -1529,7 +1569,7 @@ namespace Orbit
                 string web = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "web");
                 if (!File.Exists(Path.Combine(web, "index.html"))) { Fail("找不到界面文件 web\\index.html。"); return; }
                 if (!IsolatedView(view.CreationProperties.UserDataFolder)) {
-                    Fail("无法确认星轨 6 的数据目录，已停止打开。"); return;
+                    Fail("无法确认星轨 7 的数据目录，已停止打开。"); return;
                 }
                 await instance.EnsureCoreWebView2Async(null);
                 if (closing || instance!=view) return;
@@ -1537,7 +1577,7 @@ namespace Orbit
                 view.AllowExternalDrop = !parallel && !test && capture==null;
                 var core = view.CoreWebView2;
                 if (!IsolatedView(core.Environment.UserDataFolder)) {
-                    Fail("星轨 6 的数据目录被重定向，已停止打开。"); return;
+                    Fail("星轨 7 的数据目录被重定向，已停止打开。"); return;
                 }
                 SecureLocalPage(core, web);
                 if (!parallel && controller==null) controller = new StandaloneController(Publish, test, dataRoot);
@@ -1785,6 +1825,7 @@ namespace Orbit
                         CancelUpdateRestart();
                         return;
                     }
+                    updateRestart.PreviousOwner=controller.OwnedBeforeUpdate;
                     // Close invokes the same lease/TUN recovery as a normal
                     // exit. A failed recovery never offers a forced restart.
                     Close();
@@ -1878,7 +1919,11 @@ namespace Orbit
             }
             if(kind=="appUpdate") {
 #if ORBIT_NATIVE
+#if ORBIT_PREVIEW
+                Publish(new {type="appUpdateBlocked",message="开发预览版暂不接收正式版更新。"});
+#else
                 HandleAppUpdate(data);
+#endif
 #endif
                 return;
             }
@@ -2061,9 +2106,14 @@ namespace Orbit
                     controller.FreezePage(false);
                     var oneShot=upgrade==null?null:upgrade.Consume();
                     if(desktop!=null){
-                        var authorized=oneShot??(login?desktop.CaptureLoginGrant():null);
+                        bool checkGrant=login;
+#if ORBIT_NATIVE
+                        checkGrant=login || (checkUpdateResume && !returningForTun && !parallel && !test);
+                        checkUpdateResume=false;
+#endif
+                        var authorized=oneShot??(checkGrant?desktop.CaptureLoginGrant():null);
                         controller.ResumeLastAtStartup(oneShot!=null||(!returningForTun && desktop.ResumeLast),
-                            authorized!=null,oneShot!=null||(login&&desktop.RuleHttpsAtLogin),authorized);
+                            authorized!=null,oneShot!=null||(checkGrant&&desktop.RuleHttpsAtLogin),authorized);
                     }
                 }
                 return;
@@ -2088,7 +2138,7 @@ namespace Orbit
                 (test || !Visible || WindowState==FormWindowState.Minimized || ActiveForm!=this ||
                  choosing || exitPending || closing || compact || fullscreen || data.Count!=4)) {
                 Publish(new {type="clientResult",action=op,id="",ok=false,requestId=0,
-                    message="请回到星轨 6 主窗口重新确认本机导入。"});
+                    message="请回到星轨 7 主窗口重新确认本机导入。"});
                 return;
             }
             if(op=="backupOpen"||op=="backupExport"||op=="backupApply"){
@@ -2297,12 +2347,15 @@ namespace Orbit
             suspendPending=true;
             bool frozen=false;
             try {
-                var core=view.CoreWebView2;
+                var target=view;
+                var core=target.CoreWebView2;
                 if (core==null || core.Source!=Page) return;
-                bool sent=await core.TrySuspendAsync();
-                if (closing || view.IsDisposed) return;
+                bool sent=await idle.Suspend(token,core.TrySuspendAsync,
+                    ()=>view==target && CanSleep() && core.Source==Page,
+                    ()=>Task.Delay(800));
+                if (closing || target.IsDisposed) return;
                 // Restore may have raced the browser's asynchronous reply.
-                if (sent && (token!=idle.Token || !CanSleep()) && core.IsSuspended)
+                if (sent && (view!=target || token!=idle.Token || !CanSleep()) && core.IsSuspended)
                     core.Resume();
                 else if (sent && (profiles || draft!=null)) frozen=ViewStillSuspended();
             } catch (Exception ex) {
@@ -2416,7 +2469,11 @@ namespace Orbit
             int token=sleep ? idle.Offer() : 0;
             EnqueuePageMessage(new { type = "windowState", maximized = !compact && !fullscreen && lastMaximized,
 #if ORBIT_NATIVE
+#if ORBIT_PREVIEW
+                appUpdates=false,storage=AppUpdatesAvailable,
+#else
                 appUpdates=AppUpdatesAvailable,storage=AppUpdatesAvailable,
+#endif
 #if ORBIT_TUN_NATIVE
                 localCheck=AppUpdatesAvailable,lineCheck=AppUpdatesAvailable,center=AppUpdatesAvailable,localDns=AppUpdatesAvailable,
                 ruleLab=AppUpdatesAvailable,appTraffic=AppUpdatesAvailable,profileCompare=AppUpdatesAvailable,

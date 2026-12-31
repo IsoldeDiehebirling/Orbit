@@ -349,7 +349,7 @@ namespace Orbit
                 // Read only metadata on a normal local file. Never load the
                 // registered program into the AppDomain or invoke its entry point.
                 var info=metadata(path);
-                if(info==null||info.Name!="Orbit5"||info.Version==null||(info.Version.Major!=5&&info.Version.Major!=6)){
+                if(info==null||info.Name!="Orbit5"||info.Version==null||(info.Version.Major!=5&&info.Version.Major!=6&&info.Version.Major!=7)){
                     r.State="other";return r;
                 }
                 r.Version=info.Version.ToString(3);

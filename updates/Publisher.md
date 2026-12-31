@@ -1,21 +1,22 @@
-# 星轨 6 更新发布
+# 星轨 7 更新发布
 
-发布工具在本机生成 Windows x64 稳定版更新。它只写入指定文件夹，不上传文件、不运行安装器，也不会替用户安装更新。
+发布工具在本机生成 Windows x64 稳定版的签名清单和配套安装包。上传和实际安装需要另行操作。
 
-## 从 5.x 迁移
+## 统一稳定通道
 
-旧客户端只识别 5.x 版本号。首次升级需要运行已核验的 `Orbit-6.9.10-Setup-x64.exe`。安装位置为 `%LOCALAPPDATA%\Programs\Orbit5-6.9.10\Orbit5.exe`。后续 6.x 更新可在主界面收到提醒，也可在「设置 → 软件更新」中检查。
-
-本机 5.x 和 6.x 频道分别使用 `%LOCALAPPDATA%\Orbit5Updates\stable` 与 `%LOCALAPPDATA%\Orbit5Updates\stable6`。两者沿用相同的签名公钥，清单中的产品和频道字段仍为 `Orbit5` 与 `stable`。旧安装包可在存储管理中验签。6.9.10 以前的 6.x 更新器只能安装同系列更新。6.9.10 能够安装更高主版本，独立使用 stateBridge.json，保留旧状态用于回退。
-
-6.9.10 首次打开主界面时，官方源迁移到 stable/latest.json，保留本机和自定义来源偏好。本机模式读取 Orbit5Updates\stable7。若原地址只提供 5.x 清单，请在「更新来源」切换至发行者的新目录，或选「使用本机更新」，再点「保存并检查」。只有新来源通过验证才会保存。旧版本的更新缓存保持不变。
+- 6.x 旧版只接受 6.x 安装程序。updates 分支的 stable6 保留最后一个过渡版 6.9.10，不要换成 7.x 清单。
+- 6.9.10 和 7.1.9 的官方地址为 https://raw.githubusercontent.com/IsoldeDiehebirling/Orbit/updates/stable/latest.json 。旧官方 stable6 和 stable7 地址在新版迁移，其他 HTTPS 源或本机偏好保留。
+- stable7 在线目录只负责把原 7.x 客户端引导至 7.1.9。后续跨代发布只需维护 stable 目录。已发布且被缓存的旧安装器应保留。
+- 本机更新仍按历史目录分隔。过渡版从 stable6 安装，之后读取 %LOCALAPPDATA%\Orbit5Updates\stable7。不要覆盖本机为 5.x 保留的 stable 目录。
+- 签名字段与安装器协议不变时，目标主版本可从 7 扩展至 65534。每段都是不含前导零的十进制整数，安装身份使用相同三段版本加 .0。新版本请继续保持启动、授权、回退与数据兼容。
+- 6.9.10 的更新设置由 stateBridge.json 保存，7.1.9 优先使用自己的 state7.json，缺失时只继承来源偏好。不要将已签名清单中的版本或文件名手工改写。
 
 ## 发布前
 
 在 Windows 上使用 PowerShell 7.2 或更高版本（`pwsh`）。在源码根目录运行隔离测试。
 
 ```powershell
-Set-Location -LiteralPath 'D:\Orbit6'
+Set-Location -LiteralPath 'D:\Orbit71'
 & .\updates\Test-Publisher.ps1
 ```
 
@@ -32,13 +33,13 @@ $batch = Read-Host '输入已核验的发布批次目录'
 & .\updates\Publish-Update.ps1 -ReleaseDir $batch
 ```
 
-默认写入 `%LOCALAPPDATA%\Orbit5Updates\stable6`。也可另选独立的本机文件夹及说明文件。
+默认写入 `%LOCALAPPDATA%\Orbit5Updates\stable7`。也可另选独立的本机文件夹及说明文件。
 
 ```powershell
-& .\updates\Publish-Update.ps1 -ReleaseDir $batch -OutputDir 'D:\OrbitUpdates\stable6' -NotesPath '.\updates\ReleaseNotes.json'
+& .\updates\Publish-Update.ps1 -ReleaseDir $batch -OutputDir 'D:\OrbitUpdates\stable7' -NotesPath '.\updates\ReleaseNotes.json'
 ```
 
-以 6.9.10 为例，频道文件为 `Orbit-6.9.10-Setup-x64.exe` 和 `latest.json`。脚本返回两个文件的完整路径、UTC 发布时间、安装程序和主程序的 SHA-256 摘要。6.9.10 之前的 6.x 客户端可使用 `https://raw.githubusercontent.com/IsoldeDiehebirling/Orbit/updates/stable6/latest.json`。签发后将本过渡版文件部署到 `updates` 分支的 `stable6` 目录，先核实安装包可下载，再替换清单，保留旧包供缓存清单使用。上述脚本不执行上传。已有本机或自定义来源会保留。
+以 7.1.9 为例，频道文件为 `Orbit-7.1.9-Setup-x64.exe` 和 `latest.json`。脚本返回两个文件的完整路径、UTC 发布时间、安装程序和主程序的 SHA-256 摘要。没有历史设置的 7.1.9 正式版默认读取 `https://raw.githubusercontent.com/IsoldeDiehebirling/Orbit/updates/stable/latest.json`。签发后将文件部署到 `updates` 分支的 `stable` 目录，先核实安装包可下载，再替换清单，保留旧包供缓存清单使用。上述脚本不执行上传。已有本机或自定义来源会保留。
 
 默认目录签发后，用下列命令校验客户端内嵌公钥、签名清单、安装包和主程序摘要。此检查会运行安装包的 `--verify` 自检，模拟安装阶段，不写入实际安装目录。自定义目录可追加 `-ChannelDir` 参数。
 
@@ -48,7 +49,7 @@ $batch = Read-Host '输入已核验的发布批次目录'
 
 ## 校验与重试
 
-- 版本来自主程序的程序集元数据。主程序与安装器必须是相同版本的 x64 图形程序，程序集名称分别为 `Orbit5`、`Orbit5Setup`。只接受从 6.0.0 开始的星轨 6 正式版本。
+- 版本来自主程序的程序集元数据。主程序与安装器必须是相同版本的 x64 图形程序，程序集名称分别为 `Orbit5`、`Orbit5Setup`。支持 7.0.0 及以上的兼容正式版本。
 - 工具核对批次摘要、便携包内的每个文件及解压结果、安装器内嵌的便携包和摘要，以及主程序内嵌的 `Orbit.PublisherPublic.xml`。所有校验完成后才会签名。
 - 签名覆盖内部 JSON 的原始 UTF-8 字节，使用 RSA 3072 位、PKCS#1 v1.5 和 SHA-256。外层 `latest.json` 只含两个标准 Base64 字段 `payload` 与 `signature`。这是星轨更新清单的签名，独立于 Windows Authenticode 代码签名。
 - 发布时先写入并回读安装包，再原子替换清单。若清单正被占用，旧清单保持有效。关闭占用后，对同一批次重试即可。每次只允许一个发布进程。

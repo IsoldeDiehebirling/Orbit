@@ -120,6 +120,22 @@ namespace Orbit
 
         internal static CompatWorker Start(Map config,int port,CancellationToken ct,bool hy=false)
         {
+            return Launch(()=>Prepare(config,port,hy),port,ct,hy);
+        }
+
+#if ORBIT_COMPAT && ORBIT_MIHOMO
+        private bool mihomo;
+        internal static CompatWorker StartMihomo(Func<byte[]> prepare,int port,Func<CancellationToken,bool> probe,CancellationToken ct)
+        {
+            if(probe==null)throw new ArgumentNullException("probe");
+            return Launch(prepare,port,ct,false,probe);
+        }
+#endif
+        private static CompatWorker Launch(Func<byte[]> prepare,int port,CancellationToken ct,bool hy,Func<CancellationToken,bool> probe=null)
+        {
+#if ORBIT_COMPAT && ORBIT_MIHOMO
+            bool useMihomo=probe!=null;
+#endif
             ct.ThrowIfCancellationRequested();
             var worker = new CompatWorker();
             bool ready = false;
@@ -130,12 +146,21 @@ namespace Orbit
                 var token = deadline.Token;
                 try
                 {
-                    data = Prepare(config,port,hy);
+                    data=prepare();
                     token.ThrowIfCancellationRequested();
-                    if (!(hy?HyInstalled:Installed)) throw new IOException();
                     var binary=hy?HyBinary:Binary;
+#if ORBIT_COMPAT && ORBIT_MIHOMO
+                    worker.mihomo=useMihomo;
+                    if (useMihomo) binary=MihomoWorker.Executable;
+                    else
+#endif
+                    if (!(hy?HyInstalled:Installed)) throw new IOException();
                     using (var file = File.OpenRead(binary))
                     {
+#if ORBIT_COMPAT && ORBIT_MIHOMO
+                        if (useMihomo) { if (!MihomoWorker.Verified(file)) throw new IOException(); }
+                        else
+#endif
                         if (!Verified(file,hy)) throw new IOException();
                         worker.workspace = PrivateDirectory();
                         token.ThrowIfCancellationRequested();
@@ -152,6 +177,20 @@ namespace Orbit
                                 if (!worker.Alive) throw new IOException();
                                 if (Native.OwnsListener(worker.Id,port) && worker.Alive) break;
                                 token.WaitHandle.WaitOne(30);
+                            }
+                            // A listener may already accept CONNECT before its
+                            // routing table is usable. Retry only the isolated
+                            // local challenge, never caller data or a real node.
+                            if(probe!=null){
+                                for(int attempt=0;;attempt++){
+                                    token.ThrowIfCancellationRequested();
+                                    if(!worker.Alive||!Native.OwnsListener(worker.Id,port))throw new IOException();
+                                    if(probe(token))break;
+                                    token.ThrowIfCancellationRequested();
+                                    if(attempt>=2)throw new IOException();
+                                    token.WaitHandle.WaitOne(40);
+                                }
+                                if(!worker.Alive||!Native.OwnsListener(worker.Id,port))throw new IOException();
                             }
                         }
                     }
@@ -191,7 +230,14 @@ namespace Orbit
                 Exited=Native.WaitForSingleObject(Process,1800)==0;
                 Process.Dispose();
             }
-            // The worker has no file-backed state. Never delete an unexpected file.
+            // Only remove this worker's known cache, never unexpected files.
+#if ORBIT_COMPAT && ORBIT_MIHOMO
+            if (mihomo && workspace != null && Exited)
+                try {
+                    if ((File.GetAttributes(workspace)&FileAttributes.ReparsePoint)==0)
+                        File.Delete(Path.Combine(workspace,"cache.db"));
+                } catch (IOException) { } catch (UnauthorizedAccessException) { }
+#endif
             if (workspace != null)
                 try { Directory.Delete(workspace,false); }
                 catch (IOException) { }
@@ -310,6 +356,9 @@ namespace Orbit
                     var si = new Startup { Size = Marshal.SizeOf(typeof(Startup)), Flags = 0x101,
                         Input = read, Output = sink, Error = sink, Attributes = list };
                     var line = new StringBuilder("\"" + binary + "\"" + (binary==HyBinary?"":" run -c stdin"));
+#if ORBIT_COMPAT && ORBIT_MIHOMO
+                    if (worker.mihomo) line=new StringBuilder("\""+binary+"\" -d \""+dir+"\" -f -");
+#endif
                     Info child;
                     if (!CreateProcess(binary, line, IntPtr.Zero, IntPtr.Zero, true, 0x08080400, block, dir, ref si, out child))
                         throw new FormatException("无法启动隔离内核，请检查程序文件和系统版本。");

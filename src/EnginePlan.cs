@@ -16,6 +16,8 @@ namespace Orbit
     internal sealed class PlanOptions
     {
         internal string Mode = "global", Dns = "system", DnsFilter = "", Rules = "", Last = "";
+        internal string EngineChoice="native";
+        internal static bool IsEngineChoice(string value){return value=="native"||value=="auto"||value=="mihomo";}
         internal int Port;
         internal string[] RouteIds=new string[0];
         internal bool UseProvider(string id) { return !String.IsNullOrEmpty(id) && Array.IndexOf(RouteIds,id)>=0; }
@@ -31,6 +33,7 @@ namespace Orbit
 
         internal void Check()
         {
+            if (!IsEngineChoice(EngineChoice))throw new FormatException("内核选择无效。");
             if (!ValidMode(Mode)) throw new FormatException("请选择全局、规则或直连模式。");
             if (Dns != "system" && Dns != "cloudflare" && Dns != "alidns")
                 throw new FormatException("请选择列表中的 DNS 服务。");
@@ -56,7 +59,7 @@ namespace Orbit
                 var buf = ProtectedData.Unprotect(File.ReadAllBytes(path), Salt, DataProtectionScope.CurrentUser);
                 try {
                     var map = new JavaScriptSerializer { RecursionLimit = 4 }.Deserialize<Map>(Utf.GetString(buf));
-                    var result = new PlanOptions { Mode = (string)map["mode"], Dns = (string)map["dns"],
+                    var result = new PlanOptions { EngineChoice=map.ContainsKey("engineChoice")?(string)map["engineChoice"]:"native", Mode = (string)map["mode"], Dns = (string)map["dns"],
                         DnsFilter=map.ContainsKey("dnsFilter")?(string)map["dnsFilter"]:"",
                         Rules = (string)map["rules"], Last = (string)map["last"], Port = (int)map["port"],
                         IPv6 = (bool)map["ipv6"],
@@ -74,7 +77,7 @@ namespace Orbit
             string path = Path.Combine(root, "network-v1.dpapi"), tmp = path + "." + Guid.NewGuid().ToString("N");
             try {
                 Directory.CreateDirectory(root);
-                var data = new JavaScriptSerializer().Serialize(new {mode=Mode, dns=Dns, dnsFilter=DnsFilter, rules=Rules, port=Port, ipv6=IPv6, closeOld=CloseOld, last=Last, routeIds=RouteIds});
+                var data = new JavaScriptSerializer().Serialize(new {engineChoice=EngineChoice, mode=Mode, dns=Dns, dnsFilter=DnsFilter, rules=Rules, port=Port, ipv6=IPv6, closeOld=CloseOld, last=Last, routeIds=RouteIds});
                 var buf = Utf.GetBytes(data);
                 try { File.WriteAllBytes(tmp, ProtectedData.Protect(buf, Salt, DataProtectionScope.CurrentUser)); }
                 finally { Array.Clear(buf,0,buf.Length); }

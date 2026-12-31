@@ -58,13 +58,16 @@ function makeSphere(canvas, map, glints,clouds){
  const {sin,cos,PI,pow,max,min,round,sqrt,atan2,asin,abs,exp,floor}=Math;
  const sat=t=>max(0,min(1,t)),sq=x=>x*x,gauss=x=>exp(-x*x),edge=(a,b,x)=>{let k=sat((x-a)/(b-a));return k*k*(3-2*k)};
  let active=null;
+ // Night intensity is a single byte. Preserve the Float64 conversion while
+ // avoiding a power function for every lit pixel on each daylight refresh.
+ const cityLight=Float64Array.from({length:256},(_,i)=>pow(i/255,.61));
  function illuminate(w,dark){
   const sea=new Uint8ClampedArray(4*w*w),land=new Uint8ClampedArray(4*w*w);
-  const front=new Float32Array(w*w);const sc=w*.5;
+  const sc=w*.5;
   for(let v=0;v<w;v++)for(let u=0;u<w;u++){
    const x=(u+.5-sc)/sc,y=(sc-v-.5)/sc,i=v*w+u,k=4*i,rr=x*x+y*y;
    if(rr>1)continue;
-   const z=sqrt(1-rr);front[i]=z;
+   const z=sqrt(1-rr);
    const day=sat(-.46*x+.62*y+.62*z),shine=sat(-.5*x+.78*y+.22*z),
     light=sat(.51-.35*x+.52*y+.07*z),rim=pow(1-z,2.1),haze=pow(1-z,5.3),
     a=gauss((x+.35)*2+(y-.76)*.7)*gauss((y-.78)*5+(x+.35)*-.8),
@@ -148,12 +151,12 @@ function makeSphere(canvas, map, glints,clouds){
    land[k+1]=lg*(1-.54*darken1)*(1-mat)+255*mat;
    land[k+2]=lb*(1-.21*darken1)*(1-mat)+255*mat;
   }
-  return {sea,land,front}
+  return {sea,land}
  }
  // Material is smooth in screen space. Compute it once at gesture
  // resolution. During the final render only expand one strip at a time.
  function dropSurface(){
-  if(active)freePixels(active.sea,active.land,active.front);
+  if(active)freePixels(active.sea,active.land);
   active=null
  }
  function squaredOffsets(w){
@@ -174,22 +177,22 @@ function makeSphere(canvas, map, glints,clouds){
   const b=strip.getContext('2d',{willReadFrequently:true});
   function expand(data,top,rows){
    b.clearRect(0,0,w,height);b.drawImage(data,0,-top,w,w);
-   return b.getImageData(0,0,w,rows).data
+   return b.getImageData(0,0,w,rows)
   }
   return {
    read(top,rows){
-    const sea=expand(ocean,top,rows),land=expand(continents,top,rows);
-    return {sea,land}
+    const frame=expand(ocean,top,rows),land=expand(continents,top,rows).data;
+    return {frame,sea:frame.data,land}
    },
    close(){ocean.width=continents.width=strip.width=0}
   }
  }
 
  const c=canvas.getContext('2d',{alpha:true});
- let lastSize=0,mask,night,frame,meridian;
+ let lastSize=0,mask,night,frame,meridian,offsets;
  function dropFrame(){
-  freePixels(mask,night,frame?.data,meridian);
-  lastSize=0;mask=night=frame=meridian=null;
+  freePixels(mask,night,frame?.data,meridian,offsets);
+  lastSize=0;mask=night=frame=meridian=offsets=null;
  }
  function coast(x,y){
   const tile=map.index[((y>>4)<<8)+(x>>4)];
@@ -209,18 +212,18 @@ function makeSphere(canvas, map, glints,clouds){
    if(!active||active.dark!==dark){
     dropSurface();active={...illuminate(360,dark),dark}
    }
-   // Orthographic depth is symmetric in x and y. Recompute it from a
-   // single axis instead of retaining a full-size Float32 depth map.
-   const {front}=active,offsets=detail?squaredOffsets(w):null;
+   // Depth is symmetric in x and y, including during gestures. Keep only
+   // one axis for the current drag and no depth buffer while stationary.
    if(lastSize!==w){
     dropFrame();
     lastSize=w;
+    offsets=squaredOffsets(w);
     if(canvas.width!==w||canvas.height!==w)canvas.width=canvas.height=w;
-    mask=new Uint8Array(w*w);frame=c.createImageData(w,rows)
+    mask=new Uint8Array(w*w);
+    if(!detail)frame=c.createImageData(w,rows)
    }
    if(dark&&illum&&!night)night=new Uint8Array(w*w);
    if(grid&&!meridian)meridian=new Uint8Array(w*w);
-   const dest=frame.data;
 
    const sn=sin(latitude),cs=cos(latitude),sn2=sin(roll),cs2=cos(roll),ww=2/w,hl=(w-1)*.5;
    const offs=(.5+longitude/tau+4)%1;
@@ -237,9 +240,9 @@ function makeSphere(canvas, map, glints,clouds){
     let x=(-hl-1)*ww;
     for(let l=0;l<w;l++,k++){
      x+=ww;
-     const rr=detail?offsets[l]+offsets[j]:0;
+     const rr=offsets[l]+offsets[j];
      if(rr>=1)continue;
-     const z=detail?Math.fround(sqrt(1-rr)):front[k];if(z<=0)continue;
+     const z=Math.fround(sqrt(1-rr));
      const lat=cs2*v0-sn2*x,u=offs+atan2(x*cs2+sn2*v0,z*cs-lat*sn)/tau,tu=u-floor(u);
      const tv=sat(.5-asin(max(-1,min(1,lat*cs+z*sn)))/PI);
      if(veil&&!(j&1)&&!(l&1)){
@@ -282,27 +285,34 @@ function makeSphere(canvas, map, glints,clouds){
    const scaled=detail?stretch(active,w,rows):null;
    for(let top=0;top<w;top+=rows){
     const h=min(rows,w-top),begin=top*w;
-    const {sea,land}=scaled?scaled.read(top,h):active;
-    // The same strip is reused at successive latitudes. Its transparent
-    // pixels outside the disc may have contained ocean in the last row.
-    if(scaled)dest.fill(0);
+    // Each expanded ocean pixel is read once. Composite in its own ImageData
+    // after all its channels have been sampled, without a third RGBA strip.
+    // The gesture material is persistent and needs a separate output buffer.
+    const surface=scaled?scaled.read(top,h):active;
+    const {sea,land}=surface,output=scaled?surface.frame:frame,dest=output.data;
     for(let j=top,i=begin;j<top+h;j++)for(let l=0;l<w;l++,i++){
-     const rr=detail?offsets[l]+offsets[j]:0;
-     if(detail?rr>=1:front[i]<=0)continue;
-     let n=(i-begin)*4,landness=mask[i]/255;
-     if(rr>.985)sea[n+3]=255*sat((1-sqrt(rr))*w*.5+.22)
+     const rr=offsets[l]+offsets[j];
+     const n=(i-begin)*4;
+     if(rr>=1){
+      // Scaling can move a partially opaque texel just outside the limb.
+      if(detail)dest[n]=dest[n+1]=dest[n+2]=dest[n+3]=0;
+      continue
+     }
+     let landness=mask[i]/255;
+     if(detail&&rr>.985)sea[n+3]=255*sat((1-sqrt(rr))*w*.5+.22)
      let lightEdge=landness*(1-(mask[max(0,i-u1-u0)]+mask[max(0,i-u1)]+mask[max(0,i-u0)])/765);
      let cut=(mask[min(cap,i+u0)]+mask[min(cap,i+u1)]+mask[min(cap,i+u1+u0)])/765;
      let seaShade=(1-landness)*(mask[max(0,i-far)]*.26+mask[max(0,i-fd)]*.27+mask[max(0,i-u1)]*.47)/255;
      let height=landness*(1-cut);
-     const depth=detail?(rr>.9375?min(Math.fround(sqrt(1-rr))*4,1):1):min(front[i]*4,1);
+     const z=sqrt(1-rr);
+     const depth=rr>.9375?min(Math.fround(z)*4,1):1;
      const bevel=(1-landness)*cut*depth;
      let shadow=1-.32*seaShade*depth;
      let groove=height*depth,high=lightEdge*depth,mag=grid?meridian[i]/255*(1-landness*.69):0;
-     const cosine=solar?((l-hl)*sunX+(hl-j)*sunY)*ww+(detail?sqrt(1-rr):front[i])*sunZ:1;
+     const cosine=solar?((l-hl)*sunX+(hl-j)*sunY)*ww+(detail?z:Math.fround(z))*sunZ:1;
      const daylight=edge(-.13,.22,cosine),shade=1-daylight;
      const dusk=1-edge(.008,.127,abs(cosine+.02));
-     let dx=(dark&&illum?night[i]/255:0),city=dark&&dx>0?pow(dx,.61):0;
+     let city=dark&&illum?cityLight[night[i]]:0;
      let r=(sea[n]*(1-landness)+land[n]*landness)*shadow-groove*42+high*37+bevel*(dark?6:16);
      let g=(sea[n+1]*(1-landness)+land[n+1]*landness)*shadow-groove*34+high*36+bevel*(dark?13:32);
      let b=(sea[n+2]*(1-landness)+land[n+2]*landness)*sqrt(shadow)-groove*13+high*29+bevel*(dark?28:37);
@@ -330,7 +340,7 @@ function makeSphere(canvas, map, glints,clouds){
      dest[n+2]=b+(252-b)*mag+city*34+bloom*27;
      dest[n+3]=sea[n+3]
     }
-    c.putImageData(frame,0,top,0,0,w,h);
+    c.putImageData(output,0,top,0,0,w,h);
     if(scaled)freePixels(sea,land)
    }
    if(veil){
@@ -339,13 +349,10 @@ function makeSphere(canvas, map, glints,clouds){
     freePixels(veil.data);clouds.hidden=false
    }
    scaled?.close();
-   if(detail){freePixels(offsets);dropFrame()}
+   if(detail)dropFrame()
  }
- // A stationary globe keeps just its visible pixels, small tile tables
- // and the 360-pixel gesture material for the next drag.
- render.trim=()=>{dropFrame()};
  render.release=()=>{
-  dropSurface();dropFrame();freePixels(map.val);
+  dropSurface();dropFrame();freePixels(map.val,cityLight);
  };
 
  return render;
@@ -650,8 +657,9 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
   renderer(cam.lon*RAD,cam.lat*RAD,cam.roll,s.dark,pixels,s.grid,lights,solar,deck);
   dimKey=key;world.dataset.ready='1';
   if(animate&&high&&!moving&&!drag)breeze();
-  if(high)trimTimer=delay(()=>{
-   renderer?.trim(s.dark);
+  // Full-detail draws already drop their temporary frame synchronously.
+  // Only arm a grace timer when a lights table can actually be discarded.
+  if(high&&night.val&&(!s.dark||!s.showLight))trimTimer=delay(()=>{
    if(!s.dark||!s.showLight){freePixels(night.val);delete night.val;delete night.index}
   },1300);
  }
@@ -1109,10 +1117,11 @@ window.PrismGlobe=function PrismGlobe(container,callbacks={}){
  let exposure=null;
  if(typeof IntersectionObserver==='function'){
   exposure=new IntersectionObserver(entries=>{
-   for(const entry of entries){
-    const hidden=!entry.isIntersecting;
-    if(offscreen!==hidden){offscreen=hidden;wake()}
-   }
+   // Only this globe is observed. A quick scroll can queue an entire
+   // hide/show cycle in one delivery. Avoid decoding an intermediate frame.
+   if(!entries.length)return;
+   const hidden=!entries[entries.length-1].isIntersecting;
+   if(offscreen!==hidden){offscreen=hidden;wake()}
   });
   exposure.observe(world)
  }

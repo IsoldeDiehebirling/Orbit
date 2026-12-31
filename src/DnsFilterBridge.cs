@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -67,6 +68,7 @@ namespace Orbit
             if(b.Length==4){
                 return b[0]!=0&&b[0]!=10&&b[0]!=127&&b[0]<224&&
                     !(b[0]==100&&(b[1]&192)==64)&&!(b[0]==169&&b[1]==254)&&
+                    !(b[0]==168&&b[1]==63&&b[2]==129&&b[3]==16)&&
                     !(b[0]==172&&b[1]>=16&&b[1]<=31)&&
                     !(b[0]==192&&(b[1]==168||b[1]==0&&(b[2]==0||b[2]==2)||b[1]==88&&b[2]==99))&&
                     !(b[0]==198&&(b[1]==18||b[1]==19||b[1]==51&&b[2]==100))&&
@@ -75,6 +77,14 @@ namespace Orbit
             return ip.ScopeId==0&&(b[0]&224)==32&&
                 !(b[0]==32&&(b[1]==2||b[1]==1&&(b[2]<2||b[2]==13&&b[3]==184)))&&
                 !(b[0]==63&&b[1]==255&&b[2]<16);
+        }
+
+        // A resolver can finish after the owner has closed its mixed port.
+        // Observe late failures without retaining the bridge or pinning an IP.
+        private static void ObserveLateFailure(Task task)
+        {
+            task.ContinueWith(t=>GC.KeepAlive(t.Exception),CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted|TaskContinuationOptions.ExecuteSynchronously,TaskScheduler.Default);
         }
 
         internal async Task<byte[]> Answer(byte kind,string name,CancellationToken token)
@@ -86,7 +96,17 @@ namespace Orbit
             IPAddress[] addresses;
             using(var timeout=CancellationTokenSource.CreateLinkedTokenSource(token,stopped)){
                 timeout.CancelAfter(2350);
-                addresses=await lookup(name,timeout.Token).ConfigureAwait(false);
+                var pending=lookup(name,timeout.Token);
+                if(!pending.IsCompleted){
+                    var interrupted=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    using(timeout.Token.Register(()=>interrupted.TrySetResult(true))){
+                        if(await Task.WhenAny(pending,interrupted.Task).ConfigureAwait(false)!=pending){
+                            ObserveLateFailure(pending);
+                            throw new OperationCanceledException(timeout.Token);
+                        }
+                    }
+                }
+                addresses=await pending.ConfigureAwait(false);
                 timeout.Token.ThrowIfCancellationRequested();
             }
             if(addresses==null||addresses.Length==0)throw new IOException("加密 DNS 无可用地址。");
@@ -96,18 +116,23 @@ namespace Orbit
             lock(sync){
                 Check();
                 token.ThrowIfCancellationRequested();
+                // Resolvers rotate multi-address answers. Reuse an existing
+                // pin from this RRset before consuming another slot. Never
+                // return an old address that has left the current answer.
+                var family=kind==1?AddressFamily.InterNetwork:AddressFamily.InterNetworkV6;
                 bool collision=false;
+                IPAddress available=null;
                 foreach(var address in addresses){
-                    byte[] bytes=address.GetAddressBytes();
-                    if(bytes.Length!=(kind==1?4:16))continue;
+                    if(address.AddressFamily!=family)continue;
                     string owner;
                     if(owners.TryGetValue(address,out owner)){
-                        if(owner==name)return bytes;
-                    }else if(owners.Count<Capacity){
-                        owners.Add(address,name);
-                        return bytes;
-                    }
+                        if(owner==name)return address.GetAddressBytes();
+                    }else if(available==null&&owners.Count<Capacity)available=address;
                     collision=true;
+                }
+                if(available!=null){
+                    owners.Add(available,name);
+                    return available.GetAddressBytes();
                 }
                 // The authenticated helper distinguishes NODATA from an
                 // instruction to retain the ordinary synthetic address.

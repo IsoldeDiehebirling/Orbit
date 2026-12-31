@@ -29,8 +29,12 @@ namespace Orbit
         private sealed class Outlet
         {
             internal string Name, Rule, Payload, Host, Process;
+            internal long DialCompleted;
             internal string[] Chain;
             internal bool Udp;
+#if ORBIT_COMPAT && ORBIT_MIHOMO
+            internal bool ExplicitDirect;
+#endif
             internal long Revision;
             internal IPAddress Resolved;
             internal Map Node;
@@ -62,7 +66,11 @@ namespace Orbit
         private string mode;
         private int ended,begun;
         private long downloaded,uploaded;
-        internal bool Running { get { return Volatile.Read(ref begun)!=0 && Volatile.Read(ref ended)==0; } }
+        internal bool Running { get { return Volatile.Read(ref begun)!=0 && Volatile.Read(ref ended)==0
+#if ORBIT_COMPAT && ORBIT_MIHOMO
+                && ForwarderHealthy
+#endif
+                ; } }
         internal int Port { get { return port; } }
         internal long Downloaded { get { return Interlocked.Read(ref downloaded); } }
         internal long Uploaded { get { return Interlocked.Read(ref uploaded); } }
@@ -330,6 +338,9 @@ namespace Orbit
         }
         private bool Mode(string value,string selected=null,CancellationToken token=default(CancellationToken))
         {
+#if ORBIT_COMPAT && ORBIT_MIHOMO
+            if(UsesMihomo&&!ForwardingPolicy.SupportsMode(value))throw new FormatException("请先停止连接并切回原生内核，再更改模式。");
+#endif
             Flow[] old=null;
 #if ORBIT_COMPAT && ORBIT_TUN_NATIVE
             long prepared=RequireCompat(selected,value=="rule",token).GetAwaiter().GetResult();
@@ -425,7 +436,7 @@ namespace Orbit
             if(filtered!=null&&String.IsNullOrEmpty(process))
                 process=String.IsNullOrEmpty(filtered.Original.Process)?filtered.Literal.Process:filtered.Original.Process;
 #endif
-            if(String.IsNullOrEmpty(process)&&local!=null) {
+            if(network!="tcp"&&String.IsNullOrEmpty(process)&&local!=null) {
                 try{process=NativeRules.ProcessOf(network,local,port);}catch{process="";}
             }
             lock(gate) {
@@ -445,6 +456,14 @@ namespace Orbit
                 }
 #endif
                 var result=Exit(decision!=null?decision.Action:selectedMode=="global"?"GLOBAL":"DIRECT",policyHost,network=="udp",local==null?null:local.Address);
+#if ORBIT_COMPAT && ORBIT_MIHOMO
+                // Only a literal DIRECT rule may bypass the worker. Neither a
+                // group choice nor a failed proxy dial authorizes direct access.
+                if(UsesMihomo){
+                    if(network!="tcp")throw new IOException("Mihomo 转发仅支持 TCP。");
+                    result.ExplicitDirect=result.Node==null&&decision!=null&&decision.Action=="DIRECT"&&result.Chain.Length==1;
+                }
+#endif
 #if ORBIT_TUN_NATIVE
                 if(result.Node==null&&(baseline!=null&&baseline.Node!=null||original!=null&&original.Node!=null))
                     throw new UnauthorizedAccessException("域名与地址的分流规则冲突，已阻止直连。");
@@ -474,10 +493,24 @@ namespace Orbit
 #endif
         private Task<Stream> Connect(Outlet to,int destination,CancellationToken ct)
         {
+#if ORBIT_COMPAT && ORBIT_MIHOMO
+            if(UsesMihomo){
+                if(to.Node!=null)return OpenForwarded(to,destination,ct);
+                // Probe outlets can also enter here without passing Decide.
+                if(!to.ExplicitDirect)throw new UnauthorizedAccessException("分流规则未明确允许直连。");
+            }
+#endif
             return to.Node==null?dial.ConnectAsync(to.Resolved==null?to.Host:to.Resolved.ToString(),destination,ct):
                 NativeCapabilities.OpenAsync(TransportFor(to),to.Host,destination,ct,dial);
         }
-        partial void CountAppDial(string app,long began,Exception error);
+        // Policy (including PROCESS-NAME rules) is already final at this point.
+        // Only the extra attribution lookup for statistics can overlap the TCP dial.
+        private async Task<Stream> TimedConnect(Outlet to,int destination,CancellationToken ct)
+        {
+            try{return await Connect(to,destination,ct).ConfigureAwait(false);}
+            finally{to.DialCompleted=Stopwatch.GetTimestamp();}
+        }
+        partial void CountAppDial(string app,long elapsedTicks,Exception error);
         internal async Task<Stream> Open(string host,int destination,string kind,IPEndPoint local,CancellationToken ct)
         {
             var probe=new NativeTrace.Attempt();
@@ -498,9 +531,13 @@ namespace Orbit
             // shutdown or user-cancelled work. Keep no destination metadata.
             var began=Stopwatch.GetTimestamp();
             Stream stream;
-            try {stream=await Connect(to,destination,ct).ConfigureAwait(false);}
+            var pending=TimedConnect(to,destination,ct);
+            if(local!=null && String.IsNullOrEmpty(to.Process)){
+                try{to.Process=NativeRules.ProcessOf("tcp",local,port);}catch{to.Process="";}
+            }
+            try {stream=await pending.ConfigureAwait(false);}
             catch(Exception e){
-                if(Running&&!ct.IsCancellationRequested)CountAppDial(to.Process,began,e);
+                if(Running&&!ct.IsCancellationRequested)CountAppDial(to.Process,to.DialCompleted-began,e);
                 throw;
             }
             try {
@@ -514,7 +551,7 @@ namespace Orbit
 #endif
                     live.Add(relay.Key,relay);
                 }
-                CountAppDial(to.Process,began,null);
+                CountAppDial(to.Process,to.DialCompleted-began,null);
                 return relay;
             } catch {stream.Dispose();throw;}
         }
@@ -609,6 +646,9 @@ namespace Orbit
             }
             foreach(var item in active)try{item.Dispose();}catch{}
 #if ORBIT_COMPAT
+#if ORBIT_MIHOMO
+            if(forwarder!=null)forwarder.Dispose();
+#endif
             if(interop!=null)interop.Dispose();
 #endif
             if(rules!=null)rules.Dispose();

@@ -38,6 +38,7 @@ docs/机场监控.md
 docs/星轨5.2使用指南.md
 docs/星轨5.3使用指南.md
 docs/星轨6.0使用指南.md
+docs/星轨7.1使用指南.md
 docs/星轨版本说明.md
 docs/星轨使用指南.md
 docs/智能连接跨端约定.md
@@ -57,6 +58,8 @@ docs/screenshots/orbit-6.8.9-first.png
 docs/screenshots/orbit-6.8.9-light.png
 docs/screenshots/orbit-6.8.9-pro.png
 docs/screenshots/orbit-6.8.9.png
+docs/screenshots/orbit-7.1.9-dark.png
+docs/screenshots/orbit-7.1.9-light.png
 docs/screenshots/overview-dark.png
 docs/screenshots/overview-light.png
 docs/screenshots/professional-view.png
@@ -112,6 +115,7 @@ src/DnsFilterPolicy.cs
 src/EngineApi.cs
 src/EnginePlan.cs
 src/EngineTun.cs
+src/ForwardingPolicy.cs
 src/Hy2Routes.cs
 src/IndependenceController.cs
 src/IndependenceProbe.cs
@@ -124,6 +128,7 @@ src/LiveEarth.cs
 src/LocalDashboard.cs
 src/LocalDnsCheck.cs
 src/LocalPanelAction.cs
+src/MihomoWorker.cs
 src/NativeAead.cs
 src/NativeAnyTls.cs
 src/NativeBalance.cs
@@ -216,6 +221,7 @@ tests/background.test.cjs
 tests/CanonicalLabelTests.cs
 tests/check-compat.ps1
 tests/check-core.ps1
+tests/check-engines.ps1
 tests/check-ui.ps1
 tests/check-update-package.ps1
 tests/check.ps1
@@ -247,6 +253,7 @@ tests/duet.test.cjs
 tests/EngineApiTest.cs
 tests/flows31.test.cjs
 tests/geo.test.cjs
+tests/globe-memory70.test.cjs
 tests/history.test.cjs
 tests/homeidle.test.cjs
 tests/IndependenceProbeTest.cs
@@ -269,6 +276,7 @@ tests/map-rest.test.cjs
 tests/mapmotion.test.cjs
 tests/MapRestWebViewTest.cs
 tests/MemoryTest.cs
+tests/MihomoWorkerTest.cs
 tests/mini/bridge.cjs
 tests/mini/check.cjs
 tests/motion.test.cjs
@@ -328,6 +336,7 @@ tests/prism-connect.test.cjs
 tests/prism-connectionlab.test.cjs
 tests/prism-crystal.test.cjs
 tests/prism-diagnostics.test.cjs
+tests/prism-engine.test.cjs
 tests/prism-everyday.test.cjs
 tests/prism-flow.cjs
 tests/prism-globe.test.cjs
@@ -625,6 +634,8 @@ web/prism-compare.js
 web/prism-core.css
 web/prism-crystal.css
 web/prism-diagnostics.js
+web/prism-engine.css
+web/prism-engine.js
 web/prism-globe.css
 web/prism-globe.js
 web/prism-health-model.js

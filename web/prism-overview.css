@@ -89,7 +89,7 @@
     display:flex;align-items:center;justify-content:center;gap:10px;
     flex:0 0 100%;max-width:100%;margin-top:clamp(10px,1.9vh,19px);
  }
- /* Keep the route and options buttons fixed while the connection label changes. */
+ /* Keep the options button fixed while the connection label changes. */
  & .pm-window .pm-overview .pm-caption .pm-detail .pm-route-actions {
    --pm-action-gap:8px;
    --pm-action-size:clamp(44px,5.45vh,51px);
@@ -100,7 +100,7 @@
      font-size:clamp(14px,1.06vw,16px);font-weight:600;letter-spacing:0;white-space:nowrap;
    }
    & .pm-connect {
-     min-width:calc(5em + 20px + var(--pm-action-gap) + var(--pm-action-pad) * 2);
+     min-width:max(clamp(140px,13vw,192px),5em + 20px + var(--pm-action-gap) + var(--pm-action-pad) * 2);
      background:linear-gradient(165deg,#02287533,#00237012),var(--pc-key);
      box-shadow:var(--pc-keylight);color:#fff;
    }
@@ -112,7 +112,7 @@
    }
    & .pm-connect[data-state=warn] {background:linear-gradient(160deg,#b65a08,#9f4602);box-shadow:inset 0 1px #fffc984d,0 4px 14px -5px #973e0647}
    & .pm-connect[data-state=busy] {opacity:.8;cursor:progress}
-   & :is(.pm-route-change,.pm-connect-options) {
+   & .pm-connect-options {
      background:linear-gradient(132deg,light-dark(#fff,#c2e3ff21),light-dark(#fafdffcf,#a5cfff10));
      box-shadow:var(--pc-glass),0 4px 12px -4px light-dark(#0c2e5a21,#01081b30);
      color:light-dark(#184f90,#c6e3ff);
@@ -120,7 +120,7 @@
    & button.pm-connect-options:not([hidden]) {width:var(--pm-action-size);padding:0;color:var(--pm-ui-quiet)}
    @media(hover:hover) {
      & .pm-connect:enabled:hover {filter:brightness(.96)}
-     & button:enabled:hover:is(.pm-route-change,.pm-connect-options) {background:light-dark(#fff,#ffffff23);color:var(--pm-ui-tint)}
+     & button:enabled:hover.pm-connect-options {background:light-dark(#fff,#ffffff23);color:var(--pm-ui-tint)}
    }
    & button:focus-visible {outline:3px solid var(--pm-ui-tint);outline-offset:3px}
    @container (max-width:355px) {
@@ -131,7 +131,6 @@
    }
    @container (max-width:307px) {
      gap:8px;
-     & .pm-route-change svg {display:none}
    }
  }
  /* An empty unit means no sample. Preserve the digit line height and leave real zeroes untouched. */
@@ -143,7 +142,6 @@
  }
  & .pm-meter:is(:focus-visible,:hover) .pm-meter-label {color:color-mix(in srgb,var(--pm-series) 54%,var(--pm-ui-ink))}
  & .pm-meter .pm-spark {flex-shrink:1;min-width:0}
- & .pm-route-change svg {stroke:currentColor;stroke-linecap:round;stroke-width:1.9;stroke-linejoin:round;fill:none;flex:none}
  & .pm-node:focus-visible span {background:var(--pm-soft-blue);color:var(--pm-ui-tint)}
  & .pm-node[data-icon-used=quick][aria-expanded=true] span {rotate:180deg}
  @media (prefers-reduced-motion:no-preference) {
@@ -235,7 +233,7 @@
     letter-spacing:-.024em;padding:0 3px 2px 0;text-wrap:balance
   }
   & .pm-node[data-intro="1"] strong {font-size:clamp(29px,2.65vw,50px)}
-  & .pm-node span {width:30px;height:30px;margin-top:3px;background:light-dark(#24497a0e,#bfdfff15);box-shadow:none;color:var(--pm-ui-quiet)}
+  & .pm-node span {width:30px;height:30px;margin-top:3px;background:light-dark(#1377ef12,#75baff20);box-shadow:none;color:var(--pm-ui-tint)}
   & .pm-node:hover span {background:light-dark(#1377ef16,#72baff28);color:var(--pm-ui-tint)}
   & .pm-uptime {display:flex;order:3;align-items:center;gap:8px;line-height:22px;font-size:clamp(13px,1vw,16px);color:var(--pm-ui-quiet);margin-top:13px;max-width:100%}
   & .pm-uptime:has(.pm-time[hidden]) {display:none}

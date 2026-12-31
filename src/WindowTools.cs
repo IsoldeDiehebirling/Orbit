@@ -119,10 +119,9 @@ namespace Orbit
                     string body;
                     switch(action){
                         case "takeover":
-                            body="将当前 Windows 用户的 HTTP 和 HTTPS 系统代理切换到星轨的本机端口 "+
-                                controller.Port+"？\n\n"+(controller.CurrentLease=="external"?
-                                    "这会替换正在使用的代理。原客户端会继续运行。":"系统代理当前未开启。")+
-                                "星轨会保存原设置。\n\n规则和全局模式将向 Cloudflare 发起 HTTPS 检查，规则模式可能直连。若原代理使用本机端口，请保持原客户端运行。";break;
+                            body="用星轨连接 Windows 系统代理（端口 "+controller.Port+"）？\n\n"+
+                                (controller.CurrentLease=="external"?"将替换当前代理。请保持原客户端运行。\n":"")+
+                                "正常断开时恢复原设置。规则和全局模式会先检查 Cloudflare HTTPS，规则模式可能直连。";break;
                         case "restore":
                             body=controller.LocalRetired?
                                 "结束接管并关闭 Windows 手动代理？旧地址和例外列表会保留。":

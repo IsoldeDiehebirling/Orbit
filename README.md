@@ -1,12 +1,20 @@
-# 星轨 Orbit 6.9.10 · 升级过渡版
+# 星轨 Orbit 7.1.9 · 澄境
 
-这份版本供已经使用星轨 6.x 的 Windows x64 用户升级。旧客户端只接受 6.x 安装器，因此先在应用内安装 **6.9.10**，再打开「设置 → 软件更新」继续安装 **7.1.9**。新用户可以直接安装 7.1.9。
+星轨是一款 Windows x64 桌面代理客户端。用交互地球查看当前线路，按 **Ctrl+K** 选线，在同一个窗口里完成订阅、连接、故障检查和软件更新。
 
-**[新用户下载 7.1.9](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.1.9/Orbit-7.1.9-Setup-x64.exe)** · [6.9.10 安装包](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v6.9.10/Orbit-6.9.10-Setup-x64.exe) · [6.9.10 全部下载](https://github.com/IsoldeDiehebirling/Orbit/releases/tag/v6.9.10) · [新版说明](https://github.com/IsoldeDiehebirling/Orbit/tree/v7.1.9)
+**[下载 7.1.9 安装包](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.1.9/Orbit-7.1.9-Setup-x64.exe)** · [从 6.x 应用内升级](#从-6x-升级) · [便携 ZIP](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.1.9/Orbit-7.1.9-win-x64.zip) · [全部下载](https://github.com/IsoldeDiehebirling/Orbit/releases/tag/v7.1.9)
 
-![星轨 6.8.9 界面示例，使用合成线路数据](docs/screenshots/orbit-6.8.9.png)
+![星轨 7.1.9 浅色概览，展示线路、连接状态与网络活动](docs/screenshots/orbit-7.1.9-light.png)
 
-[历史界面与功能图集](docs/screenshots/README.md) · [6.x 使用指南](docs/星轨6.0使用指南.md)
+[深色概览](docs/screenshots/orbit-7.1.9-dark.png) · [历史界面与功能图集](docs/screenshots/README.md) · [使用指南](docs/星轨7.1使用指南.md)。截图均使用演示数据。
+
+## 7.1.9 的变化
+
+- **软件更新**　统一官方更新地址，可在应用内检查并安装采用兼容协议的新版，包括后续大版本。支持每日首次提醒和手动检查。
+- **连接**　首次导入普通订阅可选「仅添加」或「添加并连接」。切换线路时清除旧验证状态。聚焦连接按钮后按 Alt+↓ 可以查看更多选项，按 Esc 返回。
+- **订阅与恢复**　订阅重排后保留原选线路。若同一组连接参数出现在其他名称下，刷新时会提示核对。改进换网和登录恢复时的本地复核。
+- **转发**　减小低流量连接的初始缓冲，在持续传输时再按需扩大。长时间退到托盘后可释放界面资源，重新打开时重建页面。
+- **双内核**　默认使用星轨原生。Mihomo 实验选项仅使用受支持且通过摘要核验的本机组件，安装包不附带此组件。支持普通 HTTP 或 SOCKS5 节点、系统 DNS、全局或规则模式下的 TCP。需要 TUN、UDP 或 TLS 等选项时，请使用原生内核。
 
 
 ## 从 6.x 升级
@@ -37,7 +45,7 @@
 
 ## 开发者构建
 
-[下载源码 ZIP](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v6.9.10/Orbit-6.9.10-source.zip) · [查看本次标签](https://github.com/IsoldeDiehebirling/Orbit/tree/v6.9.10)
+[下载源码 ZIP](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.1.9/Orbit-7.1.9-source.zip) · [查看本次标签](https://github.com/IsoldeDiehebirling/Orbit/tree/v7.1.9)
 
 公开源码不附带地理分类数据、Wintun DLL 或 sing-box 安装归档。请使用 PowerShell 7.2 或更高版本在 Windows x64 上运行下列命令。恢复和打包流程都会核对固定的 SHA-256。
 

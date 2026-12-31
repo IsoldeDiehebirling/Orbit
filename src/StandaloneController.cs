@@ -216,6 +216,15 @@ namespace Orbit
             watch = new Timer(Heartbeat,null,2500,2500);
         }
         internal bool Running { get { return Live(active); } }
+        internal bool OwnedBeforeUpdate {
+            get {
+                try {
+                    var s=active;
+                    return Live(s) && !s.Uncertain && touchedProxy && lease!=null && lease.Owned &&
+                        lease.Status=="owned" && Live(s);
+                } catch { return false; }
+            }
+        }
         internal bool HostOnly { get { return runtimeMissing; } }
         internal bool CanSleep
         {
@@ -445,8 +454,13 @@ namespace Orbit
                 var archiveTicket=!test&&proxy=="conflict"&&lease!=null?lease.ArchiveTicket(out manualOff):"";
                 var state=new {sequence,epoch=Volatile.Read(ref epoch),running,mode=p.Mode,lease=proxy,archiveTicket,manualOff,profiles,pinsSupported=true,qualityScoped=true,selectionIds=true,
                     takeoverKey=reviewKey,
+#if ORBIT_COMPAT && ORBIT_MIHOMO
+                    engineChoice=p.EngineChoice,engineActive=running?(s.Native.UsesMihomo?"mihomo":"native"):"",
+                    mihomoAvailable=MihomoWorker.Available,engineEligible=ForwardingPolicy.EnvironmentIssue(p)=="",
+                    engineHint=running?(s.Native.EngineNote??""):ForwardingPolicy.EnvironmentIssue(p),
+#endif
 #if ORBIT_NATIVE && ORBIT_TUN_NATIVE
-                    proxyReview=review,
+                    proxyReview=review,nativeProxyPrompt=!test,
 #endif
                     localRetired=retired,localExitTicket=running&&!retired&&CanRestore&&lease!=null&&touchedProxy&&!s.Uncertain
 #if ORBIT_NATIVE && ORBIT_TUN_NATIVE
@@ -482,7 +496,7 @@ namespace Orbit
                     defaultPath=running&&p.Mode=="rule"&&s.Applied.UseProvider(s.ProfileId)?
                         s.Nodes.Route(s.Nodes.Routes.Fallback,s.Choices,s.Automatic,s.Observed):new string[0],
                     defaultTarget=running&&p.Mode=="rule"&&s.Applied.UseProvider(s.ProfileId)?s.Nodes.Routes.Fallback:"",
-                    pending,uncertain=running && s.Uncertain,changedProfile=running && s.Updated,version="6.9.10",engine="native",tun=TunSnapshot(s),startedAt=running?s.Usage.Started:0L,
+                    pending,uncertain=running && s.Uncertain,changedProfile=running && s.Updated,version="7.1.9",engine="native",tun=TunSnapshot(s),startedAt=running?s.Usage.Started:0L,
                     network=new {port=p.Port,dns=p.Dns,dnsFilter=p.DnsFilter,ipv6=p.IPv6,closeOld=p.CloseOld,rules=p.Rules},
                     applied=running?new {dns=s.Applied.Dns,ipv6=s.Applied.IPv6,useProvider=s.Applied.UseProvider(s.ProfileId)}:null};
                 Post(new {type="clientState",state});
@@ -898,6 +912,11 @@ namespace Orbit
                         (action!="pick" || s.Pinned==null || !s.Pinned.Allows(ticket,S(msg,"node"),S(msg,"modeAtOpen"),options.Mode)))
                         throw new FormatException("固定节点或代理模式已变化，请重新打开托盘。");
                     switch(action) {
+#if ORBIT_COMPAT && ORBIT_MIHOMO
+                        case "engineChoice":
+                            result=ChooseForwarder(msg,expected,tray,auto,confirmed);
+                            break;
+#endif
                         case "importOrbit4":
                             result=await ImportOrbit4(msg,auto).ConfigureAwait(false);
                             break;
@@ -1371,6 +1390,10 @@ namespace Orbit
             if(guarded&&s==null)throw new FormatException("内核已停止，请重新确认分流。");
             var pref=options.Copy();
             pref.Mode=mode;
+#if ORBIT_COMPAT && ORBIT_MIHOMO
+            if (!ForwardingPolicy.SupportsMode(mode) && (pref.EngineChoice=="mihomo" || (s!=null&&s.Native!=null&&s.Native.UsesMihomo)))
+                throw new FormatException("当前使用 Mihomo，请先停止连接并选择原生内核或自动。");
+#endif
             if (s==null) { pref.Save(root); options=pref; return "已设置启动模式。"; }
             if (!Live(s)) throw new FormatException("请先启动内核。");
             await s.Route.WaitAsync(s.Token).ConfigureAwait(false);

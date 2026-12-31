@@ -214,7 +214,7 @@ try {
     if($missing.Count){throw ("Unknown regression tests " + ($missing -join ', '))}
     if(!$executed.Count){throw 'No regression tests ran.'}
     if($failures.Count){throw ("Regression failures " + ($failures -join ', '))}
-    Write-Host ("Orbit 6 checks passed: {0} test executables." -f $executed.Count)
+    Write-Host ("Orbit 7 checks passed: {0} test executables." -f $executed.Count)
 } finally {
     $env:TMP=$oldTmp
     $env:TEMP=$oldTemp

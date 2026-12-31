@@ -11,7 +11,7 @@ function bridge(theme){
   const listeners=[],queue=[];
   const send=data=>listeners.forEach(fn=>fn({data:structuredClone(data)}));
   const s={sequence:0,epoch:0,running:false,tun:{phase:'off',admin:false,integrated:true},testing:false,busy:false,profileId:'',preferred:'',selected:'',port:0,
-    engine:'native',version:'6.9.10',mode:'global',lease:'external',profiles:[],network:{dns:'system',port:0,ipv6:false,rules:''},operation:'',pinsSupported:true,selectionIds:true};
+    engine:'native',version:'7.1.9',mode:'global',lease:'external',profiles:[],network:{dns:'system',port:0,ipv6:false,rules:''},operation:'',pinsSupported:true,selectionIds:true};
   const update=()=>{s.sequence++;send({type:'clientState',state:s})};
   const regions=[['US','美国'],['JP','日本'],['HK','香港'],['SG','新加坡'],['DE','德国'],['TW','台湾'],['FR','法国']];
   const rows=Array.from({length:84},(_,i)=>{
@@ -100,7 +100,7 @@ async function run(browser,width,height,theme){
   }),[]);
   try{
     await page.addInitScript(bridge,theme);
-    await page.goto('https://orbit.local/index.html?v=6.9.10');await enterProfessional(page);
+    await page.goto('https://orbit.local/index.html?v=7.1.9');await enterProfessional(page);
     await page.waitForSelector('.client-idle #launchHero');
     await page.waitForFunction(()=>!!document.querySelector('#earth')?.dataset.ready);
     if(width===1280)await shot('home');
@@ -148,8 +148,15 @@ async function run(browser,width,height,theme){
     await page.evaluate(()=>{Object.assign(test4.s,{lease:'conflict',archiveTicket:'first-ticket'});test4.update()});
     await click('systemProxy');assert.equal(await last('archiveProxy'),undefined);
     await page.evaluate(()=>{test4.s.archiveTicket='different';test4.update()});
+    await click('clAccept');
+    assert.equal(await by('clAccept').isDisabled(),true);
+    assert.match(await by('clientDialog').innerText(),/代理设置已变化/);
+    assert.equal(await last('archiveProxy'),undefined);
+    await click('clCancel');
+    await click('systemProxy');
+    assert.equal(await by('clAccept').isEnabled(),true);
     await click('clAccept');await page.waitForFunction(()=>test4.queue.some(x=>x.action==='archiveProxy'));
-    assert.equal((await last('archiveProxy')).ticket,'first-ticket');
+    assert.deepEqual(await page.evaluate(()=>test4.queue.filter(x=>x.action==='archiveProxy').map(x=>x.ticket)),['different']);
     await page.waitForSelector('#clientDialog',{state:'hidden'});
     await page.evaluate(()=>{Object.assign(test4.s,{lease:'external',archiveTicket:''});test4.update()});
     await by('quickSort').selectOption('blocked');

@@ -65,6 +65,9 @@ namespace Orbit
                 var instance=new NativeEngine(plan,settings,automatic);
                 try {
                     instance.Prepare();
+#if ORBIT_COMPAT && ORBIT_MIHOMO
+                    instance.PrepareForwarder(plan,settings,automatic,ct);
+#endif
 #if ORBIT_COMPAT
                     instance.StartInterop(settings,ct);
 #endif

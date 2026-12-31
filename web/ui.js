@@ -1707,7 +1707,7 @@
     post(controls('ready'));
     sendMemoryPreference();
   }else{
-    snapshot.Error='请使用星轨 6 程序打开';checks.snapshotChanged(snapshot,route,gen);renderHero();setMeasuring(false);
+    snapshot.Error='请使用星轨 7 程序打开';checks.snapshotChanged(snapshot,route,gen);renderHero();setMeasuring(false);
     $('pickNode').disabled=true;$('refresh').disabled=true;
   }
 })();

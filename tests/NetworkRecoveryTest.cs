@@ -295,6 +295,53 @@ namespace Orbit
             }
         }
 
+        // A provisional Wi-Fi address can be replaced exactly at the second
+        // read of any DHCP retry. No further notification is guaranteed.
+        private static async Task ReplacedAfterBackoff()
+        {
+            for(int round=1;round<=3;round++){
+                foreach(string end in new[]{"ready","tunnel","lost","different","revoke","cancel","late-revoke"}){
+                    using(var stop=new CancellationTokenSource()){
+                        int reads=0,elapsed=0,rounds=0,first=6+round;
+                        bool allowed=true;
+                        try{
+                            string key=await NetworkRecoveryRun.SettleTransition(()=>{
+                                if(++reads<first)return "";
+                                if(reads==first)return "tentative";
+                                if(reads==first+1)return "final";
+                                if(reads!=first+2)throw new Exception("unexpected extra read");
+                                if(end=="late-revoke")allowed=false;
+                                return end=="tunnel"?null:end=="lost"?"":end=="different"?"third":"final";
+                            },(ms,ct)=>{
+                                elapsed+=ms;
+                                if(reads==first+1){
+                                    Check(ms==700,"replacement does not require another long DHCP round");
+                                    if(end=="cancel")stop.Cancel();
+                                    if(end=="revoke")allowed=false;
+                                }
+                                return Task.FromResult(0);
+                            },()=>allowed,()=>{},stop.Token,(attempt,ms)=>{
+                                ++rounds;
+                                if(attempt>round)allowed=false;
+                            });
+                            Check(end!="cancel"&&key==(end=="ready"?"final":end=="tunnel"?null:""),
+                                "two matching local samples and current permission required "+end);
+                            Check(reads==first+(end=="revoke"?1:2)&&elapsed==11400+((1<<round)-1)*4000+1400,
+                                "bounded replacement check "+end);
+                            Check(rounds==Math.Min(3,round+((end=="different"||end=="lost")?1:0)),
+                                "no extra backoff for a stable or revoked replacement");
+                        }catch(OperationCanceledException){
+                            Check(end=="cancel"&&reads==first+1&&rounds==round,"cancellation during address change");
+                        }
+                    }
+                }
+            }
+            int changing=0,clock=0;
+            string unstable=await NetworkRecoveryRun.SettleTransition(()=>++changing<7?"":"candidate"+changing,
+                (ms,ct)=>{clock+=ms;return Task.FromResult(0);},()=>true,()=>{},CancellationToken.None);
+            Check(unstable==""&&changing==15&&clock==43600,"persistent address churn is bounded");
+        }
+
         private static async Task SlowReconnect()
         {
             // All elapsed times below are virtual. An offline Wi-Fi interface
@@ -333,7 +380,7 @@ namespace Orbit
                     if(reads==8)return tunnel?null:"changed";
                     return "wired";
                 },(ms,ct)=>Task.FromResult(0),()=>true,()=>notice++,CancellationToken.None);
-                Check(notice==1&&key==(tunnel?null:"wired")&&reads==(tunnel?8:10),
+                Check(notice==1&&key==(tunnel?null:"wired")&&reads==(tunnel?8:11),
                     "late tunnel prevents recovery; unstable result discarded");
             }
             foreach(bool confirm in new[]{false,true}){
@@ -510,6 +557,51 @@ namespace Orbit
 
         private static async Task InterruptedTransition()
         {
+            foreach(string end in new[]{"restored","revoked","offline","tunnel"}){
+                int samplesRead=0,spent=0,rounds=0;
+                bool allowed=true;
+                var link=await NetworkRecoveryRun.SettleTransition(()=>{
+                    ++samplesRead;
+                    if(samplesRead<=5)return "";
+                    if(samplesRead==6)return "tentative";
+                    if(samplesRead==7)return "wifi";
+                    if(samplesRead==8){
+                        if(end=="revoked")allowed=false;
+                        return "";
+                    }
+                    return end=="tunnel"?null:end=="restored"?"wired":"";
+                },(ms,ct)=>{spent+=ms;return Task.FromResult(0);},()=>allowed,
+                    ()=>{Check(allowed,"wait only with current grant");},CancellationToken.None,
+                    (attempt,ms)=>rounds++);
+                Check(link==(end=="tunnel"?null:end=="restored"?"wired":"")&&
+                    rounds==(end=="revoked"?0:end=="offline"?3:1)&&
+                    spent==(end=="revoked"?12800:end=="offline"?40800:end=="restored"?17500:16800),
+                    "lost replacement reuses bounded DHCP backoff "+end);
+            }
+            foreach(string outcome in new[]{"wifi","changed",null,"revoked","cancel"}){
+                using(var stop=new CancellationTokenSource()){
+                    int reads=0,elapsed=0;
+                    bool valid=true;
+                    try{
+                        var key=await NetworkRecoveryRun.SettleTransition(()=>{
+                            ++reads;
+                            return reads<=5?"":reads==6?"tentative":reads==7?"wifi":outcome;
+                        },(ms,ct)=>{
+                            elapsed+=ms;
+                            if(reads==7){
+                                if(outcome=="revoked")valid=false;
+                                if(outcome=="cancel")stop.Cancel();
+                            }
+                            return Task.FromResult(0);
+                        },()=>valid,()=>{throw new Exception("no long offline wait for rotating gateways");},stop.Token);
+                        Check(outcome!="cancel"&&reads==(valid?8:7)&&elapsed==12800&&
+                            key==(outcome==null?null:outcome=="wifi"?"wifi":""),
+                            "late replacement requires its own confirmation "+outcome);
+                    }catch(OperationCanceledException){
+                        Check(outcome=="cancel"&&reads==7,"cancellation before final address confirmation");
+                    }
+                }
+            }
             foreach(bool pending in new[]{false,true}){
                 Check(NetworkRecoveryRun.MayWait("start",false,pending)==pending&&
                     NetworkRecoveryRun.ObserveOnly("start",pending,"a","b")&&
@@ -754,6 +846,7 @@ namespace Orbit
                 PowerBursts().GetAwaiter().GetResult();
                 InteractivePriority().GetAwaiter().GetResult();
                 Settle().GetAwaiter().GetResult();
+                ReplacedAfterBackoff().GetAwaiter().GetResult();
                 SlowReconnect().GetAwaiter().GetResult();
                 SameGatewayReturn().GetAwaiter().GetResult();
                 InterruptedTransition().GetAwaiter().GetResult();

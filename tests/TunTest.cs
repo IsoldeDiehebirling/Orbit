@@ -42,6 +42,7 @@ internal static class TunTest
         internal int Gets,On,Off;
         internal string Corrupt;
         internal Action Pulse;
+        internal Action<int> OnRead;
         internal readonly List<string> Errors=new List<string>();
         internal readonly JavaScriptSerializer Json=new JavaScriptSerializer();
         private void Assert(bool ok,string message) { if (!ok) Errors.Add(message); }
@@ -51,6 +52,7 @@ internal static class TunTest
             Assert(request.Headers.Authorization.Scheme=="Bearer" && request.Headers.Authorization.Parameter==Fake,"missing authentication");
             if (request.Method==HttpMethod.Get) {
                 ++Gets;
+                if(OnRead!=null)OnRead(Gets);
                 if (Denied) return new HttpResponseMessage(HttpStatusCode.Forbidden) {Content=new StringContent(Fake)};
                 Assert(request.Content==null,"GET body");
                 var tun=new Map {{"enable",Enabled},{"device",Device??""},{"stack","Mips"},{"dns-mode","native"},
@@ -181,6 +183,22 @@ internal static class TunTest
                 if (type=="lateconflict") p.H.Pulse=()=>p.Conflict=true;
                 await Rejected(()=>p.Link.EnableAsync(delegate{},cancel.Token),type);
                 Check(p.H.On==1 && p.H.Off==1 && !p.Link.Active&&!p.H.Enabled,"rollback "+type);
+            }
+        }
+        foreach(string failure in new[]{"route","conflict","exit","device"}){
+            using(var p=new Pair()){
+                p.H.OnRead=n=>{
+                    if(n!=3)return;
+                    if(failure=="route")p.WrongRoute=true;
+                    if(failure=="conflict")p.Conflict=true;
+                    if(failure=="device")p.NoDevice=true;
+                    if(failure=="exit")p.Exited=true;
+                };
+                await Rejected(p.Start,"late final GET "+failure);
+                if(failure=="exit")
+                    Check(p.H.Gets==3&&p.H.Off==0&&p.Link.Phase=="attention","final GET lost owner");
+                else
+                    Check(p.H.Off==1&&!p.H.Enabled&&!p.Link.Active,"late read rollback "+failure);
             }
         }
         using (var p=new Pair()) {

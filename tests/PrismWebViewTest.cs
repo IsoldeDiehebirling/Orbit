@@ -53,7 +53,7 @@ internal static partial class PrismWebViewTest
     static volatile string failure;
     static string phase="launch", source="";
     static readonly HashSet<string> Commands = new HashSet<string> {
-        "state","nodes","import","discard","commitImport","pick","pin","mode","start","stop"
+        "engineChoice","state","nodes","import","discard","commitImport","pick","pin","mode","start","stop"
     };
     static WebView2 View {get{return Field<WebView2>("view");}}
     static CoreWebView2 Core {get{return View.CoreWebView2;}}
@@ -307,11 +307,11 @@ internal static partial class PrismWebViewTest
         Stage("professional workspace, appearance and return");
         int picks=Count("pick"),starts=Count("start"),stops=Count("stop");
         string scheme=await Script("document.body.dataset.prismTheme");
-        await Expect("document.querySelector('#o5prism .pm-brand span').textContent==='6.9.10'","home build number");
+        await Expect("document.querySelector('#o5prism .pm-brand span').textContent==='7.1.9'","home build number");
         await Click("#o5prism [data-act=extras]");
         await Click("#o5prism .pm-menu [data-act=advanced]");
         await Expect("document.body.dataset.proUi==='1'&&document.body.dataset.prismHome==='0'&&document.body.dataset.proPage==='overview'","professional view mounted");
-        await Expect("document.getElementById('ppOverview').getAttribute('aria-current')==='page'&&document.querySelector('#ppRail .pp-edition').textContent==='6.9.10'","professional navigation and build number");
+        await Expect("document.getElementById('ppOverview').getAttribute('aria-current')==='page'&&document.querySelector('#ppRail .pp-edition').textContent==='7.1.9'","professional navigation and build number");
         await Expect("document.querySelectorAll('#top [data-win]').length===4 && [...document.querySelectorAll('#top [data-win],#overview,#ppTheme,#ppSidebar,#pickNode,#expandMap')].every(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))})","professional workspace hit targets");
         await Expect("document.querySelector('#sky #earth')&&document.querySelectorAll('#earth').length===1&&document.querySelector('#chart').width>1","same renderer and live chart");
         await Expect("document.querySelectorAll('#regionRows .code img').length===5&&[...document.querySelectorAll('#regionRows .code img')].every(i=>i.complete&&i.naturalWidth>0)","city art loaded locally");
@@ -337,6 +337,19 @@ internal static partial class PrismWebViewTest
             source=("proxies:\n"+Node("日本 东京 02",a)+Node("美国 洛杉矶 03",b)).Trim();
             await Load();
             string storePath=Path.Combine(Data,"profiles.v1.dpapi");
+            Stage("7.0 engine preference, through real WebView2 and controller");
+            await Click(".pm-preferences");
+            await Click(".pa-scope[data-scope=network]");
+            await Expect("document.querySelector('.pe-option[data-engine=native]')?.getAttribute('aria-pressed')==='true'","native selected initially");
+            await Click(".pe-option[data-engine=auto]");
+            await Expect("__prismChecks.last.engineChoice==='auto'&&!__prismChecks.last.busy&&document.querySelector('.pe-option[data-engine=auto]')?.getAttribute('aria-pressed')==='true'","automatic selection saved");
+            await Task.Delay(3400);
+            await Expect("document.querySelector('.pe-option[data-engine=auto]').getBoundingClientRect().bottom < innerHeight","engine card is on screen");
+            await Shot("01-engine-auto");
+            await Click(".pe-option[data-engine=native]");
+            await Expect("__prismChecks.last.engineChoice==='native'&&!__prismChecks.last.busy","native reselected");
+            Assert(Count("engineChoice")==2,"one action per engine choice");
+            await Click(".pm-tabs [data-act=home]");
             Stage("local paste, separate preview, cancellation");
             for(int i=0;i<2;i++){
                 if(i==0){

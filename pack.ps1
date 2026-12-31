@@ -6,7 +6,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $utf8=[Text.UTF8Encoding]::new($false)
 $root=$PSScriptRoot
 $sourceList=Join-Path $root 'release.files.txt'
-if((Get-FileHash -LiteralPath $sourceList).Hash -ne 'BF59E34C96A17B166054F1525ECC2B90BE7B29E55CA05D1DD0E71E76E2EF038B'){
+if((Get-FileHash -LiteralPath $sourceList).Hash -ne '6BF2CF3CE58CCD5041ABC0D4C86A7D731A6672A24F72AA48D332BF1259DC37A9'){
     throw 'The source list changed. Review all entries before updating its digest.'
 }
 $files=[IO.File]::ReadAllLines($sourceList)
@@ -24,13 +24,14 @@ foreach ($relativePath in $externalInputs.Keys) {
     }
 }
 $verifiedCompat=Resolve-OrbitCompatArchive -Archive $CompatArchive -Fetch:$FetchCompat
-$name='Orbit-6.9.10'
+if($PublishUpdate){throw '本地验收包不自动发布到正式更新渠道。'}
+$name='Orbit-7.1.9'
 $stamp=(Get-Date -Format 'yyyyMMdd-HHmmss')
 $destination=Join-Path $root "release\$stamp"
 $work=Join-Path $root ('build\r'+[Guid]::NewGuid().ToString('N').Substring(0,8))
 function Confirm-OrbitInput([string]$Base,[string]$Relative) {
     $isUpstream=$Base -eq $root -and $upstream.ContainsKey($Relative)
-    if(($Relative -match 'mihomo|^vendor/clash-verge-rev' -and !$isUpstream) -or
+    if(($Relative -match 'mihomo|^vendor/clash-verge-rev' -and !$isUpstream -and $Relative -cnotin @('src/MihomoWorker.cs','tests/MihomoWorkerTest.cs')) -or
        $Relative -match '(^|/)(\.{1,2}|build|AppData|runtime|release|node_modules|\.git)(/|$)|[:\\]|^/|//|^$|\.dpapi|\.orbitbackup|\.pdb$|\.log$|\.lnk$'){
         throw "Excluded path $Relative"
     }
@@ -108,7 +109,7 @@ $built=& (Join-Path $work 'build.ps1') -OutputPath 'build\bin' -CompatArchive $v
 $bin=Join-Path $work 'build\bin'
 if($built -ne (Join-Path $bin 'Orbit5.exe')){throw "Missing output $built"}
 $portable=@(Get-ChildItem -LiteralPath $bin -File -Recurse -Force |ForEach-Object {[IO.Path]::GetRelativePath($bin,$_.FullName).Replace('\','/')})
-foreach($required in 'Orbit5.exe','Orbit5.exe.config','tun/Orbit.Tun.exe','quic/Orbit.Quic.dll','web/index.html','web/trace4.js','web/vault4.js','geo/geoip.dat','geo/geosite.dat','星轨6.0使用指南.md','docs/legacy4/星轨使用指南.md','docs/legacy4/星轨版本说明.md','docs/legacy4/机场监控.md','docs/legacy4/功能对照.md','geo-data.md','web/prism-app.js','web/prism-update.js','web/prism-update.css','web/prism-independence.js','web/prism-independence.css','web/prism-linecheck.js','web/prism-linecheck.css','web/prism-art.js','web/prism-catalog.js','web/prism-core.css','web/prism-globe.css','web/prism-globe.js','web/prism-icons.js','web/prism-mini.css','web/prism-verge-traffic.js','web/prism-network.js','web/prism-verge-filter.js','web/prism-routes.js','web/prism-tools.css','web/prism.css',
+foreach($required in 'Orbit5.exe','Orbit5.exe.config','tun/Orbit.Tun.exe','quic/Orbit.Quic.dll','web/index.html','web/trace4.js','web/vault4.js','geo/geoip.dat','geo/geosite.dat','星轨7.1使用指南.md','web/prism-engine.css','web/prism-engine.js','docs/legacy4/星轨使用指南.md','docs/legacy4/星轨版本说明.md','docs/legacy4/机场监控.md','docs/legacy4/功能对照.md','geo-data.md','web/prism-app.js','web/prism-update.js','web/prism-update.css','web/prism-independence.js','web/prism-independence.css','web/prism-linecheck.js','web/prism-linecheck.css','web/prism-art.js','web/prism-catalog.js','web/prism-core.css','web/prism-globe.css','web/prism-globe.js','web/prism-icons.js','web/prism-mini.css','web/prism-verge-traffic.js','web/prism-network.js','web/prism-verge-filter.js','web/prism-routes.js','web/prism-tools.css','web/prism.css',
     'web/prism-center.js','web/prism-center.css','web/prism-storage.js','web/prism-storage.css','web/prism-diagnostics.js',
     'web/prism-ruleedit.js','web/prism-ruleedit.css',
     'web/prism-rulelab.js','web/prism-rulelab.css',
@@ -143,9 +144,4 @@ $digests=@(foreach($file in @($sourceZip,$binZip,$setupPath,$servicePath)){(Get-
 [IO.File]::WriteAllLines((Join-Path $destination 'SHA256SUMS.txt'),[string[]]$digests,$utf8)
 $digests | Write-Host
 Write-Host "Source build $work"
-if($PublishUpdate){
-    # Publish only on request, using the exact scripts and notes in this batch.
-    & (Join-Path $work 'updates\Publish-Update.ps1') -ReleaseDir $destination | Out-Host
-    & (Join-Path $work 'tests\check-update-package.ps1') -ReleaseDir $destination | Out-Host
-}
 Write-Output $destination

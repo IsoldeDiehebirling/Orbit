@@ -72,7 +72,7 @@ func findExit6(h ipv6Host, s inventory, e Exit) (ipv6Exit, error) {
 		if !nic.up {
 			continue
 		}
-		if r.luid != e.LUID || r.index == 0 || nic.guid != e.id || def.index != 0 ||
+		if r.luid != e.LUID || r.index == 0 || nic.guid != e.id || nic.network != e.network || def.index != 0 ||
 			!nativeIPv6(r.next) || r.next.IsMulticast() || r.next.IsLoopback() || pool6.Contains(r.next) {
 			return ipv6Exit{}, ErrExit6
 		}
@@ -96,7 +96,7 @@ func findExit6(h ipv6Host, s inventory, e Exit) (ipv6Exit, error) {
 	}
 	chosen, source, err := h.best6(e.LUID, probes6[0])
 	if err != nil || chosen.key != def.key || chosen.target != def.target || chosen.next != def.next ||
-		!global6.Contains(source) {
+		chosen.metric != def.metric || !global6.Contains(source) {
 		return ipv6Exit{}, ErrExit6
 	}
 	for _, a := range s.ips {

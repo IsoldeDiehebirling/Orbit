@@ -900,7 +900,7 @@ namespace Orbit
                                       FileShare.None, 1, FileOptions.DeleteOnClose)) {
                     bool exists = File.Exists(file);
                     if (createOnly && (exists || fingerprint!=""))
-                        throw Error("星轨 6 已有配置库，已取消导入。");
+                        throw Error("星轨 7 已有配置库，已取消导入。");
                     if ((exists ? FileDigest() : "") != fingerprint)
                         throw Error("本机配置已在其他窗口更新，请重新打开后重试。");
                     byte[] blob = Protect(next,versions);

@@ -98,7 +98,18 @@ class EarthRenderer {
       this.textures.push(texture);
       gl.activeTexture(gl.TEXTURE0 + i);
       gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, src);
+      // cloudMap is only sampled through .r. Keep the original dimensions,
+      // filtering and mip levels, with no extra CPU copy of the decoded image.
+      let redOnly = i === 2;
+      if (redOnly) {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, src);
+        const error = gl.getError();
+        if (error === gl.INVALID_OPERATION || error === gl.INVALID_ENUM || error === gl.INVALID_VALUE) {
+          // A WebView driver may only accept RGB uploads from a DOM image.
+          redOnly = false;
+        } else if (error !== gl.NO_ERROR) throw new Error('Earth textures unavailable');
+      }
+      if (!redOnly) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, src);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
@@ -124,7 +135,7 @@ class EarthRenderer {
       gl.getExtension('WEBGL_lose_context')?.loseContext();
     }
     this.textures.length = 0;
-    this.gl = this.program = this.u = null;
+    this.gl = this.program = this.u = this.previous = null;
   }
 
   draw(v, flat, cloud, scale, terrain, grid, options = {}) {
@@ -135,27 +146,57 @@ class EarthRenderer {
     const utc = Number.isFinite(options.utc) ? options.utc : Date.now();
     const offset = Number.isFinite(options.cloudOffset) ? options.cloudOffset : 0;
     const phase = options.motion && quality !== 0 ? (utc % 48000) * Math.PI / 24000 : 0;
-    gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
-    gl.uniform2f(u.size, gl.canvas.width, gl.canvas.height);
-    gl.uniform2f(u.focus, v.cx * scale, v.cy * scale);
-    gl.uniform1f(u.radius, v.r * scale);
-    gl.uniform1f(u.dpr, scale);
-    gl.uniform1f(u.cloudMix, Number.isFinite(cloud) ? Math.min(1, Math.max(0, cloud)) : .67);
+    // A cloud drift does not change the camera, viewport or map style.
+    // This renderer owns the WebGL context. Cache values, not references:
+    // the caller can modify the view and its basis vectors in place.
+    const prev = this.previous || (this.previous = {});
+    const {width,height} = gl.canvas;
+    if (prev.width !== width || prev.height !== height) {
+      gl.viewport(0, 0, width, height);
+      gl.uniform2f(u.size, width, height);
+      prev.width = width; prev.height = height;
+    }
+    if (prev.x !== v.cx || prev.y !== v.cy || prev.r !== v.r || prev.scale !== scale || prev.grid !== grid) {
+      gl.uniform2f(u.focus, v.cx * scale, v.cy * scale);
+      gl.uniform1f(u.radius, v.r * scale);
+      gl.uniform1f(u.dpr, scale);
+      gl.uniform1f(u.gridStep, !grid ? 0 : v.r > 2400 ? 5 : v.r > 1200 ? 10 : v.r > 550 ? 15 : 30);
+      prev.x = v.cx; prev.y = v.cy; prev.r = v.r; prev.scale = scale; prev.grid = grid;
+    }
+    const surface = mode < 0 ? (terrain ? 1 : 0) : mode;
+    const mix = Number.isFinite(cloud) ? Math.min(1, Math.max(0, cloud)) : .67;
+    const light = !!options.prismLight;
+    if (prev.mix !== mix || prev.flat !== flat || prev.light !== light ||
+        prev.surface !== surface || prev.theme !== theme || prev.quality !== quality) {
+      gl.uniform1f(u.cloudMix, mix);
+      gl.uniform1i(u.flatMap, flat ? 1 : 0);
+      gl.uniform1i(u.prismLight, light ? 1 : 0);
+      gl.uniform1i(u.surface, surface);
+      gl.uniform1i(u.theme, Math.max(0, theme));
+      gl.uniform1i(u.quality, quality);
+      prev.mix = mix; prev.flat = flat; prev.light = light;
+      prev.surface = surface; prev.theme = theme; prev.quality = quality;
+    }
     gl.uniform1f(u.drift, (offset % 360) / 360);
     gl.uniform1f(u.phase, phase);
-    gl.uniform1i(u.flatMap, flat ? 1 : 0);
-    gl.uniform1i(u.prismLight, options.prismLight ? 1 : 0);
-    gl.uniform1i(u.surface, mode < 0 ? (terrain ? 1 : 0) : mode);
-    gl.uniform1i(u.theme, Math.max(0, theme));
-    gl.uniform1i(u.quality, quality);
-    gl.uniform1f(u.gridStep, !grid ? 0 : v.r > 2400 ? 5 : v.r > 1200 ? 10 : v.r > 550 ? 15 : 30);
-    gl.uniform3fv(u.sun, EarthRenderer.solar(utc).vector);
+    if (surface === 2 && prev.utc !== utc) {
+      gl.uniform3fv(u.sun, EarthRenderer.solar(utc).vector);
+      prev.utc = utc;
+    }
     if (!flat) {
-      gl.uniform3fv(u.east, v.right);
-      gl.uniform3fv(u.north, v.up);
-      gl.uniform3fv(u.front, v.front);
+      EarthRenderer.updateAxis(gl, u.east, prev, 'east', v.right);
+      EarthRenderer.updateAxis(gl, u.north, prev, 'north', v.up);
+      EarthRenderer.updateAxis(gl, u.front, prev, 'front', v.front);
     }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  static updateAxis(gl, location, prev, key, axis) {
+    const old = prev[key];
+    if (old && old[0] === axis[0] && old[1] === axis[1] && old[2] === axis[2]) return;
+    gl.uniform3fv(location, axis);
+    if (!old) prev[key] = [axis[0], axis[1], axis[2]];
+    else { old[0] = axis[0]; old[1] = axis[1]; old[2] = axis[2]; }
   }
 }
 
@@ -367,7 +408,8 @@ void main() {
     }
   }
   vec3 earth = textureGrad(dayMap,tc,dx,dy).rgb;
-  vec3 night = textureGrad(nightMap,tc,dx,dy).rgb;
+  // DAY replaces the entire night layer with the illuminated surface.
+  vec3 night = surface == DAY ? vec3(0.) : textureGrad(nightMap,tc,dx,dy).rgb;
   // Blue Marble's upper right corner has a narrow discoloured wedge. Use
   // the adjacent Arctic water colour only along that polar seam.
   float arctic = (1.-smoothstep(.032,.0355,tc.y))

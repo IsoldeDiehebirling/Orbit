@@ -240,6 +240,66 @@ namespace Orbit
             }
         }
 
+        private static void BulkTransfer(Fixture f)
+        {
+            var type=typeof(NativeListener).GetNestedType("Input",System.Reflection.BindingFlags.NonPublic);
+            var slots=(SemaphoreSlim)type.GetField("bulk",System.Reflection.BindingFlags.NonPublic|
+                System.Reflection.BindingFlags.Static).GetValue(null);
+            int capacity=slots.CurrentCount;
+            Check(capacity==64,"bulk budget");
+            // A slow stream crosses 32 KiB over two windows without growing.
+            using(var client=f.Client()){
+                Send(client,"CONNECT slow.invalid:443 HTTP/1.1\r\nHost: slow.invalid:443\r\n\r\n");
+                using(var server=f.Accept()){
+                    f.Route("slow.invalid",443,"https",Source(client));
+                    Check(Header(client).StartsWith("HTTP/1.1 200 "),"slow tunnel opened");
+                    var block=new byte[20480];new Random(719).NextBytes(block);
+                    Send(client,block);Check(Take(server,block.Length).SequenceEqual(block),"slow first");
+                    Thread.Sleep(2100);
+                    Send(client,block);Check(Take(server,block.Length).SequenceEqual(block),"slow second");
+                    Send(client,"ok");Read(server,"ok");
+                    Check(slots.CurrentCount==capacity,"sparse traffic stays small");
+                    Send(client,block);Check(Take(server,block.Length).SequenceEqual(block),"burst after slow");
+                    Wait(()=>slots.CurrentCount==capacity-1,"burst earns a single slot");
+                    for(int i=0;i<3;i++){
+                        Send(client,block);Check(Take(server,block.Length).SequenceEqual(block),"hot window before long gap");
+                    }
+                    Thread.Sleep(2100);
+                    Send(client,"idle");Read(server,"idle");
+                    Wait(()=>slots.CurrentCount==capacity,"quiet direction releases bulk slot");
+                }
+            }
+            foreach(bool occupied in new[]{false,true}){
+                int held=0;
+                try {
+                    if(occupied)while(slots.Wait(0))held++;
+                    using(var client=f.Client()){
+                        Send(client,"CONNECT bulk.invalid:443 HTTP/1.1\r\nHost: bulk.invalid:443\r\n\r\n");
+                        using(var server=f.Accept()){
+                            f.Route("bulk.invalid",443,"https",Source(client));
+                            Check(Header(client).StartsWith("HTTP/1.1 200 "),"bulk tunnel opened");
+                            var rnd=new Random(71);
+                            foreach(int size in new[]{32767,1,65537,262151,19}){
+                                var bytes=new byte[size];rnd.NextBytes(bytes);
+                                var writing=Task.Run(()=>Send(client,bytes));
+                                Check(Take(server,size).SequenceEqual(bytes),"bulk upload boundary "+size);
+                                writing.GetAwaiter().GetResult();
+                                rnd.NextBytes(bytes);
+                                writing=Task.Run(()=>Send(server,bytes));
+                                Check(Take(client,size).SequenceEqual(bytes),"bulk reply boundary "+size);
+                                writing.GetAwaiter().GetResult();
+                            }
+                            Wait(()=>slots.CurrentCount==(occupied?0:capacity-2),"two directional buffers or fallback");
+                            var reply=client.GetStream();
+                            client.Client.Shutdown(SocketShutdown.Send);
+                            Send(server,"tail");foreach(byte b in Ascii.GetBytes("tail"))Check(reply.ReadByte()==b,"half-close tail");
+                        }
+                    }
+                } finally {if(held>0)slots.Release(held);}
+                Wait(()=>slots.CurrentCount==capacity,"bulk budget released");
+            }
+        }
+
         private static void Tunnels(Fixture f)
         {
             using (var app=f.Client()) {
@@ -969,6 +1029,7 @@ namespace Orbit
             using (var f=new Fixture(false)) {
                 PlainHttp(f);
                 Tunnels(f);
+                BulkTransfer(f);
                 Socks(f);
                 Invalid(f);
             }

@@ -17,7 +17,7 @@ namespace Orbit
         private static readonly JavaScriptSerializer Json=new JavaScriptSerializer();
         private static readonly byte[] Package=UpdateFiles.Utf8.GetBytes("Synthetic update package. No executable content.");
         private static readonly byte[] App=UpdateFiles.Utf8.GetBytes("Synthetic application.");
-        private const string VersionNumber="6.10.12";
+        private const string VersionNumber="7.10.12";
         private const string Name="Orbit-"+VersionNumber+"-Setup-x64.exe";
         private static int checks, failures, skipped;
 
@@ -63,9 +63,11 @@ namespace Orbit
 
         private static void SourcesAndVersions()
         {
-            foreach(var n in new[]{"5.0.0","5.1.100","5.65534.65534","6.0.0","6.65534.65534","7.1.9","10.3.0","65534.65534.65534",VersionNumber})
+            foreach(var n in new[]{"5.0.0","5.1.100","5.65534.65534","6.0.0","6.65534.65534","7.0.0","7.65534.65534",
+                "8.0.0","10.25.1","65534.65534.65534",VersionNumber})
                 Check(AppUpdateFeed.ValidVersion(n),"valid version "+n);
-            foreach(var n in new[]{null,"","4.1.0","65535.0.0","007.0.0","6.00.0","6.0.01","6.0.0.0","6.0.0\n","6.1.1２",
+            foreach(var n in new[]{null,"","4.1.0","08.0.0","65535.0.0","65536.0.0","100000.1.2","10.00.0","10.0.01","10.0.0.0","１０.1.2",
+                "7.0.09","7.65535.0","7.0.65535","7.0.9.0","7.0.9\n","6.00.0","6.0.01","6.0.0.0","6.0.0\n","6.1.1２",
                 "6.65535.0","6.0.65535","05.1.2","5.01.1","5.0.01","5.1","5.1.2.0",
                 "5.1.2-beta","v5.1.2","5.1.2\n"," 5.0.1","5.-1.0","5.65535.1","5.1.65535","5.1.100000"})
                 Check(!AppUpdateFeed.ValidVersion(n),"invalid version "+n);
@@ -75,6 +77,14 @@ namespace Orbit
             const string manifest="https://example.invalid/Orbit/stable/latest.json";
             Check(AppUpdateFeed.Normalize(manifest)==manifest,"manifest URL idempotent");
             Check(AppUpdateFeed.Normalize("https://example.invalid/Orbit/stable")==manifest,"preserve path case");
+            const string origin="https://raw.githubusercontent.com/IsoldeDiehebirling/Orbit/updates/";
+            foreach(var alias in new[]{"stable5","stable6","stable7","stable"}){
+                Check(AppUpdateFeed.Normalize(origin+alias)==origin+"stable/latest.json","official directory "+alias);
+                Check(AppUpdateFeed.Normalize(origin+alias+"/latest.json")==AppUpdateFeed.StableUrl,"official manifest "+alias);
+            }
+            foreach(var custom in new[]{origin+"stable8/latest.json",origin+"stable7/custom/latest.json",
+                "https://raw.githubusercontent.com/other/Orbit/updates/stable6/latest.json"})
+                Check(AppUpdateFeed.Normalize(custom)==custom,"preserve nonofficial path");
             foreach(var source in new[]{null,"example.invalid","http://example.invalid","file:///D:/local","//example.invalid",
                 "https://","https://a@b.invalid/","https://a:b@b.invalid/","https://example.invalid:0/",
                 "https://example.invalid?x=1","https://example.invalid/#f","https://example.invalid?",
@@ -93,15 +103,22 @@ namespace Orbit
                 r.Notes.SequenceEqual((string[])body["notes"]),"UTF-8 release details");
             Check(r.Hash==Hash(Package)&&r.AppHash==Hash(App)&&r.Hash!=r.AppHash,"separate package and application hashes");
             Check(envelope.SequenceEqual(r.Envelope),"preserve verified envelope");
-            Check(AppUpdateFeed.SupportedUpdate(r.Number),"6.x update eligible");
+            Check(AppUpdateFeed.SupportedUpdate(r.Number),"7.x update eligible");
             var legacy=Body();
             legacy["version"]="5.3.0";legacy["file"]="Orbit-5.3.0-Setup-x64.exe";
             var archive=feed.Verify(Sign(key,legacy));
             Check(archive.Number=="5.3.0"&&!AppUpdateFeed.SupportedUpdate(archive.Number),"verify archived 5.x without allowing installation");
-            legacy["version"]="7.0.0";legacy["file"]="Orbit-7.0.0-Setup-x64.exe";
-            foreach(string v in new[]{"7.0.0","7.1.9","8.0.0","10.2.0","65534.65534.65534"}){
-                legacy["version"]=v;legacy["file"]="Orbit-"+v+"-Setup-x64.exe";
-                Check(AppUpdateFeed.SupportedUpdate(feed.Verify(Sign(key,legacy)).Number),"signed future update "+v);
+            legacy["version"]="6.9.9";legacy["file"]="Orbit-6.9.9-Setup-x64.exe";
+            archive=feed.Verify(Sign(key,legacy));
+            Check(archive.Number=="6.9.9"&&!AppUpdateFeed.SupportedUpdate(archive.Number),"verify archived 6.x without allowing installation");
+            foreach(string next in new[]{"8.0.0","9.1.0","10.0.0","65534.65534.65534"}){
+                legacy["version"]=next;legacy["file"]="Orbit-"+next+"-Setup-x64.exe";
+                var parsed=feed.Verify(Sign(key,legacy));
+                Check(parsed.Number==next&&AppUpdateFeed.SupportedUpdate(parsed.Number),"future schema 1 version "+next);
+            }
+            foreach(string invalid in new[]{"4.0.0","65535.0.0","08.0.0"}){
+                legacy["version"]=invalid;legacy["file"]="Orbit-"+invalid+"-Setup-x64.exe";
+                Reject<UpdateFailure>(()=>feed.Verify(Sign(key,legacy)),"reject signed noncanonical or incompatible version");
             }
             using(var unrelated=TestKey())
                 Reject<UpdateFailure>(()=>new AppUpdateFeed(folder,unrelated.ToXmlString(false)).Verify(envelope),"other publisher");
@@ -130,8 +147,8 @@ namespace Orbit
                 new object[]{"schema","1"},new object[]{"schema",2},new object[]{"product","Orbit4"},
                 new object[]{"channel","beta"},new object[]{"arch","win-arm64"},new object[]{"version","5.01.2"},
                 new object[]{"publishedUtc","2027-02-29T00:00:00Z"},new object[]{"publishedUtc","2027-01-01T00:00:00"},
-                new object[]{"file","../"+Name},new object[]{"file","Orbit-6.10.11-Setup-x64.exe"},
-                new object[]{"file","Orbit-6.10.12-Setup-x86.exe"},new object[]{"url","https://example.invalid/other"},
+                new object[]{"file","../"+Name},new object[]{"file","Orbit-7.10.11-Setup-x64.exe"},
+                new object[]{"file","Orbit-7.10.12-Setup-x86.exe"},new object[]{"url","https://example.invalid/other"},
                 new object[]{"bytes",0},new object[]{"bytes",-1},new object[]{"bytes","9"},
                 new object[]{"bytes",1.5},new object[]{"bytes",AppUpdateFeed.MaximumPackage+1},
                 new object[]{"sha256",new string('A',63)},new object[]{"sha256",new string('g',64)},

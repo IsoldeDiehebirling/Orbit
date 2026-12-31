@@ -812,6 +812,45 @@ namespace Orbit
         private static void ReviewedHandoff()
         {
             foreach(int enabled in new[]{0,1}){
+                foreach(string stage in new[]{"status","review","prepare","read","journal","policy","busy","roundtrip",
+                    "preflight unavailable","commit unavailable"}){
+                    var h=LocalHost("127.0.0.1:7897",enabled);
+                    var lease=h.Lease();
+                    string expected=enabled==1?"external":"off";
+                    var original=Host.Clone(h.Values);
+                    var key=lease.TakeoverKey(expected);
+                    var submit=lease.PrepareTakeover(17893,expected,enabled==0,key);
+                    if(stage=="roundtrip"){
+                        lease.Acquire(17893);
+                        lease.Restore();
+                    }else{
+                        if(stage=="read")h.FailRead=true;
+                        else if(stage=="journal"||stage.EndsWith(" unavailable"))h.Records.FailRead=true;
+                        else if(stage=="policy")h.Managed=true;
+                        else if(stage=="busy")h.Records.Stored=new byte[]{1};
+                        else h.Values[2]=Raw.Text("changed bypass");
+                        if(stage=="review")Check(lease.TakeoverKey(expected)!=key,"changed review");
+                        else if(stage=="prepare"||stage=="preflight unavailable")
+                            Reject(()=>lease.PrepareTakeover(17893,expected,false,key),"changed review at prepare");
+                        else if(stage=="commit unavailable")Reject(()=>lease.Acquire(17893),"changed journal at commit");
+                        else Check(lease.Status==(stage=="status"?expected:stage=="journal"||stage=="busy"?"conflict":"unsupported"),
+                            "intervening observation "+stage);
+                        h.FailRead=h.Records.FailRead=h.Managed=false;
+                        h.Records.Stored=null;
+                        h.Reset(original);
+                    }
+                    int writes=h.Writes,created=h.Records.Created,notices=h.Notices;
+                    Reject(submit,"old decision must not revive after A-B-A "+stage);
+                    Check(h.Writes==writes&&h.Notices==notices&&h.Records.Created==created&&!h.Records.Held&&
+                        ProxyLease.Equal(original,h.Values),"stale approval cannot write or notify "+stage);
+                    var fresh=lease.TakeoverKey(expected);
+                    Check(fresh!=""&&fresh!=key,"fresh review after observed drift "+stage);
+                    lease.PrepareTakeover(17893,expected,enabled==0,fresh)();
+                    lease.Restore();
+                    Check(h.Writes==writes+2&&ProxyLease.Equal(original,h.Values),"fresh handoff works "+stage);
+                }
+            }
+            foreach(int enabled in new[]{0,1}){
                 var h=LocalHost("127.0.0.1:7897",enabled);
                 var lease=h.Lease();
                 string expected=enabled==1?"external":"off";

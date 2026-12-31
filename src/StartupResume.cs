@@ -280,7 +280,10 @@ namespace Orbit
                 long sequence=-1;
                 try{
                     const int lastRead=20;
-                    for(int read=0;read<=lastRead+1;read++){
+                    int offline=0;
+                    bool outage=false;
+                    bool deferredRefresh=false;
+                    for(int read=0;read<=lastRead+2;read++){
                         ct.ThrowIfCancellationRequested();
                         if(waitingForLogin!=s || !Live(s) || ended || exiting || s.Uncertain || NetworkSuspended(s))
                             throw new OperationCanceledException();
@@ -292,13 +295,23 @@ namespace Orbit
                         ct.ThrowIfCancellationRequested();
                         if(key==null)throw new FormatException("检测到活动隧道，已跳过自动接管。");
                         if(before!=NetworkGeneration(s))key="";
+                        offline=key==""?offline+1:0;
+                        if(offline>=3)outage=true;
                         // A scheduled subscription refresh can borrow busy
                         // without invalidating the selected profile. Let it
                         // finish within this same window, then check again.
-                        if(key!=""&&key==last&&sequence==before&&Volatile.Read(ref busy)==0)return before;
-                        // DHCP can first succeed at the last scheduled read.
-                        // Allow one confirmation within the same deadline.
-                        if(read>lastRead||read==lastRead&&(key==""||last!=""))break;
+                        bool stable=key!=""&&key==last&&sequence==before;
+                        if(stable&&Volatile.Read(ref busy)==0)return before;
+                        if(read>=lastRead){
+                            // DHCP may first succeed on the final scheduled
+                            // read, or replace a provisional address.
+                            bool confirm=read==lastRead&&key!=""&&!stable&&(last==""||outage);
+                            // One local recheck when a background refresh
+                            // owns the final stable pair. Keep the original
+                            // deadline and revalidate all grants on return.
+                            if(stable&&!deferredRefresh&&work=="refreshProfile")deferredRefresh=true;
+                            else if(!confirm)break;
+                        }
                         sequence=before;
                         last=key;
                         await loginDelay(key!=""?700:read<6?1000:2000,ct).ConfigureAwait(false);

@@ -75,9 +75,10 @@ function ConvertFrom-OrbitObject([byte[]]$Data,[string]$Fields) {
 }
 
 function Confirm-OrbitVersion([string]$Version) {
-    if($Version -cnotmatch '\A6\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\z' -or
+    if($Version -cnotmatch '\A(?:[7-9]|[1-9][0-9]{1,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\z' -or
+       ([version]$Version).Major -ge 65535 -or
        ([version]$Version).Minor -ge 65535 -or
-       ([version]$Version).Build -ge 65535){throw '发布版本须为星轨 6 正式版本。'}
+       ([version]$Version).Build -ge 65535){throw '发布版本须为星轨 7 正式版本或更高的正式版。'}
 }
 
 function Confirm-OrbitNotes($Record) {
@@ -107,7 +108,7 @@ function Read-OrbitEnvelope([byte[]]$Bytes,[Security.Cryptography.RSA]$Verifier)
     if($p.schema -ne 1 -or $p.product -cne 'Orbit5' -or $p.channel -cne 'stable' -or $p.arch -cne 'win-x64' -or
        $p.file -cne ('Orbit-'+$p.version+'-Setup-x64.exe') -or $p.bytes -lt 1 -or $p.bytes -gt 512MB -or
        $p.sha256 -cnotmatch '\A[A-F0-9]{64}\z' -or $p.appSha256 -cnotmatch '\A[A-F0-9]{64}\z'){
-        throw '本机频道清单不符合星轨 6 格式。'
+        throw '本机频道清单不符合星轨 7 格式。'
     }
     $null=[datetime]::ParseExact($p.publishedUtc,"yyyy-MM-dd'T'HH:mm:ss'Z'",[Globalization.CultureInfo]::InvariantCulture)
     return $p
@@ -254,9 +255,9 @@ function Invoke-OrbitUpdatePublication {
           [Parameter(Mandatory)][string]$KeyDirectory)
     $Batch=Resolve-OrbitLocalPath $Batch
     $ChannelDir=Resolve-OrbitLocalPath $ChannelDir
-    # Keep the original channel readable by installed 5.x clients.
-    if($ChannelDir.EndsWith('\Orbit5Updates\stable',[StringComparison]::OrdinalIgnoreCase)){
-        throw '此目录保留给星轨 5。请使用 stable6 或独立的本机目录。'
+    # Keep existing channels readable by installed 5.x and 6.x clients.
+    if($ChannelDir -match '\\Orbit5Updates\\stable6?\z'){
+        throw '此目录保留给星轨 5 或星轨 6。请使用 stable7 或独立的本机目录。'
     }
     $KeyDirectory=Resolve-OrbitLocalPath $KeyDirectory
     $PublicXml=Resolve-OrbitLocalPath $PublicXml
@@ -312,7 +313,7 @@ function Invoke-OrbitUpdatePublication {
         }
         foreach($path in [IO.Directory]::EnumerateFiles($ChannelDir,'Orbit-*-Setup-x64.exe')){
             $leaf=[IO.Path]::GetFileName($path)
-            if($leaf -notmatch '\AOrbit-(6\.[0-9]{1,5}\.[0-9]{1,5})-Setup-x64\.exe\z'){throw '频道内有其他系列或无法识别的安装包，请选择独立目录。'}
+            if($leaf -notmatch '\AOrbit-((?:[7-9]|[1-9][0-9]{1,4})\.[0-9]{1,5}\.[0-9]{1,5})-Setup-x64\.exe\z'){throw '频道内有其他系列或无法识别的安装包，请选择独立目录。'}
             $existingVersion=$Matches[1]
             Confirm-OrbitVersion $existingVersion
             if([version]$existingVersion -gt [version]$version){throw '发布目录中已有更高版本安装包，禁止回退。'}
@@ -373,7 +374,7 @@ if($MyInvocation.InvocationName -ne '.'){
     if([string]::IsNullOrWhiteSpace($ReleaseDir)){throw '请使用 -ReleaseDir 指定已核验的发布批次。'}
     if(!$PSBoundParameters.ContainsKey('NotesPath')){$NotesPath=Join-Path $PSScriptRoot 'ReleaseNotes.json'}
     $local=Get-OrbitPublisherHome
-    if(!$PSBoundParameters.ContainsKey('OutputDir')){$OutputDir=Join-Path $local 'Orbit5Updates\stable6'}
+    if(!$PSBoundParameters.ContainsKey('OutputDir')){$OutputDir=Join-Path $local 'Orbit5Updates\stable7'}
     $public=Join-Path $PSScriptRoot 'PublisherPublic.xml'
     $keyFolder=Join-Path $local 'Orbit5Publisher'
     Invoke-OrbitUpdatePublication -Batch $ReleaseDir -ChannelDir $OutputDir -NotesFile $NotesPath -PublicXml $public -KeyDirectory $keyFolder

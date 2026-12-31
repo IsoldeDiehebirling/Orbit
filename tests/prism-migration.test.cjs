@@ -29,14 +29,14 @@ const {launch,open,click,connectionOption,assert,path,fs}=require('./prism-host.
       const state={running:true,port:s.port,listener:true,listenerKnown:true,checkedAt:Date.now(),lease:s.lease,
         desktopOnly:false,proxyOn:true,managed:false,pac:false,autoDetect:false,owner:'verge',systemPort:port,tun:false,stale:false,
         previousOwner:'verge',previousPort:port,previousSource:'current',previousNew:1,previousKept:2,previousCount:3,comparedAt:window.lastAt||0,
-        login:'own',loginVersion:'6.9.10',vergeRunning:true,clientCount:1};
+        login:'own',loginVersion:'7.1.9',vergeRunning:true,clientCount:1};
       window.lastAt=state.checkedAt;
       qa.send({type:'independenceResult',ticket,state});
     },port);
     await q('#pmCenter[aria-busy]').waitFor({state:'hidden'});
   };
   const enter=async()=>{await connectionOption(p,'.xm-start');await reply();assert.equal(await q('.xm-step').count(),5)};
-  assert.ok(await q('.pm-connect-options').evaluate(el=>['.pm-connect','.pm-route-change'].every(s=>Math.abs(el.getBoundingClientRect().top-el.parentElement.querySelector(s).getBoundingClientRect().top)<4)),'single-row actions');
+  assert.ok(await q('.pm-connect-options').evaluate(el=>Math.abs(el.getBoundingClientRect().top-el.parentElement.querySelector('.pm-connect').getBoundingClientRect().top)<4),'single-row actions');
   await shot('home');await enter();await shot('guide');
   for(const name of ['profile','route','trial','independence','rollback']){
     await key('migration-'+name).click();

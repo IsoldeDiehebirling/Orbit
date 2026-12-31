@@ -14,19 +14,19 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 
 #if UNINSTALL
-[assembly: AssemblyTitle("星轨 6.9.10 · 卸载")]
+[assembly: AssemblyTitle("星轨 7.1.9 · 卸载")]
 #else
-[assembly: AssemblyTitle("星轨 6.9.10 · 离线安装")]
+[assembly: AssemblyTitle("星轨 7.1.9 · 离线安装")]
 #endif
 [assembly: AssemblyProduct(OrbitSetup.Package.DisplayName)]
-[assembly: AssemblyVersion("6.9.10.0")]
-[assembly: AssemblyFileVersion("6.9.10.0")]
+[assembly: AssemblyVersion("7.1.9.0")]
+[assembly: AssemblyFileVersion("7.1.9.0")]
 
 namespace OrbitSetup
 {
     internal static class Package
     {
-        internal const string Version="6.9.10", DisplayName="星轨 "+Version+" · 澄境", Shortcut="星轨.lnk", VersionedShortcut=DisplayName+".lnk";
+        internal const string Version="7.1.9", DisplayName="星轨 "+Version+" · 澄境", Shortcut="星轨.lnk", VersionedShortcut=DisplayName+".lnk";
         internal const string App="Orbit5.exe", Helper="Uninstall.exe", FolderName="Orbit5-"+Version;
         internal const string List="SHA256SUMS.txt";
         private static readonly UTF8Encoding Utf8=new UTF8Encoding(false,true);
@@ -161,6 +161,16 @@ namespace OrbitSetup
         {
             string listHash,helperHash,appHash;
             switch(Path.GetFileName(directory)){
+                case "Orbit5-7.0.9":
+                    listHash="F0C4D64E80425D7167F11C84118B514AF16434732ECD1A807E3E7845359C6979";
+                    helperHash="9019798537247BA2483B995FC73D10CF949362894CC13875D6730F1B766DA43C";
+                    appHash=LoginMigration.Release709;
+                    break;
+                case "Orbit5-6.9.10":
+                    listHash="57A65E0E2D5F40F501428B5CF629D249E21125F7CA553B4FE0A27EF9F45E03D8";
+                    helperHash="AF5792FAE5BDFEF2AB2D8BD97EDBF9E8FA4C7E8149CD7A59010AFA587EBE8A61";
+                    appHash=LoginMigration.Release6910;
+                    break;
                 case "Orbit5-6.9.9":
                     listHash="71BC633B5B616594CEE79849AF27B12A34101BDC57176D9169B9816B59C16D54";
                     helperHash="8276191418EA611841D4602887FA15D0C892F0419E37E6C25FE411CC9AC19EB0";

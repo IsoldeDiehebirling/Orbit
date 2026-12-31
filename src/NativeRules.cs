@@ -684,11 +684,15 @@ namespace Orbit
             return same || any;
         }
 
-        private static int Port(IntPtr row,int offset)
+        // MIB ports are two network-order bytes in aligned DWORDs. Convert the
+        // requested values once; ignore the reserved high bytes in every row.
+        private static short WirePort(int port)
         {
-            return (Marshal.ReadByte(row,offset)<<8)|Marshal.ReadByte(row,offset+1);
+            return IPAddress.HostToNetworkOrder(unchecked((short)port));
         }
 
+        // Only remember a bounded capacity hint. Never reuse table contents or a PID.
+        private static readonly int[] tableSize={32768,32768,32768,32768};
         private static int OwnerTable(bool udp,bool ipv6,IPAddress source,int port,IPAddress remote,int destination)
         {
             // MIB_{TCP,UDP}[6]ROW_OWNER_PID. Network-order port fields
@@ -697,7 +701,9 @@ namespace Orbit
             int localAddress=ipv6 || udp?0:4,localPort=ipv6?20:udp?4:8;
             var from=source.GetAddressBytes();
             var to=remote.GetAddressBytes();
-            int length=32768;
+            short expectedPort=WirePort(port),expectedRemote=WirePort(destination);
+            int slot=(udp?2:0)+(ipv6?1:0);
+            int length=Volatile.Read(ref tableSize[slot]);
             for(int pass=0;pass<3;pass++) {
                 if(length<4 || length>8*1024*1024) return -1;
                 int capacity=length;
@@ -705,16 +711,24 @@ namespace Orbit
                 try {
                     int error=udp?GetExtendedUdpTable(table,ref length,false,family,1,0):
                                   GetExtendedTcpTable(table,ref length,false,family,4,0);
-                    if(error==122) continue;
-                    if(error!=0) return -1;
+                    if(error==122) {
+                        if(length>capacity && length<=1024*1024){
+                            length=Math.Min(1024*1024,length+16384);
+                            Volatile.Write(ref tableSize[slot],length);
+                        }
+                        continue;
+                    }
+                    if(error!=0 || length<4 || length>capacity) return -1;
                     int rows=Marshal.ReadInt32(table),pid=0;
-                    if(rows<0 || rows>(capacity-4)/stride) return -1;
+                    if(rows<0 || rows>(length-4)/stride) return -1;
+                    if(capacity>65536 && length<capacity/3)Volatile.Write(ref tableSize[slot],Math.Max(32768,length+16384));
                     for(int n=0;n<rows;n++) {
                         IntPtr row=IntPtr.Add(table,4+n*stride);
-                        if(Port(row,localPort)!=port || !SameAddress(row,localAddress,from,udp)) continue;
-                        if(!udp && (Port(row,ipv6?44:16)!=destination ||
+                        if(Marshal.ReadInt16(row,localPort)!=expectedPort)continue;
+                        if(!udp && (Marshal.ReadInt16(row,ipv6?44:16)!=expectedRemote ||
                             Marshal.ReadInt32(row,ipv6?48:0)!=5 ||
                             !SameAddress(row,ipv6?24:12,to,false))) continue;
+                        if(!SameAddress(row,localAddress,from,udp))continue;
                         int found=Marshal.ReadInt32(row,stride-4);
                         if(found<=0 || (pid!=0 && pid!=found)) return -1;
                         pid=found;

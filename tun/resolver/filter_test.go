@@ -103,7 +103,7 @@ func TestFilterRejectsUnsafeAnswersAndPolicy(t *testing.T) {
 			t.Fatal("bad policy installed")
 		}
 	}
-	for _, addr := range []string{"0.0.0.0", "127.0.0.1", "169.254.1.1", "10.0.1.2", "172.21.0.1", "192.168.1.2", "198.19.1.9",
+	for _, addr := range []string{"0.0.0.0", "127.0.0.1", "169.254.1.1", "168.63.129.16", "10.0.1.2", "172.21.0.1", "192.168.1.2", "198.19.1.9",
 		"198.18.0.2", "100.64.1.2", "192.0.2.2", "224.0.0.1", "::ffff:1.1.1.1", "fe80::1", "ff02::1", "fd00::1", "2001:db8::9", "2002::1", "64:ff9b::1"} {
 		ip := netip.MustParseAddr(addr)
 		tab := filtered(t, true, "*", func(byte, string) ([]byte, error) { return ip.AsSlice(), nil })

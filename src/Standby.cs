@@ -903,6 +903,18 @@ namespace Orbit
                                 }
                                 notify=true;
                             }
+                            // A stalled candidate must not give an automatic
+                            // session unlimited attempts. A revoked grant,
+                            // a network change or shutdown is not a failure.
+                            if(run.Candidate!=null&&!run.Committed&&!run.Cancelled&&
+                                run.Token.IsCancellationRequested&&!life.IsCancellationRequested&&
+                                !s.Token.IsCancellationRequested&&StandbyNetwork(s)==run.Network){
+                                consumed=true;
+                                phase="error";detail="备用线路验证超时，已保留原线路。";
+                            }
+                            // Count the quiet interval from the last failed
+                            // check, not from the start of a slow probe.
+                            if(consumed)plan.Next=StandbyClock()+StandbyPolicy.RetryMs;
                             if(phase=="armed"&&last==2)plan.Attempts=0;
                             if((!run.Manual||(plan.Smart&&plan.Continuous))&&consumed&&++plan.Attempts>=StandbyPolicy.Limit){
                                 standby=null;standbySequence++;

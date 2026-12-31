@@ -1,6 +1,6 @@
 using System.Reflection;
-[assembly: AssemblyTitle("ORBIT 6 · 星轨")]
+[assembly: AssemblyTitle("ORBIT 7 · 星轨")]
 [assembly: AssemblyDescription("独立代理、全球节点地图与本地网络分析")]
-[assembly: AssemblyProduct("ORBIT 6")]
-[assembly: AssemblyVersion("6.9.10.0")]
-[assembly: AssemblyFileVersion("6.9.10.0")]
+[assembly: AssemblyProduct("ORBIT 7")]
+[assembly: AssemblyVersion("7.1.9.0")]
+[assembly: AssemblyFileVersion("7.1.9.0")]

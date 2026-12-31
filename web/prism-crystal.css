@@ -48,7 +48,6 @@ body.prism-ready {
   & .pm-node {font-variant-numeric:tabular-nums}
   & .pm-node:enabled:hover span{color:var(--pc-tint)}
   & .pm-caption[data-tone=ok] .pm-indicator {box-shadow:0 0 0 5px light-dark(#20b58520,#3be8ad22),0 0 17px #2cdeaa57}
-  & .pm-window[data-layout=split] .pm-route-actions .pm-route-change {background:var(--pc-key);box-shadow:var(--pc-keylight)}
   & .pm-route-actions .pm-center-entry:not([data-phase=review],[data-phase=trial]) {box-shadow:var(--pc-glass),0 3px 6px #1736620c,0 8px 16px -8px #26456d18}
   & :is(.pm-group,.pm-palette,.pm-originbox,.pm-map-card,.pm-menu,.pm-route-actions button,.pm-meter) {background-clip:padding-box}
   & .pm-group {box-shadow:var(--pc-glass),var(--pc-float)}
@@ -83,7 +82,6 @@ body.prism-ready {
       & .pm-state-line .pm-indicator {margin-inline:4px;width:8px;height:8px}
       & .pm-state-line .pm-inspect-entry {margin-left:-4px}
       & .pm-source {padding-top:1px;line-height:1.5}
-      & .pm-route-actions .pm-route-change {background:var(--pc-key);box-shadow:var(--pc-keylight)}
       & .pm-route-actions .pm-center-entry:not([data-phase=review],[data-phase=trial]){
         background:linear-gradient(132deg,light-dark(#fff,#c2e3ff21),light-dark(#fafdffbb,#a5cfff10));
         box-shadow:var(--pc-glass),0 4px 12px -4px light-dark(#0c2e5a21,#01081b30);
@@ -119,7 +117,6 @@ body.prism-ready {
   }
   & .pm-rail .pm-navrow:not([aria-current]):enabled:hover svg {translate:1px 0;scale:1.08}
   & .pm-route-actions button:hover svg,& .pm-circle:hover svg {scale:1.1}
-  & .pm-route-change:hover svg {translate:2px 0}
   & .pm-meter:enabled:hover {translate:0 -2px}
   & :is(.pm-meter,.pm-route-actions button,.pm-circle,.pm-favorite,.pm-line-star,.pm-bookmark,.pm-listrow,.pm-kinds button) {
     transition:translate .24s var(--pc-out),color .14s,background-color .2s,box-shadow .2s,transform .25s var(--pc-pop);
@@ -503,8 +500,8 @@ body.prism-ready {
        background:linear-gradient(153deg,light-dark(#defff4,#105750),light-dark(#b8f7e8,#0f403f));
        color:light-dark(#00594a,#a8fce2);box-shadow:inset 0 1px light-dark(#fff,#d9fffa40),inset 0 0 0 1px light-dark(#17aa8a28,#58efc133),0 6px 18px -10px #13877658;
      }
-     & button.pm-route-change,& button.pm-connect-options {background:var(--pc-frost);box-shadow:var(--pc-seam),var(--pc-float);color:var(--pm-ui-ink)}
-     & button.pm-route-change:hover,& button.pm-connect-options:hover {background-color:light-dark(#fff,#355176);color:var(--pc-tint)}
+     & button.pm-connect-options {background:var(--pc-frost);box-shadow:var(--pc-seam),var(--pc-float);color:var(--pm-ui-ink)}
+     & button.pm-connect-options:hover {background-color:light-dark(#fff,#355176);color:var(--pc-tint)}
   }
  }
  @media(min-width:1050px) and (min-height:600px){
@@ -573,6 +570,16 @@ body.prism-ready {
   & .pm-window[data-page=home] .pm-route-actions button svg {transition:scale .2s var(--pc-pop)}
  }
 }
+/* One main action per state. The route title opens the keyboard picker. */
+#o5prism.prism5 .pm-window {
+ & .pm-overview .pm-caption .pm-node[data-icon-used=quick]:is(:enabled:hover,:focus-visible) span {background:var(--pc-key);color:white}
+ & .psb-welcome .psb-add {margin-top:6px}
+ &:is([data-page=home],[data-page=subs]) .pm-shortlink[data-act=add] {display:none}
+}
+@media(prefers-reduced-motion:no-preference){
+ #o5prism.prism5[data-steady='0'] .pm-connect[data-state=busy] .pm-connect-icon {animation:pm-connect-wait 1.2s linear infinite}
+}
+@keyframes pm-connect-wait {to{rotate:360deg}}
 #o5prism.prism5 .pm-meter .pc-peek {display:none}
 @media(min-width:990px) and (min-height:600px){
  #o5prism.prism5 .pm-window .pm-overview .pm-stats:not(.pm-welcome) .pm-meter {
@@ -587,4 +594,33 @@ body.prism-ready {
    & .pm-spark * {pointer-events:none}
  }
  @media (forced-colors:active){#o5prism.prism5 .pm-meter .pc-peek{border:1px solid CanvasText}}
+}
+
+/* Home connection feedback. The mark stays in the same slot as status changes. */
+#o5prism.prism5 .pm-window[data-page=home] .pm-caption {
+  & .pm-state-line .pm-indicator {
+    display:grid;place-items:center;flex:0 0 17px;width:17px;height:17px;margin:0;
+    background:none;box-shadow:none;color:inherit;
+  }
+  & .pm-state-line .pm-indicator svg {display:block;width:100%;height:100%}
+  & .pm-indicator[data-kind=active] path {stroke-width:5}
+  & .pm-indicator[data-kind=verified] circle {fill:currentColor}
+  & .pm-indicator[data-kind=verified] path {stroke:light-dark(white,#073527);stroke-width:2.2}
+  & .pm-indicator[data-kind=warn] circle {fill:color-mix(in srgb,currentColor 12%,transparent)}
+  & :is(.pm-check-link,.pm-connect,.pm-connect-options):focus-visible {
+    outline:2px solid light-dark(#055bc9,#9ad4ff);outline-offset:3px;
+  }
+}
+@media (prefers-reduced-motion:no-preference) {
+  #o5prism.prism5[data-steady="0"] .pm-window[data-page=home] .pm-indicator[data-kind=verified] path {
+    stroke-dasharray:14;animation:pm-status-confirm .26s ease-out both;
+  }
+}
+@keyframes pm-status-confirm {from {stroke-dashoffset:14} to {stroke-dashoffset:0}}
+@media (forced-colors:active) {
+  #o5prism.prism5 .pm-window[data-page=home] .pm-caption .pm-indicator[data-kind=verified] circle {fill:none}
+  #o5prism.prism5 .pm-window[data-page=home] .pm-caption .pm-indicator[data-kind=verified] path {stroke:currentColor}
+}
+#o5prism.prism5 dialog.pm-connect-sheet .pm-connect-note {
+  white-space:pre-line;font-variant-numeric:tabular-nums;
 }

@@ -105,14 +105,15 @@ namespace Orbit
         private static string Header(Stream stream)
         {
             var bytes = new byte[8192];
-            for (int i = 0; i < bytes.Length; i++) {
+            int i=0;
+            for (; i < bytes.Length; i++) {
                 int next = stream.ReadByte();
                 if (next < 0) break;
                 bytes[i] = (byte)next;
                 if (i >= 3 && next == 10 && bytes[i-1] == 13 && bytes[i-2] == 10 && bytes[i-3] == 13)
                     return Encoding.ASCII.GetString(bytes, 0, i+1);
             }
-            throw new Failure("incomplete HTTP header");
+            throw new Failure("incomplete HTTP header ("+i+" bytes)");
         }
 
         private static string Body(Stream stream)
@@ -136,6 +137,7 @@ namespace Orbit
             private volatile bool closed;
             private int hits;
             private int handoff;
+            internal string ExpectedAuthority;
             internal void ExpectHandoff(){Interlocked.Exchange(ref handoff,1);}
             internal bool HandoffSeen {get{return Volatile.Read(ref handoff)==2;}}
             internal readonly int Port;
@@ -178,7 +180,8 @@ namespace Orbit
                                 // Close before TLS completion. A CONNECT status alone
                                 // can never count as an authorized external handoff.
                             } else {
-                                if (!header.StartsWith("CONNECT " + Authority(destination) + " HTTP/1.1\r\n",
+                                var expected=Interlocked.Exchange(ref ExpectedAuthority,null)??Authority(destination);
+                                if (!header.StartsWith("CONNECT " + expected + " HTTP/1.1\r\n",
                                     StringComparison.Ordinal)) throw new Failure("unexpected upstream destination");
                                 if (!header.Contains("Proxy-Authorization: Basic " + Basic + "\r\n"))
                                     throw new Failure("missing proxy authentication");
@@ -208,19 +211,27 @@ namespace Orbit
             }
         }
 
-        private static void Relay(int port, Endpoint target, Endpoint first, Endpoint other, Endpoint expected)
+        private static void Relay(int port, Endpoint target, Endpoint first, Endpoint other, Endpoint expected, string fixtureAuthority=null)
         {
             int t = target.Hits, a = first.Hits, b = other.Hits;
-            string host = Authority(target.Port);
+            string host = fixtureAuthority??Authority(target.Port);
+            string stage = "CONNECT";
+            if(fixtureAuthority!=null)Interlocked.Exchange(ref expected.ExpectedAuthority,fixtureAuthority);
             try {
                 using (var client = Open(port)) {
                     var stream = client.GetStream();
                     Send(stream, "CONNECT " + host + " HTTP/1.1\r\nHost: " + host + "\r\n\r\n");
                     Check(Header(stream).StartsWith("HTTP/1.1 200 ", StringComparison.Ordinal), "CONNECT failed");
+                    stage = "origin response";
                     Send(stream, Request + "\r\nHost: " + host + "\r\nConnection: close\r\n\r\n");
                     Check(Header(stream).StartsWith("HTTP/1.1 200 ", StringComparison.Ordinal) &&
                         Body(stream) == Nonce, "wrong origin payload");
                 }
+            } catch(Exception ex) {
+                // Keep credentials and addresses out of diagnostics, including transport errors.
+                string detail=ex is Failure ? ex.Message : ex.GetType().Name;
+                throw new Failure("relay #"+(relays+1)+" "+stage+" "+detail+
+                    ", hits (origin,first,other)="+(target.Hits-t)+","+(first.Hits-a)+","+(other.Hits-b));
             } finally {
                 foreach (var endpoint in new[] { target, first, other })
                     if (endpoint.Error != null) throw new Failure("loopback fixture: " + endpoint.Error);
@@ -460,7 +471,7 @@ namespace Orbit
                     return Get(data,"Mode")==mode && Get(data,"Node")==(mode=="global" ? selected : "");
                 }, "monitor snapshot of selected node", immediate ? 3500 : 22000);
                 Check(Get(data,"Error")=="" && (int)data["MixedPort"]==Port &&
-                    Get(data,"Version").TrimStart('v')=="6.9.10",
+                    Get(data,"Version").TrimStart('v')=="7.1.9",
                     "monitor disagrees with running core");
                 if (mode=="rule") Check(Get(data,"RuleSummary").Contains(selected), "rule targets wrong node");
                 if (mode!="global") return;
@@ -569,6 +580,19 @@ namespace Orbit
                 Check(Get(draft,"selected")==First && (int)draft["count"]==2,"filtered preview");
                 return Get(draft,"ticket");
             }
+#if ORBIT_MIHOMO
+            internal string SingleForwarder(string content)
+            {
+                int start;
+                lock(gate) start=inbox.Count;
+                Run("import",true,"name","引擎回环测试","source",content,"remote",false,"requestId",161);
+                var draft=inbox.Skip(start).First(m=>Get(m,"type")=="clientPreview");
+                var ticket=Get(draft,"ticket");
+                Check((int)draft["available"]==1,"one HTTP proxy");
+                Run("commitImport",true,"confirmed",true,"ticket",ticket);
+                return ticket;
+            }
+#endif
             internal string Another(string content)
             {
                 int start;
@@ -685,7 +709,7 @@ namespace Orbit
             phase = "ready";
             using (var ui = new Browser(root)) {
                 Check(!(bool)ui.State["running"] && ui.Profiles.Length==0, "unexpected initial configuration");
-                Check((bool)ui.State["testing"] && Get(ui.State,"version")=="6.9.10", "wrong test environment");
+                Check((bool)ui.State["testing"] && Get(ui.State,"version")=="7.1.9", "wrong test environment");
                 phase = "legacy migration unavailable in isolated clients";
                 Check(Object.Equals(ui.State["canImportOrbit4"],false),"test client offered a real user library");
                 ui.Run("importOrbit4",false,"confirmed",false);
@@ -980,6 +1004,137 @@ namespace Orbit
             Check(new TrayDelays().Label("N6",t)=="未单测","separate sessions");
         }
 
+#if ORBIT_MIHOMO
+        private static void Dual(string root,Endpoint origin,Endpoint first,Endpoint other)
+        {
+            phase="engine selection";
+            string id;
+            using(var ui=new Browser(root)){
+                Check(Get(ui.State,"engineChoice")=="native","default native");
+                Check((bool)ui.State["mihomoAvailable"],"verified local engine");
+                id=ui.SingleForwarder("proxies:\n"+Node(First,first));
+                ui.Run("engineChoice",false,"confirmed",true,"choice","bad","previous","native");
+                ui.Run("engineChoice",false,"confirmed",true,"choice","auto","previous","mihomo");
+                ui.Run("engineChoice",false,"confirmed",false,"choice","mihomo","previous","native");
+                ui.Run("engineChoice",false,"confirmed",true,"choice","auto","previous","native","epoch",-12);
+                ui.Run("engineChoice",true,"confirmed",true,"choice","mihomo","previous","native");
+                Check(Get(ui.State,"engineChoice")=="mihomo","forced saved");
+            }
+            using(var ui=new Browser(root)){
+                Check(Get(ui.State,"engineChoice")=="mihomo","read persisted selection");
+                phase="forced mixed port";
+                ui.Run("start",true,"id",id);
+                Check(Get(ui.State,"engineActive")=="mihomo","engine attached");
+                Relay(ui.Port,origin,first,other,first);
+                ui.Run("engineChoice",false,"choice","auto","previous","mihomo","confirmed",true);
+                ui.Run("mode",false,"mode","direct");
+                int mixedPort=ui.Port;
+                ui.Run("mode",true,"mode","rule");
+                ui.Active(id,First,"rule");
+                Check(Get(ui.State,"engineActive")=="mihomo" && ui.Port==mixedPort,"rule switch retained worker and listener");
+                Relay(ui.Port,origin,first,other,null);
+                ui.Run("mode",true,"mode","global");
+                ui.Active(id,First,"global");
+                Check(Get(ui.State,"engineActive")=="mihomo" && ui.Port==mixedPort,"global switch retained worker and listener");
+                Relay(ui.Port,origin,first,other,first);
+                ui.Run("stop",true,"confirmed",true);
+                ui.Run("engineChoice",true,"choice","auto","previous","mihomo","confirmed",true);
+                ui.Run("start",true,"id",id);
+                Check(Get(ui.State,"engineActive")=="mihomo","auto external");
+                Relay(ui.Port,origin,first,other,first);
+                ui.Run("stop",true,"confirmed",true);
+                ui.Run("mode",true,"mode","direct");
+                ui.Run("engineChoice",false,"choice","mihomo","previous","auto","confirmed",true);
+                ui.Run("start",true,"id",id);
+                Check(Get(ui.State,"engineActive")=="native" && Get(ui.State,"engineHint")!="","auto native reason");
+                Relay(ui.Port,origin,first,other,null);
+                ui.Run("stop",true,"confirmed",true);
+                ui.Run("mode",true,"mode","global");
+                ui.Run("engineChoice",true,"choice","native","previous","auto","confirmed",true);
+                ui.Run("start",true,"id",id);
+                Check(Get(ui.State,"engineActive")=="native","back to native");
+                Relay(ui.Port,origin,first,other,first);
+                ui.Run("stop",true,"confirmed",true);
+            }
+            phase="multiple nodes and nested imported groups";
+            string config="proxies:\n"+Node(First,first)+Node(Other,other)+"proxy-groups:\n";
+            using(var ui=new Browser(Path.Combine(root,"many"))){
+                id=ui.Preview(config+"  - {name: Outer, type: select, proxies: [Inner, '"+First+"']}\n"+
+                    "  - {name: Inner, type: select, proxies: ['"+Other+"', '"+First+"']}\n","import");
+                ui.Run("commitImport",true,"confirmed",true,"ticket",id);
+                ui.Run("engineChoice",true,"choice","mihomo","previous","native","confirmed",true);
+                ui.Run("start",true,"id",id);
+                Check(Get(ui.State,"engineActive")=="mihomo","forced multiple nodes");
+                Relay(ui.Port,origin,first,other,first);
+                string previous=First;
+                foreach(string selected in new[]{"Outer",First,Other,First,"Inner"}){
+                    if(selected=="Outer" || selected=="Inner"){
+                        string[] path=selected=="Outer"?new[]{"Outer","Inner",Other}:new[]{"Inner",Other};
+                        ui.Run("policy",true,"id",id,"path",path,"previous",previous,"confirmed",true,
+                            "revision",ui.Profiles.First(x=>Get(x,"id")==id)["revision"]);
+                    }else ui.Run("pick",true,"id",id,"node",selected,"previous",previous);
+                    ui.Active(id,selected,"global");
+                    Relay(ui.Port,origin,first,other,selected==First?first:other);
+                    previous=selected;
+                }
+                ui.Run("stop",true,"confirmed",true);
+                ui.Run("engineChoice",true,"choice","auto","previous","mihomo","confirmed",true);
+                ui.Run("start",true,"id",id);
+                Check(Get(ui.State,"engineActive")=="mihomo","group under automatic engine selection");
+                Relay(ui.Port,origin,first,other,other);
+                ui.Run("stop",true,"confirmed",true);
+            }
+            phase="parent-selected round-robin over a single Mihomo process";
+            var balanced=new OrbitProfile{Id=Guid.NewGuid().ToString("N"),Name="rotation",Selected="Cycle",
+                Content=config+"  - {name: Cycle, type: load-balance, strategy: round-robin, proxies: ['"+First+"', '"+Other+"']}\n"};
+            var prefs=new PlanOptions{EngineChoice="mihomo"};
+            var plan=new EnginePlan(balanced,new NodeList(balanced),prefs,false,true);
+            using(var core=new NativeRuntime())
+            using(var candidate=core.PrepareAsync(plan,prefs,true,CancellationToken.None).GetAwaiter().GetResult()){
+                Check(candidate.UsesMihomo,"automatic policy with explicit external engine");
+                // Do not start automatic Internet probes. Exercise only local TCP routing.
+                core.Commit(candidate,null,delegate{});
+                for(int i=0;i<4;i++)Relay(plan.Mixed,origin,first,other,i%2==0?first:other);
+            }
+            // Documentation addresses exist only in CONNECT headers. The fixture
+            // always opens the loopback origin, never the requested destination.
+            phase="Mihomo with native rule evaluation";
+            var routed=new OrbitProfile{Id=Guid.NewGuid().ToString("N"),Name="split",Selected=First,
+                Content="proxies:\n"+Node(First,first)+Node(Other,other)};
+            prefs=new PlanOptions{EngineChoice="auto",Mode="rule",Rules=
+                "IP-CIDR,192.0.2.1/32,PROXY,no-resolve\nIP-CIDR,192.0.2.0/24,REJECT,no-resolve"};
+            plan=new EnginePlan(routed,new NodeList(routed),prefs,false,true);
+            using(var core=new NativeRuntime())
+            using(var candidate=core.PrepareAsync(plan,prefs,true,CancellationToken.None).GetAwaiter().GetResult()){
+                Check(candidate.UsesMihomo,"rule startup retained auto Mihomo");
+                core.Commit(candidate,null,delegate{});
+                Relay(plan.Mixed,origin,first,other,null);
+                Relay(plan.Mixed,origin,first,other,first,"192.0.2.1:443");
+                int hits=origin.Hits+first.Hits+other.Hits;
+                using(var client=Open(plan.Mixed)){
+                    var stream=client.GetStream();
+                    Send(stream,"CONNECT 192.0.2.2:443 HTTP/1.1\r\nHost: 192.0.2.2:443\r\n\r\n");
+                    Check(Header(stream).StartsWith("HTTP/1.1 403 ",StringComparison.Ordinal),"reject must precede relay");
+                }
+                Check(hits==origin.Hits+first.Hits+other.Hits,"reject made no outbound request");
+                Relay(plan.Mixed,origin,first,other,first,"192.0.2.1:443");
+            }
+            phase="group with direct branch refused";
+            using(var ui=new Browser(Path.Combine(root,"mixed"))){
+                id=ui.Preview(config+"  - {name: GroupA, type: select, proxies: ['"+First+"', DIRECT]}\n","import");
+                ui.Run("commitImport",true,"confirmed",true,"ticket",id);
+                ui.Run("engineChoice",true,"choice","mihomo","previous","native","confirmed",true);
+                ui.Run("start",false,"id",id);
+                Check(!(bool)ui.State["running"],"incompatible forced launch refused");
+                ui.Run("engineChoice",true,"choice","auto","previous","mihomo","confirmed",true);
+                ui.Run("start",true,"id",id);
+                Check(Get(ui.State,"engineActive")=="native","auto selected native");
+                Relay(ui.Port,origin,first,other,first);
+                ui.Run("stop",true,"confirmed",true);
+            }
+            Console.WriteLine("PASS dual-engine startup, stale commands, persistence, auto, no forced fallback, relay and shutdown");
+        }
+#endif
         private static int Main()
         {
             try {
@@ -993,6 +1148,9 @@ namespace Orbit
                 {
                     Verify(root, origin, first, other);
                     Replacement(Path.Combine(root,"replace"),origin,first,other);
+#if ORBIT_MIHOMO
+                    Dual(Path.Combine(root,"dual"),origin,first,other);
+#endif
                 }
                 Console.WriteLine("StandaloneTest PASS: {0} assertions, {1} loopback requests, initial starts, relaunches and hot profile replacement.", passed, relays);
                 return 0;

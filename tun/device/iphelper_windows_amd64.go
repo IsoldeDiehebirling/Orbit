@@ -292,6 +292,14 @@ func (h *nativeHost) best6(luid uint64, ip netip.Addr) (route, netip.Addr, error
 		uintptr(unsafe.Pointer(&dest)), 0, uintptr(unsafe.Pointer(&best)), uintptr(unsafe.Pointer(&selected))))
 	return best.view(), selected.addr(), err
 }
+
+// Route and address tables are read separately. The network may have changed
+// before Windows selects the source, even if the NIC and gateway were reused.
+func (e Exit) matchesBest4(best route, source netip.Addr) bool {
+	return best.key == e.key() && best.next == e.Gateway && source == e.IPv4 &&
+		best.target == netip.PrefixFrom(netip.IPv4Unspecified(), 0) && best.metric == e.metric
+}
+
 func (h *nativeHost) validateExit(e Exit) error {
 	// Windows can represent a Wi-Fi Direct upstream as an on-link default.
 	// There is then no gateway IP to look up. The constrained checks below
@@ -313,8 +321,7 @@ func (h *nativeHost) validateExit(e Exit) error {
 		// Supplying the expected address would mask a source-selection change.
 		err := status(h.ip["GetBestRoute2"].Call(0, uintptr(e.Index), 0,
 			uintptr(unsafe.Pointer(&dst)), 0, uintptr(unsafe.Pointer(&best)), uintptr(unsafe.Pointer(&selected))))
-		if err != nil || best.luid != e.LUID || best.index != e.Index || best.next.addr() != e.Gateway ||
-			selected.addr() != e.IPv4 {
+		if err != nil || !e.matchesBest4(best.view(), selected.addr()) {
 			return ErrExit
 		}
 	}

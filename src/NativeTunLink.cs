@@ -47,20 +47,22 @@ namespace Orbit
 
         internal NativeTunLink(NativeEngine engine,bool dual,bool probe,bool trial,Func<bool> owner,Action changed)
             :this(engine.Port,owner,changed,()=>new NativeTunProcess(),engine.PinPhysical,
-                (name,index)=>NativeTunProcess.Released(name,index,dual,probe))
+                (name,index)=>NativeTunProcess.Released(name,index,dual,probe),
+                dual,(index,local,index6,local6,key)=>engine.PinPhysical(index,local,index6,local6,key,true,!probe))
         {
             if((probe||trial)&&!dual||probe&&trial)throw new ArgumentException("Invalid IPv6 test mode.");
-            this.dual=dual;
             this.probe=probe;
             this.trial=trial;
 #if ORBIT_TUN_BROKER
             if(!probe && NativeTunProcess.CanRequestElevation)
                 request=token=>NativeTunProcess.CreateSession(dual,trial,token);
 #endif
-            pinDual=(index,local,index6,local6,key)=>engine.PinPhysical(index,local,index6,local6,key,true,!probe);
         }
-        internal NativeTunLink(int port,Func<bool> owner,Action changed,Func<ITunCommand> launch,Func<int,IPAddress,byte[],IDisposable> pin,Func<string,int,bool> released)
+        internal NativeTunLink(int port,Func<bool> owner,Action changed,Func<ITunCommand> launch,Func<int,IPAddress,byte[],IDisposable> pin,
+            Func<string,int,bool> released,bool dual=false,Func<int,IPAddress,int,IPAddress,byte[],IDisposable> pinDual=null)
         {
+            if(dual&&pinDual==null)throw new ArgumentNullException("pinDual");
+            this.dual=dual;this.pinDual=pinDual;
             this.port=port;this.owner=owner;this.changed=changed;this.launch=launch;this.pin=pin;this.released=released;
         }
         private void Valid(Action verify,CancellationToken ct)
@@ -130,11 +132,12 @@ namespace Orbit
                             index<=0||index>0xffffff||!IPAddress.TryParse(exit[1],out local)||local.ToString()!=exit[1]||
                             IPAddress.IsLoopback(local)||NativeTunRoute.Reserved(local))throw new FormatException(Reason("FAIL exit"));
                         Valid(verify,ct);
+                        int index6=0;
                         if(dual){
-                            int index6;
                             IPAddress local6=null;
                             if(!Int32.TryParse(exit[2],NumberStyles.None,CultureInfo.InvariantCulture,out index6)||
                                 index6<0||index6>0xffffff||(index6==0?exit[3]!="-":
+                                exit[3].IndexOf('%')>=0||exit[3].IndexOf('[')>=0||
                                 !IPAddress.TryParse(exit[3],out local6)||NativeTunRoute.Reserved6(local6)))
                                 throw new FormatException("无法核对 TUN 的 IPv6 物理出口。");
                             binding=pinDual(index,local,index6,local6,secret);
@@ -148,7 +151,8 @@ namespace Orbit
                         var identity=Expect("READY ",24000,ct).Split(' ');
                         int adapter;
                         if(identity.Length!=2||!System.Text.RegularExpressions.Regex.IsMatch(identity[0],@"\AOrbit5-[0-9a-f]{8}\z")||
-                            !Int32.TryParse(identity[1],NumberStyles.None,CultureInfo.InvariantCulture,out adapter)||adapter<=0||adapter==index)
+                            !Int32.TryParse(identity[1],NumberStyles.None,CultureInfo.InvariantCulture,out adapter)||
+                            adapter<=0||adapter==index||adapter==index6)
                             throw new IOException();
                         deviceIndex=adapter;
                         Device=identity[0];
@@ -156,6 +160,7 @@ namespace Orbit
                         child.Send("ACTIVATE");
                         if(Expect("ACTIVE",10000,ct)!="")throw new IOException();
                         Valid(verify,ct);
+                        if(child.Exited)throw new IOException();
                         Phase="on";
                         watch=new Timer(CheckNow,null,2000,2500);
                     }catch(Exception e){

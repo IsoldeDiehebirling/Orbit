@@ -168,7 +168,17 @@ namespace Orbit
                 "597CBD82D1F678249622D3B58989AA18976B759497D3878DD8AC9AC1B0975A13",
                 "8276191418EA611841D4602887FA15D0C892F0419E37E6C25FE411CC9AC19EB0",
                 "71BC633B5B616594CEE79849AF27B12A34101BDC57176D9169B9816B59C16D54",
-                "A4E8BB6092C931AF313E3D9BC7F329402B02DB59BA2DF01D41474F588883C864",48719360)
+                "A4E8BB6092C931AF313E3D9BC7F329402B02DB59BA2DF01D41474F588883C864",48719360),
+            new Release("6.9.10",
+                "528CD22EA557EB381C2F2D8A87EC40FC117EF1352472A30989769248E68D13DE",
+                "AF5792FAE5BDFEF2AB2D8BD97EDBF9E8FA4C7E8149CD7A59010AFA587EBE8A61",
+                "57A65E0E2D5F40F501428B5CF629D249E21125F7CA553B4FE0A27EF9F45E03D8",
+                "05F71C47EB4AB747A22CFBA559D10A3797C31BBC2636F1194F9077C85F46E81B",48722944),
+            new Release("7.0.9",
+                "2F874E6B972D975A748158E7FB0CADCB835184515915A77E2D6C191387D2F6DD",
+                "9019798537247BA2483B995FC73D10CF949362894CC13875D6730F1B766DA43C",
+                "F0C4D64E80425D7167F11C84118B514AF16434732ECD1A807E3E7845359C6979",
+                "AECDE520A0661DCF3099255CED97E686B03D5FAA7356470EDD7055EF686E1A56",48717824)
         };
         internal VersionStorage(string dataRoot)
         {
@@ -181,8 +191,8 @@ namespace Orbit
         private string Programs { get { return Path.Combine(root,"Programs"); } }
         private string Stable(int major)
         {
-            Need(major==5||major==6);
-            return Path.Combine(root,"Orbit5Updates",major==5?"stable":"stable6");
+            Need(major==5||major==6||major==7);
+            return Path.Combine(root,"Orbit5Updates",major==5?"stable":"stable"+major.ToString(CultureInfo.InvariantCulture));
         }
         private string Staging { get { return Path.Combine(root,"Orbit5","SoftwareUpdate","staging"); } }
         private string Home(string version){return Path.Combine(Programs,"Orbit5-"+version);}
@@ -275,7 +285,7 @@ namespace Orbit
                 try{File.GetAttributes(path);}catch(FileNotFoundException){return "";}
                 byte[] b=pins.Pin(path,false,false,65536).Bytes();
                 // Reject arguments, expandable targets, RunAs and links
-                // outside the known 5.x and 6.x shell formats, including non-links.
+                // outside the known 5.x, 6.x and 7.x shell formats, including non-links.
                 if(b.Length<76||BitConverter.ToUInt32(b,0)!=76||(BitConverter.ToUInt32(b,20)&~0x4008U)!=0xD7U)return null;
                 var link=(Link)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046"),true));
                 try{
@@ -563,7 +573,7 @@ namespace Orbit
                             string name=Path.GetFileName(path);
                             if(!name.StartsWith("Orbit5-",StringComparison.OrdinalIgnoreCase))continue;
                             string v=name.Substring(7);
-                            if(!AppUpdateFeed.ValidVersion(v)||(v[0]!='5'&&v[0]!='6'))continue;
+                            if(!AppUpdateFeed.ValidVersion(v))continue;
                             if(versions.Count>=MaxRows){s.Limited=true;break;}
                             versions.Add(v);
                         }
@@ -596,8 +606,9 @@ namespace Orbit
             return s;
         }
 
-        // Both local channels use the Orbit5 signing identity. A valid
-        // manifest for one generation must never authorize cleaning another.
+        // Keep the 5.x and 6.x archives isolated. The stable7 folder also hosts
+        // later signed releases. A verified head never makes an unknown image
+        // or a version newer than this client eligible for deletion.
         private LocalChannel Channel(Pins pins,int major)
         {
             string directory=Stable(major);
@@ -605,7 +616,7 @@ namespace Orbit
             var manifest=pins.Pin(Path.Combine(directory,"latest.json"),false,false,AppUpdateFeed.MaximumManifest);
             var release=verify(manifest.Bytes());
             Need(release!=null&&AppUpdateFeed.ValidVersion(release.Number)&&
-                new Version(release.Number).Major==major&&release.FileName==PackageName(release.Number));
+                Math.Min(7,new Version(release.Number).Major)==major&&release.FileName==PackageName(release.Number));
             var currentFile=pins.Pin(Path.Combine(directory,release.FileName),false,false,AppUpdateFeed.MaximumPackage);
             Need(currentFile.Length==release.Size&&currentFile.Digest()==release.Hash);
             return new LocalChannel{Live=release,Identity=manifest.Identity+manifest.Digest()+currentFile.Identity};
@@ -685,8 +696,8 @@ namespace Orbit
         private Snapshot Scan()
         {
             var state=Installed();
-            // The shared download staging area depends on both signed channels.
-            foreach(int major in new[]{5,6,0}){
+            // The shared download staging area depends on all signed channels.
+            foreach(int major in new[]{5,6,7,0}){
                 try{Cache(state,major);}catch{state.Limited=true;}
             }
             state.Created=Now();state.Life=Stopwatch.StartNew();

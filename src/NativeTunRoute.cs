@@ -114,15 +114,25 @@ namespace Orbit
         {
             if(local6==null)return;
             foreach(var nic in NetworkInterface.GetAllNetworkInterfaces()){
-                if(nic.OperationalStatus!=OperationalStatus.Up)continue;
+                // An unrelated IPv4-only adapter must not cause Windows to
+                // throw when its IPv6 properties are requested (or vice versa).
+                if(nic.OperationalStatus!=OperationalStatus.Up||
+                    !nic.Supports(NetworkInterfaceComponent.IPv4)||
+                    !nic.Supports(NetworkInterfaceComponent.IPv6))continue;
                 var props=nic.GetIPProperties();
                 var v4=props.GetIPv4Properties();
+                if(v4==null||v4.Index!=index)continue;
                 var v6=props.GetIPv6Properties();
-                if(v4==null||v4.Index!=index||v6==null||v6.Index!=index6)continue;
-                foreach(var address in props.UnicastAddresses)
-                    if(address.Address.Equals(local6)&&address.DuplicateAddressDetectionState==DuplicateAddressDetectionState.Preferred)return;
+                if(v6==null||v6.Index!=index6)continue;
+                bool found4=false,found6=false;
+                foreach(var address in props.UnicastAddresses){
+                    if(address.DuplicateAddressDetectionState!=DuplicateAddressDetectionState.Preferred)continue;
+                    found4|=address.Address.Equals(local);
+                    found6|=address.Address.Equals(local6);
+                }
+                if(found4&&found6)return;
             }
-            throw new IOException("IPv6 地址已离开已核实的物理网卡。");
+            throw new IOException("双栈出口地址或网卡已变化，请重新连接。");
         }
 #if ORBIT_COMPAT
         internal IPAddress Local {get{return local;}}
@@ -187,6 +197,7 @@ namespace Orbit
                 active.CheckPhysical6();
                 ProbeFamily(IPAddress.Parse("2001:db8::1"));
             }
+            if(active!=current)throw new IOException("网络已切换，请重新连接。");
         }
         private static void ProbeFamily(IPAddress address)
         {

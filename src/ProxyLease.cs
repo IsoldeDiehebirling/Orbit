@@ -299,6 +299,26 @@ namespace Orbit
             if (guard != null) guard.Dispose();
         }
 
+        private void ForgetReview()
+        {
+            handoffKey=null;
+            handoffState=null;
+        }
+
+        // A changed address, bypass or effective WinINet view can still
+        // have the same coarse status ("off" or "external"). Once we
+        // observe that change, going back to A must not revive a pending
+        // handoff that was authorized for A before the change.
+        private State ReadForReview()
+        {
+            try {
+                var state=host.Read();
+                if(handoffState!=null && (!state.Matches(state.Values) ||
+                    !SameBlob(handoffState,StateDigest(state,null))))ForgetReview();
+                return state;
+            } catch { ForgetReview(); throw; }
+        }
+
         private string Inspect()
         {
             if (held != null) {
@@ -318,7 +338,7 @@ namespace Orbit
             }
             if (lost) return "conflict";
             try {
-                State state = host.Read();
+                State state = ReadForReview();
                 if (!state.Matches(state.Values)) return "unsupported";
                 return Raw.Flag(state.Values[Enable]) == 1 ? "external" : "off";
             } catch { return "unsupported"; }
@@ -330,10 +350,11 @@ namespace Orbit
                 lock (sync) {
                     try {
                         var status = Inspect();
+                        if(status!="off"&&status!="external")ForgetReview();
                         if (status != "conflict") preview = null;
                         if (status != "owned") exitPreview = null;
                         return status;
-                    } catch { preview = exitPreview = null; return "conflict"; }
+                    } catch { ForgetReview(); preview = exitPreview = null; return "conflict"; }
                 }
             }
         }
@@ -701,6 +722,21 @@ namespace Orbit
             Acquire(port,true);
         }
 
+        private byte[] ReviewDigest(string expected)
+        {
+            try{
+                using(vault.Lock(false)){
+                    if(vault.Read()!=null)throw new Rejected(Pending);
+                    var state=host.Read();
+                    if(!state.Matches(state.Values))throw new Rejected(Blocked);
+                    if((Raw.Flag(state.Values[Enable])==1)!=(expected=="external"))throw new Rejected(Changed);
+                    var digest=StateDigest(state,null);
+                    if(handoffState!=null&&!SameBlob(digest,handoffState))ForgetReview();
+                    return digest;
+                }
+            }catch{ForgetReview();throw;}
+        }
+
         // This is a local change marker, not permission to write. The user
         // may have reviewed proxy A while proxy B is now also "external".
         // Only a random identifier, never a registry fingerprint or address,
@@ -710,22 +746,15 @@ namespace Orbit
             lock(sync){
                 try{
                     if(held==null&&!lost&&(expected=="external"||expected=="off")){
-                        using(vault.Lock(false)){
-                            if(vault.Read()==null){
-                                var state=host.Read();
-                                if(state.Matches(state.Values) && (Raw.Flag(state.Values[Enable])==1)==(expected=="external")){
-                                    var digest=StateDigest(state,null);
-                                    if(handoffState==null||!SameBlob(digest,handoffState)){
-                                        handoffState=digest;
-                                        handoffKey=Guid.NewGuid().ToString("N");
-                                    }
-                                    return handoffKey;
-                                }
-                            }
+                        var digest=ReviewDigest(expected);
+                        if(handoffState==null){
+                            handoffKey=Guid.NewGuid().ToString("N");
+                            handoffState=digest;
                         }
+                        return handoffKey;
                     }
                 }catch{/* Never return a stale marker when reading failed. */}
-                handoffState=null;handoffKey=null;return "";
+                ForgetReview();return "";
             }
         }
 
@@ -740,17 +769,9 @@ namespace Orbit
                     if(port<1||port>65535)throw new Rejected(PortError);
                     if(held!=null||lost||expected!="off"&&(expected!="external"||onlyWhenOff))
                         throw new Rejected(Changed);
-                    byte[] digest;
-                    using(vault.Lock(false)){
-                        if(vault.Read()!=null)throw new Rejected(Pending);
-                        var state=host.Read();
-                        if(!state.Matches(state.Values))throw new Rejected(Blocked);
-                        if((Raw.Flag(state.Values[Enable])==1)!=(expected=="external"))throw new Rejected(Changed);
-                        digest=StateDigest(state,null);
-                        if(reviewed!=null && (reviewed.Length!=32||reviewed!=handoffKey||handoffState==null||
-                            !SameBlob(digest,handoffState)))
-                            throw new Rejected(Changed);
-                    }
+                    byte[] digest=ReviewDigest(expected);
+                    if(reviewed!=null && (reviewed.Length!=32||reviewed!=handoffKey||handoffState==null))
+                        throw new Rejected(Changed);
                     long issued=milliseconds();
                     bool used=false;
                     return delegate {
@@ -758,7 +779,8 @@ namespace Orbit
                             if(used)throw new InvalidOperationException(Changed);
                             used=true;
                             long now=milliseconds();
-                            if(now<issued||now-issued>20000)throw new InvalidOperationException(Changed);
+                            if(now<issued||now-issued>20000||(reviewed!=null&&reviewed!=handoffKey))
+                                throw new InvalidOperationException(Changed);
                             Acquire(port,onlyWhenOff,digest,trialGuard,priorReady);
                         }
                     };
@@ -779,7 +801,8 @@ namespace Orbit
                         throw new Rejected("请先恢复原代理，再更改接管端口。");
                     }
                     if (lost) throw new Rejected(Changed);
-                    Take(port,onlyWhenOff,expected,trialGuard,priorReady);
+                    try { Take(port,onlyWhenOff,expected,trialGuard,priorReady); }
+                    catch { ForgetReview(); throw; }
                 } catch (Exception error) { throw Error(error); }
             }
         }
@@ -789,14 +812,14 @@ namespace Orbit
             IDisposable guard = vault.Lock(true);
             try {
                 if (vault.Read() != null) throw new Rejected(Pending);
-                var original = host.Read();
+                var original = ReadForReview();
                 if (!original.Matches(original.Values)) throw new Rejected(Blocked);
                 if(expected!=null&&!SameBlob(expected,StateDigest(original,null)))throw new Rejected(Changed);
                 if (onlyWhenOff && Raw.Flag(original.Values[Enable])!=0)
                     throw new Rejected("已有其他程序接管系统代理，星轨已跳过自动接管。");
                 var record = new Record(original.Values, port);
                 if (Equal(record.Before, record.After)) throw new Rejected(Already);
-                handoffState=null;handoffKey=null;
+                ForgetReview();
                 record.Blob = Encode(record);
                 // A durable, authenticated, strictly decoded backup precedes
                 // the first write. Existing recovery records are never replaced.

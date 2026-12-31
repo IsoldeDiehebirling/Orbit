@@ -79,8 +79,11 @@ window.PrismStorage=({root,post,icon,make,art,dark,schedule})=>{
   const iconBox=(g,size=18)=>{const s=make('span','psv-symbol');s.innerHTML=icon(g,size);return s};
   const count=n=>Number.isSafeInteger(n)&&n>=0;
   const token=s=>typeof s==='string'&&/^[0-9a-f]{32}$/.test(s);
-  const version=s=>typeof s==='string'&&/^[56]\.(?:0|[1-9]\d{0,4})\.(?:0|[1-9]\d{0,4})$/.test(s)&&
-    s.split('.').every(n=>Number(n)<65535);
+  const version=s=>typeof s==='string'&&s.length<=17&&/^[1-9]\d{0,4}(?:\.(?:0|[1-9]\d{0,4})){2}$/.test(s)&&
+    s.split('.').every((n,i)=>Number(n)<65535&&(i!==0||Number(n)>=5));
+  // The two historical archives remain separate. All later signed releases
+  // share the stable7 archive, including versions with multiple major digits.
+  const channel=v=>Math.min(7,Number(v.split('.')[0]));
   const order=v=>v.split('.').reduce((n,x)=>n*65536+Number(x),0);
   const versionList=(values,max)=>Array.isArray(values)&&values.length<=max&&
     values.every(version)&&new Set(values).size===values.length;
@@ -105,13 +108,13 @@ window.PrismStorage=({root,post,icon,make,art,dark,schedule})=>{
     // 5.3 snapshots only included totals. Newer hosts also report verified
     // local channel heads and the distinct candidate versions, never paths.
     if(!c||![c.count,c.bytes,c.archived,c.staged,c.archivedBytes,c.stagedBytes,c.skipped].every(count)||c.count>16)return false;
-    if(c.channels!==undefined&&(!versionList(c.channels,2)||new Set(c.channels.map(v=>v[0])).size!==c.channels.length))return false;
-    if(c.unavailable!==undefined&&(!Array.isArray(c.unavailable)||c.unavailable.length>2||
+    if(c.channels!==undefined&&(!versionList(c.channels,3)||new Set(c.channels.map(channel)).size!==c.channels.length))return false;
+    if(c.unavailable!==undefined&&(!Array.isArray(c.unavailable)||c.unavailable.length>3||
       new Set(c.unavailable).size!==c.unavailable.length||
-      c.unavailable.some(n=>![5,6].includes(n)||c.channels?.some(v=>Number(v[0])===n))))return false;
+      c.unavailable.some(n=>![5,6,7].includes(n)||c.channels?.some(v=>channel(v)===n))))return false;
     if(c.versions!==undefined&&(!versionList(c.versions,c.count)||!!c.versions.length!==!!c.count||
       c.versions.some(v=>order(v)>=order(d.current)||d.versions.some(r=>r.version===v&&(r.previous||!r.canUninstall))||
-        c.unavailable?.includes(Number(v[0]))||c.channels?.some(head=>head[0]===v[0]&&order(v)>=order(head)))))return false;
+        c.unavailable?.includes(channel(v))||c.channels?.some(head=>channel(head)===channel(v)&&order(v)>=order(head)))))return false;
     return (
       c.archived+c.staged===c.count&&c.archivedBytes+c.stagedBytes===c.bytes&&
       !!c.archived===!!c.archivedBytes&&!!c.staged===!!c.stagedBytes&&
@@ -166,7 +169,7 @@ window.PrismStorage=({root,post,icon,make,art,dark,schedule})=>{
     const partial=data.limited||data.cache.skipped||data.versions.some(v=>!v.bytes);
     const unavailable=data.cache.unavailable;
     find('.psv-note').textContent=(!keepLast?'重新扫描后会恢复上个版本的保护。':'')+
-      (unavailable?.length?unavailable.join('、')+' 系列更新文件未能核实，已保留。':partial?'部分文件未计入。':'')+
+      (unavailable?.length?unavailable.map(n=>n===7?'7 及后续版本':n+' 系列').join('、')+'更新文件未能核实，已保留。':partial?'部分文件未计入。':'')+
       '仅统计程序和可清缓存。卸载或清理会保留订阅和配置。';
     rows.replaceChildren();
     if(!other.length)rows.append(make('p','psv-empty','未发现其他安装版本'));

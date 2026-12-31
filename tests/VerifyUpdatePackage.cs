@@ -52,7 +52,7 @@ namespace Orbit
                 var proof=official.Verify(data);
                 var feed=new AppUpdateFeed(args[1],pub);
                 var release=feed.Fetch("",token);
-                Require(AppUpdateFeed.SupportedUpdate(release.Number),"6.x installation channel");
+                Require(AppUpdateFeed.SupportedUpdate(release.Number),"compatible stable installation channel");
                 Require(release.Number==proof.Number&&release.Hash==proof.Hash&&release.AppHash==proof.AppHash,"public key match");
                 Require(release.AppHash==Hash(app)&&assembly.GetName().Name=="Orbit5"&&
                     assembly.GetName().Version.ToString(3)==release.Number,"matching client binary");

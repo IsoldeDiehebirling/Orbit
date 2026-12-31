@@ -14,6 +14,42 @@ type dualMemory struct {
 	v6 inventory
 }
 
+type repricedExit struct{ *dualMemory }
+
+func (m repricedExit) best6(luid uint64, ip netip.Addr) (route, netip.Addr, error) {
+	chosen, source, err := m.dualMemory.best6(luid, ip)
+	chosen.metric++
+	return chosen, source, err
+}
+
+func TestCarrierDriftDuringEnumeration(t *testing.T) {
+	m := newDualMemory()
+	e, err := discoverMode(m, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	best := route{e.key(), netip.MustParsePrefix("0.0.0.0/0"), e.Gateway, e.metric, 3}
+	if !e.matchesBest4(best, e.IPv4) {
+		t.Fatal("stable carrier rejected")
+	}
+	best.metric++
+	if e.matchesBest4(best, e.IPv4) {
+		t.Fatal("IPv4 route metric change ignored")
+	}
+	best.metric--
+	best.target = netip.MustParsePrefix("1.1.1.1/32")
+	if e.matchesBest4(best, e.IPv4) {
+		t.Fatal("non-default route accepted")
+	}
+	if _, err := discoverMode(repricedExit{m}, true); !errors.Is(err, ErrExit6) {
+		t.Fatal("IPv6 route metric change ignored", err)
+	}
+	m.state.links[0].network = guid{12}
+	if _, err := stable6(m, e); !errors.Is(err, ErrExit6) {
+		t.Fatal("cross-network IPv6 snapshot accepted", err)
+	}
+}
+
 func newDualMemory() *dualMemory {
 	m := model()
 	nic := m.state.links[0]

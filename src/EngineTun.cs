@@ -65,6 +65,8 @@ namespace Orbit
             try {
                 requireOwner();
                 var before=await ReadTunAsync(device,ct).ConfigureAwait(false);
+                requireOwner();
+                ct.ThrowIfCancellationRequested();
                 if (before==TunReading.Foreign || (enable && before!=TunReading.Disabled)) return before;
                 // After an interrupted enable ensure a disable is queued even
                 // if the previous GET sampled the adapter during initialization.
@@ -87,7 +89,10 @@ namespace Orbit
                 if (issued!=null) issued();
                 await Request(new HttpMethod("PATCH"),"configs",new {tun},ct).ConfigureAwait(false);
                 requireOwner();
-                return await ReadTunAsync(device,ct).ConfigureAwait(false);
+                var after=await ReadTunAsync(device,ct).ConfigureAwait(false);
+                requireOwner();
+                ct.ThrowIfCancellationRequested();
+                return after;
             } finally { changes.Release(); }
         }
     }
@@ -133,6 +138,8 @@ namespace Orbit
                 seen.Occupied=true;
                 if (!up) continue;
                 seen.Up=true;
+                if(!net.Supports(NetworkInterfaceComponent.IPv4)||
+                    ipv6&&!net.Supports(NetworkInterfaceComponent.IPv6))continue;
                 var ip=net.GetIPProperties();
                 var v4=ip.GetIPv4Properties();
                 if (v4==null || !Selected("192.0.2.41",v4.Index) || !Selected("9.9.9.9",v4.Index)) continue;
@@ -251,6 +258,14 @@ namespace Orbit
                     RequireOwner();
                     if (closing || await api.ReadTunAsync(Device,ct).ConfigureAwait(false)!=TunReading.Own)
                         throw new FormatException("内核没有确认本次设置。");
+                    // The last read is asynchronous. A VPN may have taken
+                    // the route or the session may have ended in that gap.
+                    ct.ThrowIfCancellationRequested();
+                    RequireOwner();
+                    verify();
+                    var final=Inspect();
+                    if(closing||final.Conflict||!final.Up||!final.Ready)
+                        throw new FormatException("虚拟网卡或路由已变化。");
                     Set("on","");
                     return;
                 } catch (Exception ex) {
@@ -287,6 +302,8 @@ namespace Orbit
                 try {
                     RequireOwner();
                     var state=await api.ReadTunAsync(Device,ct).ConfigureAwait(false);
+                    RequireOwner();
+                    ct.ThrowIfCancellationRequested();
                     var adapter=Inspect();
                     if (state==TunReading.Disabled && !adapter.Up) Set("off","");
                     else if (state==TunReading.Foreign) Set("attention",Foreign);

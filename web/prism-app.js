@@ -38,10 +38,29 @@ window.OrbitPrism=Object.freeze({mount(env){
   const connectButton=btn('pm-connect','connect','连接'),moreButton=btn('pm-connect-options','connectOptions','更多连接选项');
   const connectLabel=make('span','','连接'),connectIcon=make('span','pm-connect-icon');
   const checkLink=btn('pm-check-link','readiness','复核当前网络连接');
+  const signal=$('.pm-indicator');
+  attr(signal,'aria-hidden',true);attr($('.pm-status'),'role','status');attr($('.pm-status'),'aria-atomic',true);
+  const signalPaths={
+    verified:'M5.7 10.1 8.6 13 14.4 7',
+    active:'M10 9.9v.2',
+    unverified:'M10 6v.1M10 9.4v4.8',
+    idle:'M7 10h6',
+    wait:'M10 5.7V10l2.8 1.6',
+    warn:'M10 5.8v4.8M10 14v.1'
+  };
+  function drawSignal(m){
+    // Only a fresh proxy check earns a checkmark. Local activity has its own symbol.
+    const kind=m.tone==='ok'?(m.proof?'verified':'active'):
+      m.tone==='idle'&&m.recheck?'unverified':m.tone;
+    if(signal.dataset.kind===kind)return;
+    signal.dataset.kind=kind;
+    signal.innerHTML='<svg width="18" height="18" viewBox="0 0 20 20" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9"><circle cx="10" cy="10" r="8.2" stroke-width="1.6"/><path d="'+signalPaths[kind]+'"/></svg>';
+  }
   checkLink.hidden=true;checkLink.textContent='复核';checkLink.setAttribute('aria-haspopup','dialog');
   $('.pm-state-line').insertBefore(checkLink,$('.pm-inspect-entry'));
   connectIcon.innerHTML=icon('power',20);connectButton.append(connectIcon,connectLabel);connectButton.dataset.state='ready';
-  moreButton.innerHTML=icon('more',20);moreButton.title='更多连接选项';moreButton.setAttribute('aria-haspopup','dialog');
+  attr(moreButton,'aria-keyshortcuts','Alt+ArrowDown');
+  moreButton.innerHTML=icon('more',20);moreButton.title='更多连接选项  Alt+↓';moreButton.setAttribute('aria-haspopup','dialog');
   const connectSheet=make('dialog','pm-connect-sheet'),connectHead=make('header'),connectNote=make('p','pm-connect-note');
   const closeOptions=btn('pm-options-close','','关闭连接选项'),extraControls=make('div','pm-connect-more');
   closeOptions.innerHTML=icon('close',17);connectSheet.setAttribute('aria-label','连接选项');
@@ -203,7 +222,7 @@ window.OrbitPrism=Object.freeze({mount(env){
     else if(s.runtimeMissing){hero='离线体验';status='运行组件不完整';source='仅查看地图';cta='advanced'}
     else if(s.fault){hero='检查本机配置';status='配置读取异常';source='查看详情';cta='profiles';tone='warn'}
     else if(locked){hero='打开代理库';status='配置库尚未打开';source='系统代理保持原状';intro=true;cta='library';canHero=!busy}
-    else if(empty){hero=s.canImportOrbit4?'导入星轨 4 配置':'欢迎使用星轨';status=s.canImportOrbit4?'发现本机配置':'首次使用';source='用订阅链接开始，也可导入本地配置';intro=true;cta=s.canImportOrbit4?'migrate':'add';canHero=!busy}
+    else if(empty){hero=s.canImportOrbit4?'导入星轨 4 配置':'欢迎使用星轨';status=s.canImportOrbit4?'发现本机配置':'首次使用';source=s.canImportOrbit4?'保留原配置，复制到星轨':'粘贴订阅地址，或拖入本地文件';intro=true;cta=s.canImportOrbit4?'migrate':'add';canHero=!busy}
     else {
       hero=direct?'直连模式':s.uncertain?'正在核对线路':nice(current?.name||selected||'')||profile?.name||'选择线路';
       source=[current?.transport,profile?.name].filter(Boolean).join(' · ');tone=running?'ok':'idle';
@@ -220,7 +239,7 @@ window.OrbitPrism=Object.freeze({mount(env){
       if(s.uncertain){status='出口待确认';tone='warn'}
       if(running&&snap.Error){status='内核状态待核对';tone='warn'}
     }
-    if(s?.operation){const name={start:'正在启动',stop:'正在停止',takeover:'正在检查系统代理',restore:'正在恢复原代理',pick:'正在切换',importOrbit4:'正在导入本机配置',openLibrary:'正在打开代理库'}[s.operation];if(name){status=name;tone='wait'}}
+    if(s?.operation){const name={start:'正在启动',stop:'正在停止',takeover:'正在检查系统代理',restore:'正在恢复原代理',pick:'正在切换',importOrbit4:'正在导入本机配置',openLibrary:'正在打开代理库'}[s.operation];if(name){status=name;tone='wait';proof='';recheck=false;previous=''}}
     if(s?.lease==='conflict'||s?.lease==='recoverable'){
       status=s.lease==='conflict'?(s.manualOff?'系统代理已关闭':'系统代理已变化'):'有代理设置待恢复';tone='warn';
     }
@@ -269,8 +288,8 @@ window.OrbitPrism=Object.freeze({mount(env){
     const em=measureName.measureText(el.textContent).width/100;
     el.style.setProperty('--pm-title-em',String(Math.max(1,em)));
   }
-  // Local startup and Windows ownership are independent. The second step always
-  // opens a fresh native-backed review. No watcher or state update can confirm it.
+  // Local start and Windows ownership remain independent. For an unclaimed proxy,
+  // ask the native host once. A state notification cannot grant ownership.
   let pendingStart=null,selecting=null,connectionFailure=null;
   const trialInProgress=s=>s.trial?.active||['starting','review'].includes(s.trial?.phase);
   const sessionKey=s=>JSON.stringify([s.epoch,s.running,s.profileId,s.lease,s.mode,s.selected,s.tun?.active]);
@@ -281,7 +300,7 @@ window.OrbitPrism=Object.freeze({mount(env){
     const inspect=(text,tip)=>choice('inspect',text,tip,'warn','shield');
     if(!s)return wait('读取中…');
     if(parallel)return choice('advanced','查看详情','并行只读，请在原窗口操作','warn','info');
-    const work=s.operation||client.inFlight;
+    const work=s.operation||client.inFlight||(client.takeoverRequest?.overview?'takeover':'');
     if(selecting)return wait('预选中…');
     if(pendingStart||s.busy||work||s.tun?.trialBusy)return wait(pendingStart?'连接中…':
       ({start:'启动中…',stop:'断开中…',takeover:'连接中…',restore:'恢复中…',recover:'恢复中…',pick:'切换中…'})[work]||'处理中…');
@@ -319,11 +338,13 @@ window.OrbitPrism=Object.freeze({mount(env){
     attr(connectButton,'aria-busy',a.state==='busy');
     center.syncWays(s);
     moreButton.disabled=!s||m.parallel||!!pendingStart;
-    const detail=s?.running?'本机内核运行中 · 端口 '+s.port:'本机内核未启动';
+    moreButton.hidden=a.key==='add'||a.key==='migrate';
+    const detail=s?.running?'本机端口 '+s.port:'本机内核未启动';
     const owner=s?.tun?.phase==='attention'?'TUN 待核对':s?.tun?.active?'TUN 已启用':({owned:'Windows 正在使用星轨',external:'Windows 正在使用其他代理',off:'Windows 系统代理未开启',
       conflict:'代理设置已变化',recoverable:'上次的代理设置待恢复',unsupported:'系统代理受限'})[s?.lease]||'系统代理状态待核实';
-    label(connectNote,(s?.lease==='conflict'&&s.manualOff?'Windows 系统代理已关闭':owner)+'。'+detail+'。'+
-      (m.proof||'').replace(owner+'。',''));
+    const summary=s?.lease==='conflict'&&s.manualOff?'Windows 系统代理已关闭':owner;
+    const check=s?.lease==='owned'&&m.proof?m.proof.replace(owner+'。',''):'';
+    label(connectNote,summary+' · '+detail+(check?'\n'+check:''));
     checkLink.hidden=!m.recheck||!!(m.busy||m.parallel||s?.testing||s?.operation||s?.trial?.active);
     attr(checkLink,'title',m.proof||'复核当前网络连接');
     if(s&&connectionFailure&&connectionFailure!==sessionKey(s))connectionFailure=null;
@@ -381,7 +402,24 @@ window.OrbitPrism=Object.freeze({mount(env){
   }
   document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelMeasured()});
   window.addEventListener('offline',cancelMeasured);
-  function runPrimary(expected=null){
+  // One explicit first-import action only. Keep ordinary save, manual connection,
+  // automatic group consent, and the native Windows proxy prompt independent.
+  client.firstConnect={
+    available:s=>canContinue()&&s.nativeProxyPrompt===true&&s.lease==='off'&&
+      !s.running&&!s.testing&&!s.parallel&&!s.libraryClosed&&!s.runtimeMissing&&!s.fault&&!s.uncertain&&
+      !s.readOnly&&!s.private&&!client.private&&!s.pending&&!s.changedProfile&&!s.tun?.active&&
+      !s.tun?.trialBusy&&!trialInProgress(s)&&navigator.onLine!==false&&['rule','global'].includes(s.mode),
+    start(join,p){
+      const s=client.state;
+      if(!s||!this.available(s)||!canStartMeasured(s,p)||client.profile!==p||s.profiles.length!==1||
+         s.epoch!==join.epoch||s.mode!==join.mode||p.id!==join.ticket||p.selected!==join.selected||
+         p.count!==join.count||!p.remote||p.external||!(p.available>0)||!Number.isSafeInteger(p.revision)||
+         (join.expire&&join.expire<=Date.now())||performance.now()-join.at>=15000)return;
+      sync();
+      if(model().s===s&&primary(model()).key==='start')runPrimary(null,join.selected);
+    }
+  };
+  function runPrimary(expected=null,imported=''){
     const m=model(),s=client.state;
     if(!s||!canContinue()||s!==m.s||pendingStart||selecting)return;
     if(expected&&(!canStartMeasured(s,client.profile)||client.profile.selected!==expected.name||client.profile.revision!==expected.revision||client.profile.id!==expected.id))return;
@@ -396,13 +434,14 @@ window.OrbitPrism=Object.freeze({mount(env){
              now.parallel||now.testing||now.operation||now.busy||client.profile?.id!==ticket.id||
              client.profile.revision!==ticket.revision||!Number.isSafeInteger(ticket.requestId))return false;
           connectionFailure=null;
-          pendingStart={...ticket,measuredNode:expected?.name,lease:now.lease,mode:now.mode,timer:setTimeout(()=>{
+          pendingStart={...ticket,reviewOnly:!!(expected||client.profile?.autoCount),measuredNode:expected?.name||imported,lease:now.lease,mode:now.mode,timer:setTimeout(()=>{
             clearStart();schedule('connect');
             if(canContinue())notify('等待启动结果超时。请核实当前状态后重试。','warn');
           },30000)};
           schedule('connect');return true;
         });return;
-      case 'review':case 'restore':client.proxyAction();return;
+      case 'review':reviewConnection(s);return;
+      case 'restore':client.proxyAction();return;
       case 'reviewChange':{
         const afterArchive=s.manualOff&&s.running?()=>{
           const now=client.state;
@@ -436,7 +475,22 @@ window.OrbitPrism=Object.freeze({mount(env){
       if(canContinue()&&!blocked())notify('内核已启动。状态有变化，请在概览确认后继续。','warn');
       return;
     }
-    client.proxyAction();
+    if(t.reviewOnly)client.proxyAction();else reviewConnection(s);
+  }
+  function reviewConnection(s){
+    const r=s.proxyReview;
+    if(s.nativeProxyPrompt!==true||s.lease!=='off'||r?.ready!==true||r.local!==false||r.port!==0||
+       !/^[a-f0-9]{32}$/i.test(s.takeoverKey)||s.pending||s.changedProfile||s.private||client.private||
+       s.tun?.active||s.tun?.trialBusy||s.readOnly||s.testing||s.parallel||trialInProgress(s)){
+      client.proxyAction();return;
+    }
+    if(!canContinue()||blocked()||!s.running||s!==client.state||client.inFlight||client.dialog.open||client.takeoverRequest)return;
+    // The native window still verifies the lease, asks for confirmation, and
+    // checks the live endpoint again before changing the current user settings.
+    const requestId=++client.serial;
+    client.takeoverRequest={requestId,epoch:s.epoch,stopping:false,overview:true};
+    client.send('takeover',{requestId,lease:s.lease,mode:s.mode,previous:s.selected,takeoverKey:s.takeoverKey,confirmed:true});
+    schedule('connect');
   }
   // Only the empty library needs import shortcuts. Normal sessions retain the live meters.
   const startWays=make('section','pm-first-ways'),stats=$('.pm-stats');
@@ -549,16 +603,17 @@ window.OrbitPrism=Object.freeze({mount(env){
       else if(b.title==='试运行期间保留当前分流模式')b.removeAttribute('title');
     }
     const name=$('.pm-node'),status=$('.pm-status'),source=$('.pm-source'),tip=m.current?.name||m.hero;
-    routeTitle(name.querySelector('strong'),m.hero);attr(name,'title',m.cta==='quick'?tip+'  ·  选择线路':m.cta==='add'?'添加订阅或配置':m.hero);
+    routeTitle(name.querySelector('strong'),m.hero);attr(name,'title',m.cta==='quick'?tip+'  ·  切换线路  Ctrl+K':m.cta==='add'?'添加订阅或配置':m.hero);
     attr(name,'aria-label',name.title);name.disabled=!m.canHero;attr(name,'data-intro',m.intro?'1':'0');
     if(name.dataset.iconUsed!==m.cta){name.querySelector('span').innerHTML=icon(m.cta==='quick'?'down':m.intro?'arrow':'chevron',17);name.dataset.iconUsed=m.cta}
-    name.querySelector('span').hidden=!m.cta;
-    const switcher=$('.pm-route-change');
-    switcher.hidden=m.cta!=='quick';
-    switcher.disabled=!m.canHero;
-    attr(switcher,'title','快速切换线路  Ctrl+K');
+    name.querySelector('span').hidden=!m.cta||m.cta==='add';
+    if(m.cta==='quick'){
+      attr(name,'aria-haspopup','dialog');attr(name,'aria-keyshortcuts','Control+K');
+    }else{
+      name.removeAttribute('aria-haspopup');name.removeAttribute('aria-keyshortcuts');
+    }
     drawPrimary(m);firstRun(m);daily(m);
-    label(status,m.status);attr(status,'title',m.proof||m.status);attr($('.pm-caption'),'data-tone',m.tone);
+    drawSignal(m);label(status,m.status);attr(status,'title',m.proof||m.status);attr($('.pm-caption'),'data-tone',m.tone);
     label(source,m.source);attr(source,'title',m.source);source.toggleAttribute('hidden',!m.source);$('.pm-detail i').toggleAttribute('hidden',!m.source);
     attr($('.pm-detail'),'title',m.dest?[m.dest.hint,m.origin?.hint,s?.mode==='rule'?'每条连接按规则决定实际出口':''].filter(Boolean).join(' · '):m.status);
   }
@@ -715,7 +770,9 @@ window.OrbitPrism=Object.freeze({mount(env){
     if(!profiles.length){
       const welcome=make('div','psb-welcome'),mark=make('span','psb-icon');
       mark.innerHTML=icon('subscription',28);
-      welcome.append(mark,make('b','','添加第一份配置'),make('span','','可以用订阅地址、本地文件或剪贴板中的配置。'));
+      const add=btn('psb-add','add','添加订阅或文件');
+      add.innerHTML=icon('plus',17);add.append('添加订阅或文件');add.disabled=busy;add.setAttribute('aria-haspopup','dialog');
+      welcome.append(mark,make('b','','添加第一份配置'),add);
       body.append(welcome);
     }else{
       const list=make('div','psb-cards');body.append(list);
@@ -728,16 +785,16 @@ window.OrbitPrism=Object.freeze({mount(env){
         [...list.children].find(b=>!b.hidden&&b.dataset.id===focus.dataset.id)?.focus({preventScroll:true});
       }
     }
-    const admin=section(body,profiles.length?'管理':'导入方式');
+    const admin=section(body,profiles.length?'管理':'更多方式');
     if(!profiles.length){
-      item(admin,'plus','添加订阅或文件','add','支持订阅地址、本地文件或粘贴配置').disabled=busy;
       if(s.canImportOrbit4)item(admin,'download','从星轨 4 导入','migrate','本机复制并重新加密，不会启动内核或接管系统代理','purple').disabled=busy;
     }
     if(profiles.length&&enabled('profileCompare'))item(admin,'compare','配置对比','profileCompare','比较两份配置，或查看同一订阅的历史版本','purple').setAttribute('aria-haspopup','dialog');
-    item(admin,'stack','代理、规则与策略组','profiles','管理配置、更新订阅、测速或切换当前配置','');
+    if(profiles.length)item(admin,'stack','代理、规则与策略组','profiles','管理配置、更新订阅、测速或切换当前配置','');
     if(!s.testing)item(admin,'download','从 Clash Verge 导入','verge','选择配置与订阅来源，或只导入当前运行配置','teal').disabled=busy;
     if(center.available()&&!s.testing)item(admin,'migrate','迁移助手','migration','检查兼容性、试运行和原代理连接','purple').setAttribute('aria-haspopup','dialog');
     if(!running&&!s.testing)item(admin,'pulse','只读监控 Clash Verge','observer','单独授权查看现有线路与流量','teal').disabled=busy;
+    if(!admin.childElementCount){admin.previousElementSibling?.remove();admin.remove()}
     const foot=make('p','pm-endnote psb-end');foot.innerHTML=icon('shield',14);foot.append('配置和订阅地址加密保存在本机。');
     body.append(foot);
   }
@@ -895,6 +952,12 @@ window.OrbitPrism=Object.freeze({mount(env){
     body.querySelector('.pa-none').hidden=!!count;
     body.querySelector('.pm-endnote').hidden=searching||scope!=='all';
   }
+  window.addEventListener('orbit-engine-change',e=>{
+    const {s,parallel,locked,busy}=model()||{};
+    if(!s?.engineChoice||parallel||locked||busy||s.running||s.fault||s.runtimeMissing||s!==client.state||
+       page!=='settings'||!['native','auto','mihomo'].includes(e.detail)||s.engineChoice===e.detail)return;
+    client.send('engineChoice',{choice:e.detail,previous:s.engineChoice,confirmed:true});
+  });
   function settings(){
     const {s,parallel,locked,busy}=model();
     const canCheck=independence.available()&&!parallel,canCompare=lineCheck.available();
@@ -903,7 +966,7 @@ window.OrbitPrism=Object.freeze({mount(env){
     const backup=canEdit&&s.standby&&s.engine==='native'&&!s.testing?s.standby:null;
     const focused=document.activeElement,wasSearching=focused?.matches('.pa-in');
     const selection=wasSearching?[focused.selectionStart,focused.selectionEnd]:null;
-    const body=infoPane(JSON.stringify(['settings',updates.available(),parallel,canCheck,canCompare,canStore,canManage,enabled('ruleLab'),enabled('appTraffic'),enabled('profileCompare'),!!canEdit,!!backup,backup?.phase,backup?.smart,backup?.enabled,backup?.continuous,backup?.transfers]));
+    const body=infoPane(JSON.stringify(['settings',!!s?.engineChoice,updates.available(),parallel,canCheck,canCompare,canStore,canManage,enabled('ruleLab'),enabled('appTraffic'),enabled('profileCompare'),!!canEdit,!!backup,backup?.phase,backup?.smart,backup?.enabled,backup?.continuous,backup?.transfers]));
     if(body){
       const layout=make('div','pa-layout'),personal=make('div','pa-column'),connection=make('div','pa-column');
       layout.append(personal,connection);body.append(layout);
@@ -911,6 +974,7 @@ window.OrbitPrism=Object.freeze({mount(env){
       for(const [key,text,g,color] of [['split','宽屏分栏概览','side',''],['micro','界面微动效','switches','teal'],['grid','经纬网','globe',''],['path','线路轨迹','orbitPath','teal'],['plane','航线飞机','plane','purple'],['light','夜间城市灯光','moon','gold']]){
         const b=item(look,g,text,'preference','',color);b.dataset.pref=key;b.setAttribute('role','switch');b.lastChild.remove();b.append(make('span','pm-switch'));
       }
+      if(!parallel&&s?.engineChoice)window.PrismEngine?.mount(settingsGroup(connection,'network','转发内核'),s,{parallel,locked,busy});
       if(canCheck||canManage){
         const network=settingsGroup(connection,'network','接管与恢复');
         if(canManage){
@@ -949,11 +1013,12 @@ window.OrbitPrism=Object.freeze({mount(env){
       reset.onclick=e=>{e.stopPropagation();screen.querySelector('.pa-clear').click()};
       empty.append(glass,make('b','','没有找到相关设置'),make('span','','试试「悬浮窗」「测速」或「外观」'),reset);
       settingsToolbar(body);
-      body.append(empty,make('p','pm-endnote','星轨 6.9.10  ·  澄境 3.0'));filterSettings(body);
+      body.append(empty,make('p','pm-endnote','星轨 7.1.9  ·  澄境'));filterSettings(body);
       if(wasSearching){
         const input=screen.querySelector('.pa-in');input.focus({preventScroll:true});input.setSelectionRange(...selection);
       }
     }
+    window.PrismEngine?.sync(screen,s,{parallel,locked,busy});
     const look=screen.querySelector('.pa-look');
     if(look)for(const k of ['grid','path','plane','light']){
       const value=prefs[k]?'1':'0';if(look.dataset[k]!==value)look.dataset[k]=value;
@@ -1005,7 +1070,7 @@ window.OrbitPrism=Object.freeze({mount(env){
     $('.pm-origin-shade').hidden=next!=='origin';$('.pm-menu-shield').hidden=next!=='menu';$('.pm-switcher').hidden=next!=='quick';
     $('.pm-veil').hidden=!(next==='city'&&tight);
     $('.pm-map-card').hidden=next!=='city';win.dataset.city=next==='city'?'1':'0';
-    for(const b of [$('.pm-node'),$('.pm-find'),$('.pm-route-change')])b.setAttribute('aria-expanded',String(next==='quick'));
+    for(const b of [$('.pm-node'),$('.pm-find')])b.setAttribute('aria-expanded',String(next==='quick'));
     $('[data-act=extras]').setAttribute('aria-expanded',String(next==='menu'));
     const layer=next==='menu'||next==='quick'||next==='origin',folded=win.classList.contains('pm-compact');
     const drawer=innerWidth<830&&!folded;
@@ -1127,7 +1192,7 @@ window.OrbitPrism=Object.freeze({mount(env){
         else smart.open('rank');
         return;
       }
-      case 'chooseRoute':case 'hero':if(model().canHero)action(model().cta,b);return;
+      case 'hero':if(model().canHero)action(model().cta,b);return;
       case 'hidebar':case 'showbar':{
         const fold=a==='hidebar';prefs.fold=fold;save();
         win.classList.toggle('pm-force-rail',!fold&&innerWidth<830);nav();
@@ -1197,7 +1262,7 @@ window.OrbitPrism=Object.freeze({mount(env){
     if(a==='library'){client.library();return}
     if(locked)return;
     if(a==='migrate'&&s.canImportOrbit4&&!running&&!s.profiles.length){
-      client.ask('从星轨 4 导入配置？','星轨 6 会在本机复制当前配置、订阅地址、线路选择和用量，并重新加密保存。历史记录、定时更新和外部来源授权不随配置导入。星轨 4 的数据、系统代理和 TUN 保持原状。','导入配置','importOrbit4',{});return;
+      client.ask('从星轨 4 导入配置？','星轨 7 会在本机复制当前配置、订阅地址、线路选择和用量，并重新加密保存。历史记录、定时更新和外部来源授权不随配置导入。星轨 4 的数据、系统代理和 TUN 保持原状。','导入配置','importOrbit4',{});return;
     }
     if(a==='verge'&&(client.private||s.private)){notify('请先退出隐私模式再查看本机配置。','warn');return}
     if(a==='verge'&&!s.testing&&client.transfer?.allowed()){client.transfer.open();return}
@@ -1347,6 +1412,10 @@ window.OrbitPrism=Object.freeze({mount(env){
       ({k:'KeyK',K:'KeyK',',':'Comma'})[e.key]:e.code;
     const plain=!e.altKey&&!e.metaKey&&!e.ctrlKey,editing=e.target.closest?.('input,textarea,select,[contenteditable]');
     const use=()=>{e.preventDefault();e.stopImmediatePropagation()};
+    if(e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&e.key==='ArrowDown'&&
+       (e.target===connectButton||e.target===moreButton)&&!moreButton.hidden&&!moreButton.disabled&&canContinue()){
+      use();if(!e.repeat)action('connectOptions',moreButton);return;
+    }
     if(overlayName){
       if(e.key==='Escape'){use();popup('');return}
       if(e.key==='Tab'||overlayName==='menu'&&['ArrowDown','ArrowUp'].includes(e.key)){

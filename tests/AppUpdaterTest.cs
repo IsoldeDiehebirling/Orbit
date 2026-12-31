@@ -17,7 +17,7 @@ namespace Orbit
 {
     internal static class AppUpdaterTest
     {
-        const string Legacy="5.3.0", Prior="6.9.9", Current="6.9.10", Future="7.1.9";
+        const string Legacy="5.3.0", Prior="7.0.9", Current="7.1.9", Future="7.1.10";
         static readonly JavaScriptSerializer Json=new JavaScriptSerializer();
         static readonly byte[] Package=new byte[1024*1024+31];
         static readonly string AppHash=Digest(UpdateFiles.Utf8.GetBytes("Synthetic Orbit "+Future));
@@ -79,7 +79,7 @@ namespace Orbit
             readonly string staging;
             internal int Starts,Identities,Verifications,Deployments,VerifyCode,InstallCode;
             internal bool Block,WrongIdentity,Present,MissingAfterInstall;
-            internal string PathChecked;
+            internal string PathChecked,Expected=Future;
             internal FakeInstaller(string root):base(root){staging=Path.Combine(root,"staging");}
             internal override void CheckPrivileges()
             {
@@ -88,7 +88,7 @@ namespace Orbit
             }
             internal override bool Installed(AppRelease r)
             {
-                return Present&&r.Number==Future&&r.AppHash==AppHash&&r.Hash==Digest(Package);
+                return Present&&r.Number==Expected&&r.AppHash==AppHash&&r.Hash==Digest(Package);
             }
             internal override void ValidateIdentity(string file,AppRelease r)
             {
@@ -96,7 +96,7 @@ namespace Orbit
                 var dir=Path.GetDirectoryName(file);
                 Guid id;
                 if(Path.GetDirectoryName(dir)!=staging||!Guid.TryParseExact(Path.GetFileName(dir),"N",out id)||
-                    Path.GetFileName(file)!=Filename(Future)||r.Number!=Future||
+                    Path.GetFileName(file)!=Filename(Expected)||r.Number!=Expected||
                     !File.ReadAllBytes(file).SequenceEqual(Package))
                     throw new InvalidDataException("Unexpected staging location or data");
                 if(WrongIdentity)throw new UpdateFailure("模拟版本不匹配");
@@ -150,7 +150,9 @@ namespace Orbit
             string restartedVersion,restartedHash,running;
             AppUpdater app;
             readonly FakeInstaller installer;
-            string StateFile{get{return Path.Combine(settings,"stateBridge.json");}}
+            string StateFile{get{return Path.Combine(settings,"state7.json");}}
+            string BridgeFile{get{return Path.Combine(settings,"stateBridge.json");}}
+            string PreviousFile{get{return Path.Combine(settings,"state6.json");}}
             string LegacyFile{get{return Path.Combine(settings,"state.json");}}
             string Index{get{return Path.Combine(channel,"latest.json");}}
             string Setup{get{return Path.Combine(channel,Filename(Future));}}
@@ -245,21 +247,11 @@ namespace Orbit
             }
             internal void Migration()
             {
-                Stage("5.x archive verification, source migration and separate 6.x reminder state");
+                Stage("5.x archive verification, source migration and separate 7.x reminder state");
                 var online=new AppUpdateFeed(channel,key.ToXmlString(false),AppUpdateFeed.StableUrl);
                 Open(source:online);
                 Check(Last.url=="https://raw.githubusercontent.com/IsoldeDiehebirling/Orbit/updates/stable/latest.json"&&
                       !File.Exists(StateFile),"first launch selects the signed stable channel without a write");
-                string state6=Path.Combine(settings,"state6.json");
-                foreach(string input in new[]{AppUpdateFeed.PriorStableUrl, AppUpdateFeed.PriorSevenUrl, "", "https://example.invalid/private/latest.json"}){
-                    var original=Json.Serialize(new{url=input,shown="2028-02-28",lastChecked="2028-02-28 23:56",manifest=Convert.ToBase64String(Manifest(key,Current,Package,AppHash))});
-                    UpdateFiles.Save(state6,original);
-                    Open(source:online);
-                    string expected=input==AppUpdateFeed.PriorStableUrl||input==AppUpdateFeed.PriorSevenUrl?AppUpdateFeed.StableUrl:input;
-                    Check(Last.url==expected&&Last.version==""&&Last.lastChecked=="","bridge resets daily markers, preserves chosen source");
-                    Check(File.ReadAllText(state6)==original&&!File.Exists(StateFile),"rollback state left intact");
-                }
-                File.Delete(state6);
                 var old=Manifest(key,Legacy,Package,AppHash);
                 var archive=feed.Verify(old);
                 bool refused=false;
@@ -295,19 +287,123 @@ namespace Orbit
                 Open();Phase("idle");
                 File.WriteAllBytes(Index,old);
                 Command("appear");Error("check");
-                Check(Last.version==""&&Last.lastChecked=="","5.x cache and check never shown as latest on 6.x");
+                Check(Last.version==""&&Last.lastChecked=="","5.x cache and check never shown as latest on 7.x");
                 Ignore(Request("install",Legacy,true));Ignore(Request("restart",Legacy,true));
                 File.WriteAllBytes(Index,future);
                 Command("check");Command("appear");Phase("available",true);
                 Check(installer.Starts==0&&restarts==0&&File.ReadAllText(LegacyFile)==previous,
                     "recovery preserves prior settings and does not install");
             }
+            internal void MigrateFromSix()
+            {
+                Stage("6.x channel migration, source preference and downgrade guard");
+                const string older="6.9.9";
+                var online=new AppUpdateFeed(channel,key.ToXmlString(false),AppUpdateFeed.StableUrl);
+                var old=Manifest(key,older,Package,AppHash);
+                var archive=feed.Verify(old);
+                bool refused=false;
+                try{installer.Apply(feed,"",archive,(s,n)=>{},CancellationToken.None);}
+                catch(UpdateFailure){refused=true;}
+                Check(refused&&installer.Starts==0,"signed 6.x package refused before staging");
+                NoStaging();
+                var prior=new Row{{"url",AppUpdateFeed.PreviousStableUrl},{"shown","2028-02-28"},
+                    {"lastChecked","2028-02-28 23:55"},{"manifest",Convert.ToBase64String(old)}};
+                UpdateFiles.Save(LegacyFile,Json.Serialize(new{url="https://five.invalid"}));
+                UpdateFiles.Save(PreviousFile,Json.Serialize(prior));
+                Open(source:online);Phase("idle");
+                Check(Last.url==AppUpdateFeed.StableUrl&&Last.version==""&&Last.lastChecked==""&&!File.Exists(StateFile),
+                    "prefer the prior official source, migrate family without importing old dates or offers");
+                const string custom="https://example.invalid/stable6/latest.json";
+                prior["url"]=custom;
+                UpdateFiles.Save(PreviousFile,Json.Serialize(prior));
+                Open(source:online);Phase("idle");
+                Check(Last.url==custom,"only exact official URL changes");
+                prior["url"]="";
+                var saved=Json.Serialize(prior);
+                UpdateFiles.Save(PreviousFile,saved);
+                Open(source:online);Phase("idle");
+                Check(Last.url=="","local preference remains local");
+                File.WriteAllBytes(Index,old);
+                Command("appear");Error("check");
+                Check(Last.version==""&&Last.lastChecked==""&&Last.message.Contains("星轨 6")&&!File.Exists(StateFile),
+                    "signed older family reported without persisting a downgrade");
+                Ignore(Request("install",older,true));Ignore(Request("restart",older,true));
+                File.WriteAllBytes(Index,future);
+                Command("check");Command("appear");Phase("available",true);
+                var trusted=File.ReadAllText(StateFile);
+                File.WriteAllBytes(Index,old);
+                Command("check");Error("check");
+                Check(File.ReadAllText(StateFile)==trusted&&File.ReadAllText(PreviousFile)==saved,
+                    "an old feed cannot replace the verified release or modify previous settings");
+                Open();Phase("available");
+                Check(Last.version==Future&&installer.Starts==0&&restarts==0,"new release survives restart");
+            }
+            internal void UnifiedChannel()
+            {
+                Stage("official alias migration and bridge preference, preserving local and custom feeds");
+                var online=new AppUpdateFeed(channel,key.ToXmlString(false),AppUpdateFeed.StableUrl);
+                string custom="https://example.invalid/stable7/latest.json";
+                var old=Json.Serialize(new{url=AppUpdateFeed.PreviousStableUrl});
+                UpdateFiles.Save(PreviousFile,old);
+                foreach(var url in new[]{custom,"",AppUpdateFeed.StableUrl}){
+                    string prior=Json.Serialize(new{url,shown="2028-02-28",lastChecked="2028-02-28 23:55",
+                        manifest=Convert.ToBase64String(future)});
+                    UpdateFiles.Save(BridgeFile,prior);
+                    Open(source:online);Phase("idle");
+                    Check(Last.url==url&&Last.lastChecked==""&&Last.version=="","prefer bridge, source only");
+                    Check(File.ReadAllText(PreviousFile)==old&&File.ReadAllText(BridgeFile)==prior&&!File.Exists(StateFile),
+                        "passive migration preserves predecessor settings");
+                }
+                string alias=AppUpdateFeed.StableUrl.Replace("/stable/","/stable7/");
+                UpdateFiles.Save(StateFile,Json.Serialize(new{url=alias,shown="2028-02-28",lastChecked="2028-02-28 23:55",
+                    manifest=Convert.ToBase64String(future)}));
+                Open(source:online);Phase("available");
+                Check(Last.url==AppUpdateFeed.StableUrl&&Last.lastChecked==""&&Last.version==Future,
+                    "refresh after legacy official 7.x URL while retaining verified release floor");
+                foreach(var url in new[]{"",custom}){
+                    UpdateFiles.Save(StateFile,Json.Serialize(new{url,shown="2028-02-28",lastChecked="2028-02-28 23:55",
+                        manifest=Convert.ToBase64String(future)}));
+                    Open(source:online);Phase("available");
+                    Check(Last.url==url&&Last.lastChecked=="2028-02-28 23:55","7.x source and last check win");
+                }
+            }
+            internal void FutureInstall()
+            {
+                Stage("in-app install and restart across signed major releases without downgrading");
+                string installed=Current;
+                int count=0;
+                foreach(string next in new[]{"8.0.0","9.1.0","10.0.0"}){
+                    installer.Expected=next;installer.Present=false;
+                    File.WriteAllBytes(Index,Manifest(key,next,Package,AppHash));
+                    var path=Path.Combine(channel,Filename(next));
+                    File.WriteAllBytes(path,Package);
+                    try{
+                        Open(installed);Command("check");Phase("available");
+                        Check(Last.version==next,"new major version displayed");
+                        Ignore(Request("install",next));Ignore(Request("install",installed,true));
+                        Command("install",next,true);Phase("installed");
+                        Ignore(Request("restart",next));Ignore(Request("restart",installed,true));
+                        allowRestart=true;
+                        Command("restart",next,true);Phase("restarting");
+                        ++count;
+                        Check(restartedVersion==next&&restartedHash==AppHash&&restarts==count&&
+                            installer.Verifications==count&&installer.Deployments==count,"verified install and restart "+next);
+                        Open(next);Phase("current");NoStaging();
+                        File.Delete(StateFile);Open(next);Phase("idle");
+                        File.WriteAllBytes(Index,Manifest(key,installed,Package,AppHash));
+                        Command("check");Error("check");
+                        Check(!File.Exists(StateFile)&&Last.version=="","no signed rollback on fresh settings");
+                        Ignore(Request("install",installed,true));Ignore(Request("restart",installed,true));
+                        installed=next;
+                    }finally{File.Delete(path);}
+                }
+            }
             internal void CrossGeneration()
             {
-                Stage("bridge reader with simulated 6.9.9 baseline, then 6.9.10 to 7.1.9");
+                Stage("7.x reader with a simulated 7.0.9 baseline, then the installed 7.1.9 baseline");
                 File.WriteAllBytes(Index,Manifest(key,Current,Package,AppHash));
                 Open(Prior,true);Command("appear");Phase("available",true);
-                Check(Last.current==Prior&&Last.version==Current,"6.9.9 compares newer than the prior release");
+                Check(Last.current==Prior&&Last.version==Current,"7.1.9 compares newer than the prior release");
                 Ignore(Request("install",Current,true));Ignore(Request("restart",Current,true));
                 Open(Prior,true);Command("appear");Phase("available",true);
                 Command("seen",Current);Open();Command("appear");Phase("current");
@@ -461,6 +557,10 @@ namespace Orbit
                 Check(installer.Verifications==0,"identity before self-test");
                 installer.VerifyCode=1;FailedInstall();installer.VerifyCode=0;
                 Check(installer.Deployments==0,"self-test before install");
+                foreach(var pair in new Row{{"3","校验"},{"20","空间"},{"21","占用"},{"22","现有文件"}}){
+                    installer.InstallCode=int.Parse(pair.Key);FailedInstall();
+                    Check(Last.message.Contains((string)pair.Value),"setup failure message "+pair.Key);
+                }
                 installer.InstallCode=5;FailedInstall();
                 installer.InstallCode=1;FailedInstall();
                 installer.InstallCode=0;installer.MissingAfterInstall=true;FailedInstall();
@@ -477,7 +577,7 @@ namespace Orbit
             {
                 if(app!=null)app.Dispose();
                 ui.Drain();
-                File.Delete(Setup);File.Delete(Index);File.Delete(StateFile);File.Delete(LegacyFile);
+                File.Delete(Setup);File.Delete(Index);File.Delete(StateFile);File.Delete(LegacyFile);File.Delete(PreviousFile);File.Delete(BridgeFile);
                 Directory.Delete(channel,false);
                 string staging=Path.Combine(settings,"staging");
                 if(Directory.Exists(staging))Directory.Delete(staging,false);
@@ -495,7 +595,7 @@ namespace Orbit
                     key.PersistKeyInCsp=false;
                     SynchronizationContext.SetSynchronizationContext(ui);
                     try{
-                        foreach(var run in new Action<Scenario>[]{s=>s.Migration(),s=>s.CrossGeneration(),
+                        foreach(var run in new Action<Scenario>[]{s=>s.Migration(),s=>s.MigrateFromSix(),s=>s.UnifiedChannel(),s=>s.CrossGeneration(),s=>s.FutureInstall(),
                             s=>s.Calendar(),s=>s.Trust(),s=>s.Installation(),
                             s=>s.FailurePaths(),s=>s.DisposeDownload()}){
                             string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"updater-"+Guid.NewGuid().ToString("N"));

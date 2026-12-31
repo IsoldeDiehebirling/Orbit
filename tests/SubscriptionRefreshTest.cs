@@ -212,6 +212,8 @@ namespace Orbit
             }
             internal Map Card {get{lock(gate)return ((object[])state["profiles"]).Cast<Map>().Single(x=>(string)x["id"]==Id);}}
             internal Map Refresh {get{return (Map)Card["refresh"];}}
+            internal bool ReassignmentNotice {get{lock(gate)return ((object[])preview["notes"])
+                .Cast<string>().Any(note=>note.Contains("原线路仍在其他名称下"));}}
             internal bool Due(long now)
             {
                 var check=typeof(StandaloneController).GetMethod("RefreshDue",BindingFlags.NonPublic|BindingFlags.Instance);
@@ -312,9 +314,13 @@ namespace Orbit
                 app.Run("refreshProfile",true,false);
                 Check((bool)app.Card["review"] && app.Store.Get(Id).Content==udp.Content,"UDP downgrade blocked");
             }
+            // Reorder the original records, preserving each node's port. Body("BCDA")
+            // instead reassigns all four ports to different labels.
+            string reordered="proxies:\n"+String.Concat(Body().Split('\n').Skip(1)
+                .Where(row=>row.Length!=0).Reverse().Select(row=>row+"\n"));
             var implicitChoice=Profile();implicitChoice.Selected="";
             using(var app=new Client(Path.Combine(Root,"implicit"),implicitChoice)) {
-                app.Wire.Reply(Body("BCDA"));
+                app.Wire.Reply(reordered);
                 app.Run("refreshProfile",true,true);
                 Check(app.Store.Get(Id).Selected=="A","implicit default survives reorder");
                 var old=app.Store.Get(Id);
@@ -324,6 +330,59 @@ namespace Orbit
                 app.Wire.Reply(unsupported);
                 app.Run("refreshProfile",false,false);
                 Check(app.Store.Get(Id).Content==old.Content,"all-incompatible manual replacement blocked");
+            }
+            var manualChoice=Profile();manualChoice.Selected="";
+            using(var app=new Client(Path.Combine(Root,"manualImplicit"),manualChoice)) {
+                app.Wire.Reply(reordered);
+                app.Run("refreshProfile",false,true);
+                app.Confirm();
+                Check(app.Store.Get(Id).Selected=="A","manual reorder keeps implicit choice");
+            }
+            using(var app=new Client(Path.Combine(Root,"reassigned"),Profile())) {
+                app.Wire.Reply(Body("BCDA"));
+                app.Run("refreshProfile",true,false);
+                Check((bool)app.Card["review"] && app.Store.Get(Id).Content==Body() &&
+                    !app.Store.Get(Id).HasPrevious,"same label with old node elsewhere requires review");
+                app.Wire.Reply(Body("BCDA"));
+                app.Run("refreshProfile",false,true);
+                Check(app.Store.Get(Id).Content==Body() && app.ReassignmentNotice,
+                    "label reassignment requires explicit confirmation and notice");
+                app.Confirm();
+                Check(app.Store.Get(Id).Selected=="A" && app.Store.Get(Id).HasPrevious,
+                    "review allows label reassignment");
+            }
+            // Rotating credentials on a shared server should not be mistaken
+            // for a label swap unless all the old private parameters match.
+            var shared=Profile();
+            shared.Content=Body().Replace("25101","25100")
+                .Replace("name: A,","name: A, username: account, password: "+Secret+",")
+                .Replace("name: B,","name: B, username: account, password: other,");
+            using(var app=new Client(Path.Combine(Root,"shared"),shared)) {
+                string swap=shared.Content.Replace("name: A,","name: X,").Replace("name: B,","name: A,")
+                    .Replace("name: X,","name: B,");
+                app.Wire.Reply(swap);
+                app.Run("refreshProfile",true,false);
+                Check((bool)app.Card["review"] && app.Store.Get(Id).Content==shared.Content,
+                    "detect private identity swap on a shared endpoint");
+                app.Run("schedule",false,true,"interval",6);
+                string rotated=shared.Content.Replace(Secret,"rotated");
+                app.Wire.Reply(rotated);
+                app.Run("refreshProfile",true,true);
+                Check(app.Store.Get(Id).Content==rotated && app.Store.Get(Id).Selected=="A",
+                    "credential rotation on a shared endpoint allowed");
+            }
+            string degraded=Body().Replace("name: A, type: http","name: A, type: ss, cipher: aes-128-cfb, password: qa");
+            foreach(bool group in new[]{false,true}) {
+                var chosen=Profile();
+                string groups=group?"\nproxy-groups:\n  - {name: PA, type: select, proxies: [A, B]}\n":"";
+                chosen.Content+=groups;
+                if(group) chosen.Selected="PA";
+                using(var app=new Client(Path.Combine(Root,"unsupported"+group),chosen)) {
+                    app.Wire.Reply(degraded+groups);
+                    app.Run("refreshProfile",false,false);
+                    Check(app.Store.Get(Id).Content==chosen.Content && !app.Store.Get(Id).HasPrevious,
+                        "manual update cannot disable selected leaf");
+                }
             }
             var external=Profile();
             external.UsesExternal=true;

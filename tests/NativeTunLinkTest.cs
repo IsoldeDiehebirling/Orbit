@@ -22,17 +22,24 @@ namespace Orbit
             internal int starts,arms,routes,stops,pings,closed,verified,waitBudget;
             internal bool alive=true;
             internal string failure="";
+            internal string ipv6;
             public bool Exited {get{return !alive;}}
             public void Send(string data)
             {
                 if(data.StartsWith("ORBIT5 ")){
                     ++starts;
+                    if(ipv6!=null){
+                        Test(data.EndsWith(" v6",StringComparison.Ordinal),"dual-stack request");
+                        data=data.Substring(0,data.Length-3);
+                    }
                     Test(data.Length==77 && data.StartsWith("ORBIT5 17897 ") && data.Substring(13).All(c=>"0123456789ABCDEF".Contains(c)),"protocol");
+                    if(ipv6!=null){expected.Enqueue("EXIT 43 192.0.2.1 "+ipv6);return;}
                     expected.Enqueue(failure=="exit"?"FAIL exit":failure=="local"?"EXIT 43 127.0.0.1":failure=="tunnel"?"EXIT 19 198.19.1.81":failure=="index"?"EXIT 0 192.0.2.1":"EXIT 43 192.0.2.1");
                 }else if(data=="ARM"){
                     Test(NativeTunRoute.Active,"armed before egress");
                     ++arms;
-                    expected.Enqueue(failure=="device"?"FAIL device":failure=="name"?"READY invalid":
+                    expected.Enqueue(failure=="collision6"?"READY Orbit5-1234abcf 83":
+                        failure=="device"?"FAIL device":failure=="name"?"READY invalid":
                         failure=="legacy"?"READY Orbit4-1234abcf 61":"READY Orbit5-1234abcf 61");
                 }else if(data=="ACTIVATE"){
                     ++routes;
@@ -50,7 +57,9 @@ namespace Orbit
                 ct.ThrowIfCancellationRequested();
                 if(failure=="timeout")throw new TimeoutException();
                 if(failure=="eof")throw new IOException();
-                return expected.Dequeue();
+                var result=expected.Dequeue();
+                if(failure=="early-exit"&&result=="ACTIVE")alive=false;
+                return result;
             }
             public bool Wait(int ms){waitBudget=ms;Test(!alive,"no pipe end");return true;}
             public void End(){alive=false;}
@@ -109,10 +118,44 @@ namespace Orbit
             await Reject(StandaloneController.VerifyTunCarrier(token=>{++attempted;return Task.FromResult(Stream.Null);},ct));
             Test(attempted==1,"no silent success on EOF");
         }
+        private static async Task DualStack(){
+            var ct=CancellationToken.None;
+            foreach(var reply in new[]{"0 -","83 2001:db8::42","0 2001:db8::42","83 -","83 ::",
+                "83 ::1","83 ::ffff:192.0.2.1","83 2001:db8::42%0","83 [2001:db8::42]",
+                "83 fe80::1","83 ff02::1","83 fd64:6f72:6269:7405::1","83 198.19.0.1",
+                "83 2001:db8::42 stale","16777216 2001:db8::42"}){
+                bool valid=reply=="0 -"||reply=="83 2001:db8::42";
+                foreach(var error in valid?new[]{"","early-exit","collision6"}:new[]{""}){
+                    if(error=="collision6"&&reply=="0 -")continue;
+                    var f=new Fake{ipv6=reply,failure=error};
+                    int pins=0;
+                    var link=new NativeTunLink(17897,()=>true,()=>{},()=>f,null,(name,index)=>{
+                        f.verified++;return true;
+                    },true,(n,local,n6,local6,key)=>{
+                        ++pins;
+                        Test(valid&&n==43&&local.ToString()=="192.0.2.1","dual exit validated");
+                        Test(reply=="0 -"?n6==0&&local6==null:n6==83&&local6.ToString()=="2001:db8::42","dual exit pair");
+                        return NativeTunRoute.Arm(n,local,key,true,n6,local6);
+                    });
+                    if(valid&&error==""){
+                        await link.EnableAsync(()=>{},ct);
+                        Test(link.Phase=="on"&&f.routes==1,"dual handshake");
+                        await link.DisableAsync(ct);
+                    }else{
+                        await Reject(link.EnableAsync(()=>{},ct));
+                        Test(f.routes==(error=="early-exit"?1:0),"reject before activation "+error);
+                        if(valid)Test(f.verified==1,"post-ARM cleanup verified");
+                    }
+                    Test(pins==(valid?1:0)&&f.arms==pins,"dual preflight");
+                    Test(!link.Active&&!NativeTunRoute.Active&&f.closed==1,"dual cleanup "+reply);
+                }
+            }
+        }
         private static async Task Run(){
             var ct=CancellationToken.None;
             NativeTunProcess.VerifyFiles();
             await Preflight();
+            await DualStack();
             foreach(bool delayed in new[]{false,true}){
                 var later=new Fake();var waiting=Fixture(later);
                 await waiting.EnableAsync(()=>{},ct);

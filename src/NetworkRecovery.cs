@@ -209,13 +209,32 @@ namespace Orbit
         {
             int offline=0;
             bool outage=false;
+            string latest="";
             string key=await Settle(delegate {
-                string value=sample();
+                string value=latest=sample();
                 offline=value==""?offline+1:0;
                 if(offline>=3)outage=true;
                 return value;
             },delay,ct).ConfigureAwait(false);
-            if(key!=""||!outage||offline==0||!canWait())return key;
+            if(key!=""||!outage||!canWait())return key;
+            // At the edge of the settling window DHCP may have replaced
+            // its provisional address on the confirmation read. Give this
+            // final candidate one local confirmation. Don't start the long
+            // offline backoff for an interface with rotating addresses.
+            if(offline==0){
+                ct.ThrowIfCancellationRequested();
+                await delay(700,ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                if(!canWait())return "";
+                var final=sample();
+                ct.ThrowIfCancellationRequested();
+                if(final==null)return null;
+                if(!canWait())return "";
+                if(final!="")return final==latest?final:"";
+                // A provisional route can disappear again during DHCP.
+                // We are offline after a sustained outage, not rotating
+                // between gateways. Reuse the existing three-round budget.
+            }
             waiting();
             for(int round=0;round<3;round++){
                 ct.ThrowIfCancellationRequested();
@@ -232,15 +251,22 @@ namespace Orbit
                 string candidate=sample();
                 ct.ThrowIfCancellationRequested();
                 if(candidate==null)return null;
-                if(candidate=="")continue;
-                if(!canWait())return "";
-                await delay(700,ct).ConfigureAwait(false);
-                ct.ThrowIfCancellationRequested();
-                if(!canWait())return "";
-                string confirmation=sample();
-                ct.ThrowIfCancellationRequested();
-                if(confirmation==null)return null;
-                if(confirmation==candidate&&canWait())return candidate;
+                // DHCP may replace the first address while it is being
+                // confirmed. Sample the replacement once more locally,
+                // instead of sleeping another 8/16 s or missing the last
+                // retry. A tunnel, lost authority or cancellation wins.
+                for(int read=0;read<2&&candidate!="";read++){
+                    if(!canWait())return "";
+                    await delay(700,ct).ConfigureAwait(false);
+                    ct.ThrowIfCancellationRequested();
+                    if(!canWait())return "";
+                    string confirmation=sample();
+                    ct.ThrowIfCancellationRequested();
+                    if(confirmation==null)return null;
+                    if(!canWait())return "";
+                    if(confirmation==candidate)return candidate;
+                    candidate=confirmation;
+                }
             }
             return "";
         }

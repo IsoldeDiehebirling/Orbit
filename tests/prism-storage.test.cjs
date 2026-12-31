@@ -24,11 +24,11 @@ const text=(p,s='.psv-status')=>part(p,s).innerText();
 const MiB=1024**2;
 const token=()=>(seed++).toString(16).padStart(32,'0');
 const row=(version,bytes,more={})=>({id:token(),version,bytes,current:false,verified:true,previous:false,canUninstall:true,reason:'',...more});
-const current=()=>row('6.9.10',94*MiB,{current:true,canUninstall:false,reason:'current'});
+const current=()=>row('7.1.9',94*MiB,{current:true,canUninstall:false,reason:'current'});
 const cache=(archived,staged)=>({archived,staged,archivedBytes:archived*46*MiB,stagedBytes:staged*47*MiB,
-  channels:['6.9.10','5.3.0'],unavailable:[],versions:archived>=2?['5.2.0','5.0.1']:archived||staged?['5.2.0']:[],
+  channels:['7.1.9','6.9.9','5.3.0'],unavailable:[],versions:archived>=2?['5.2.0','5.0.1']:archived||staged?['5.2.0']:[],
   count:archived+staged,bytes:(46*archived+47*staged)*MiB,skipped:0});
-const scan=(patch={})=>({current:'6.9.10',desktop:'current',snapshot:token(),expiresAt:Date.now()+300000,
+const scan=(patch={})=>({current:'7.1.9',desktop:'current',snapshot:token(),expiresAt:Date.now()+300000,
   versions:[current(),row('5.3.0',93*MiB,{previous:true}),row('5.2.0',91*MiB),row('5.0.1',90*MiB)],
   cache:cache(2,1),limited:false,...patch});
 const reply=async(p,fields)=>{const {action,requestId}=await latest(p);
@@ -78,7 +78,7 @@ async function lifecycle(b){
   await part(p,'.psv-details').press('Space');
   eq(await part(p,'.psv-details').getAttribute('aria-expanded'),'true','storage disclosure opens with keyboard');
   ok((await text(p,'.psv-package-scope')).includes('5.2.0、5.0.1'),'candidate versions visible before review');
-  ok((await text(p,'.psv-reserved')).includes('6.9.10、5.3.0'),'each channel head shown once');
+  ok((await text(p,'.psv-reserved')).includes('7.1.9、6.9.9、5.3.0'),'each channel head shown once');
   eq(await text(p,'#psv-policy code'),'%LOCALAPPDATA%\\Orbit5Shortcuts\\Previous','static backup location');
   eq(await part(p,'#psv-policy a,#psv-policy button').count(),0,'no link to native files');
   await fit(p,'disclosure');await capture(p,'storage-policy');
@@ -159,11 +159,18 @@ async function removal(b){
   await inspect(p,scan({current:'5.3.0',versions:[{...current(),version:'5.3.0'},row('5.2.1',92*MiB,{previous:true})],
     cache:{count:1,bytes:46*MiB,archived:1,staged:0,archivedBytes:46*MiB,stagedBytes:0,skipped:0}}));
   ok((await text(p,'.psv-app')).includes('5.3.0')&&await part(p,'.psv-cache button').isVisible(),'legacy scan without optional fields');
-  await inspect(p,scan({cache:{...cache(0,0),channels:['6.9.10'],unavailable:[5],skipped:2},limited:true}));
+  await inspect(p,scan({cache:{...cache(0,0),channels:['7.1.9'],unavailable:[5],skipped:2},limited:true}));
   ok((await text(p,'.psv-note')).includes('5 系列更新文件未能核实'),'indicate which generation was skipped');
   await press(p,'.psv-details');
   ok((await text(p,'.psv-package-scope')).includes('另有 2 项'),'excluded items counted separately');
-  ok((await text(p,'.psv-reserved')).includes('6.9.10')&&!(await text(p,'.psv-reserved')).includes('5.3.0'),'unused channel unverified');
+  ok((await text(p,'.psv-reserved')).includes('7.1.9')&&!(await text(p,'.psv-reserved')).includes('5.3.0'),'unused channel unverified');
+  await inspect(p,scan({cache:{...cache(0,0),channels:['10.0.0','6.9.10','5.3.0']},
+    versions:[row('10.0.0',0,{verified:false,canUninstall:false,reason:'newer'}),current(),row('6.9.10',92*MiB,{previous:true})]}));
+  ok((await text(p,'.psv-reason')).includes('较新版本'),'two-digit major stays read-only');
+  eq(await part(p,'.psv-row button').count(),0,'no removal of newer version or protected bridge');
+  await press(p,'.psv-details');
+  ok((await text(p,'.psv-reserved')).includes('10.0.0、6.9.10、5.3.0'),'future and bridge installers reserved');
+  await fit(p,'bridge and two-digit major');
   await inspect(p,scan({versions:[{...current(),verified:false,bytes:0,reason:'portable'}],cache:cache(0,0),desktop:'unknown'}));
   ok(!await part(p,'#psv-policy').isVisible(),'rescan resets disclosure');
   ok((await text(p,'.psv-app')).includes('便携版')&&!(await part(p,'.psv-bar').isVisible()),'portable size not fabricated');
@@ -181,13 +188,15 @@ async function race(b){
   ok((await text(p)).includes('其他操作')&&!(await text(p)).includes('sensitive'),'fixed error message');
   for(const bad of [scan({current:'<img onerror=alert(1)>'}),scan({cache:{...cache(1,0),bytes:-1}}),
     scan({desktopVersion:'5.1.0'}),scan({cache:{...cache(1,0),channels:['5.2.1','5.3.0']}}),
+    scan({cache:{...cache(1,0),channels:['10.0.0','7.1.9']}}),scan({cache:{...cache(1,0),channels:['10.0.0'],unavailable:[7]}}),
+    scan({cache:{...cache(1,0),channels:['010.0.0']}}),scan({cache:{...cache(1,0),channels:['65535.0.0']}}),
     scan({cache:{...cache(1,0),versions:['5.3.0']}}),scan({cache:{...cache(2,0),versions:['5.2.0','5.2.0']}}),
     scan({cache:{...cache(1,0),versions:['5.2.1\n']}}),scan({cache:{...cache(1,0),channels:['file://hidden.invalid']}}),
     scan({cache:{...cache(1,0),unavailable:['file://hidden.invalid']}}),scan({cache:{...cache(1,0),unavailable:[5]}}),
-    scan({cache:{...cache(1,0),channels:['6.9.10'],unavailable:[5]}}),scan({desktopVersion:'5.2.0'}),
-    scan({versions:[current(),row('6.9.10',91*MiB)]}),scan({versions:[current(),row('5.65535.0',91*MiB)]}),
+    scan({cache:{...cache(1,0),channels:['7.1.9'],unavailable:[5]}}),scan({desktopVersion:'5.2.0'}),
+    scan({versions:[current(),row('8.0.0',91*MiB)]}),scan({versions:[current(),row('5.65535.0',91*MiB)]}),
     scan({versions:[current(),row('5.002.0',91*MiB)]}),scan({versions:[current(),row('4.3.0',91*MiB)]}),
-    scan({versions:[current(),row('7.0.0',91*MiB)]}),scan({versions:[current(),row('5.2.1',91*MiB,{verified:false})]}),
+    scan({versions:[current(),row('7.1.9',91*MiB)]}),scan({versions:[current(),row('5.2.1',91*MiB,{verified:false})]}),
     scan({snapshot:'not-a-token'}),scan({expiresAt:42})]){
     await press(p,'.psv-refresh');await reply(p,{data:bad});
     eq(await part(p,'.psv-action').count(),0,'malformed or expired snapshot cannot be submitted');

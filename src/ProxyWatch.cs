@@ -92,7 +92,9 @@ namespace Orbit
                         // the host's transacted compare-and-set writes Windows.
                         if(stillAllowed==null || !stillAllowed() || Read()!=WatchSignal.Disabled)return false;
                         lease.CheckRecord(record,sealedCopy);
-                        if(!stillAllowed())return false;
+                        // The last controller callback may overlap a WinINet
+                        // refresh or replacement of the recovery journal.
+                        if(!stillAllowed() || Read()!=WatchSignal.Disabled)return false;
                         used=true;
                         lease.host.Exchange(disabled,record.After);
                         lease.host.Notify();
@@ -172,10 +174,8 @@ namespace Orbit
                 GuardTunForProxy();
                 var permit=lease.PrepareWatch(s.Port);
                 if(permit==null)throw new FormatException(changed);
-                const string prompt="为本次接管开启单次守护？\n\n星轨约每 15 秒检查一次。如果只有 Windows 手动代理开关被关闭，"
-                    +"将先核对原地址、例外、备份和本机端口，条件一致时自动重新打开一次，随后停止守护。"
-                    +"\n\n从 Windows 设置手动关闭也可能触发一次恢复。需要停用时，请先在星轨关闭守护或直接结束接管。"
-                    +"\n\n切换内核或退出后失效。其他代理、自动配置、策略或活动隧道发生冲突时不会抢回。";
+                const string prompt="为本次连接开启单次守护？\n\n星轨约每 15 秒检查一次。即使你从 Windows 手动关闭代理，星轨也可能自动重新打开一次。"
+                    +"其他代理接管时不会抢回。\n\n要停用代理，请先关闭守护或在星轨结束接管。";
                 if(!allow(prompt)){
                     Result("proxyWatch",true,"已取消，未开启代理守护。",id,request);
                     return;

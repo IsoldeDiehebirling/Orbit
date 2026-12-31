@@ -156,7 +156,7 @@ namespace OrbitSetup
                 string target=Package.Target;
                 if(!String.Equals(self.Location,Path.Combine(target,Package.Helper),StringComparison.OrdinalIgnoreCase))return 2;
                 var before=WindowsLogin.Capture();
-                if(MessageBox.Show("要从这台电脑卸载星轨 "+Package.Version+" 吗？\n\n将保留个人设置、订阅和其他版本，仅移除本版入口与登录启动项。\n如果本次升级替换了 6.9.9、6.8.9 或 6.7.10 的桌面入口，核验通过后将恢复原入口。\n如已安装按需 TUN 服务，可在 Windows「已安装的应用」中单独卸载。",Title,
+                if(MessageBox.Show("要从这台电脑卸载星轨 "+Package.Version+" 吗？\n\n将保留个人设置、订阅和其他版本，仅移除本版入口与登录启动项。\n如果本次升级替换了旧版桌面入口，核验通过后将恢复原入口。\n如已安装按需 TUN 服务，可在 Windows「已安装的应用」中单独卸载。",Title,
                     MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return 1;
                 if(Running()){
                     MessageBox.Show("请先从系统托盘退出星轨 "+Package.Version+"，再重新卸载。",Title,MessageBoxButtons.OK,MessageBoxIcon.Information);

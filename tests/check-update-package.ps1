@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$ReleaseDir,
-    [string]$ChannelDir=(Join-Path $env:LOCALAPPDATA 'Orbit5Updates\stable6')
+    [string]$ChannelDir=(Join-Path $env:LOCALAPPDATA 'Orbit5Updates\stable7')
 )
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent

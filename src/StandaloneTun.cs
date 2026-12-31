@@ -384,6 +384,9 @@ namespace Orbit
             if (!Live(s) || s.Epoch!=Get(msg,"epoch",-1) || s.ProfileId!=S(msg,"id"))
                 throw new FormatException("当前内核已变化，请确认后重新操作。");
 #if ORBIT_TUN_NATIVE
+#if ORBIT_COMPAT && ORBIT_MIHOMO
+            if(enable && s.Native!=null && s.Native.UsesMihomo)throw new FormatException("Mihomo 预览仅支持 TCP。请先切换到星轨原生再使用 TUN。");
+#endif
             if(s.Native==null || (enable&&!NativeTunProcess.Installed))throw new FormatException("星轨 TUN 组件缺失，请检查安装目录。");
 #if ORBIT_LAN
             if(enable&&s.Native.CurrentLan!=null)
@@ -456,24 +459,21 @@ namespace Orbit
                     throw new FormatException("当前出口为 Wi-Fi Direct。请在“网络与规则”中打开 IPv6，保存并应用最新设置后再开启双栈 TUN。");
 #endif
                 string prompt=enable
-                    ? "开启 TUN？\n\n首次使用可能安装 Wintun 驱动，驱动可能保留。将创建临时虚拟网卡，设置路由和网卡 DNS。"
-                        +"这会影响这台电脑上其他程序的网络，现有连接可能中断。\n\n"
-                        +(s.Applied.IPv6?"包含 IPv4 和 IPv6。":"仅覆盖 IPv4，IPv6 连接可能继续直连。")
-                        +"\n双栈支持经核实的 Microsoft Wi-Fi Direct 出口。开启前会核对上游网卡、路由和加密 DNS。"
+                    ? "开启 TUN？\n\n星轨将通过临时网卡接管整机"
+                        +(s.Applied.IPv6?" IPv4 和 IPv6 路由及网卡 DNS。":" IPv4 路由及网卡 DNS，IPv6 可能继续直连。")
+                        +"其他应用可能断线。关闭 TUN、停止内核或退出时将尝试恢复。\n\n首次使用可能安装并保留 Wintun 驱动。"
 #if ORBIT_TUN_NATIVE
-                        +(options.Mode=="global"?"全局模式下，会先经当前出口向 Cloudflare（1.1.1.1）发起一次 TLS 连接，失败则不接管路由。":"")
+                        +(options.Mode=="global"?"将先通过当前出口测试 Cloudflare（1.1.1.1）的 TLS 连接，失败则不接管。":"")
 #endif
-                        +"\n\n关闭 TUN、停止内核或退出时会请求撤销临时更改。"
-                    : "关闭本次 TUN？\n\n虚拟网卡上的连接可能中断。星轨的本机代理端口将继续运行。";
+                    : "关闭 TUN？\n\n虚拟网卡上的连接可能中断。本机代理端口会继续运行。";
 #if ORBIT_TUN_NATIVE
-                if(trial)prompt="运行一次全局双栈 TUN 自检？\n\n将先用当前固定线路向 Cloudflare 发起 HTTPS 预检。"
-                    +"通过后临时接管此电脑的 IPv4 和 IPv6 路由及网卡 DNS，分别进行 HTTPS 和 NTP 时间查询，验证 TCP 与 UDP。不会调整系统时钟。"
-                    +(keep?"\n\n保留当前星轨系统代理，探测通过本次虚拟网卡发送。完成后核对代理设置，如有变化请手动检查。":"")
-                    +"\n\n路由激活后最多测试 8 秒，随后自动请求关闭并核对路由和 DNS。准备和恢复需要额外时间。"
-                    +"现有连接可能中断，首次使用可能安装并保留 Wintun 驱动。";
+                if(trial)prompt="运行双栈 TUN 自检？\n\n当前线路通过 Cloudflare HTTPS 预检后，星轨将临时接管整机 IPv4、IPv6 路由和网卡 DNS。"
+                    +"现有连接可能中断，首次使用可能安装并保留 Wintun 驱动。"
+                    +(keep?"\n\n保留并复核星轨系统代理，测试走虚拟网卡。":"")
+                    +"\n\nHTTPS 和 NTP 测试最多 8 秒，不改系统时间。随后自动请求关闭并复核路由和 DNS，准备和恢复需额外时间。";
                 if(enable&&TunBroker)prompt+=ServiceGranted?
-                    "\n\n本次将调用已安装的星轨按需服务。服务只为本次操作运行，关闭网卡后退出。取消后不会开启 TUN。":
-                    "\n\nWindows 将请求管理员确认，仅为本次 TUN 启动网卡组件。取消后不会开启 TUN。";
+                    "\n\n星轨服务仅在本次使用网卡时运行。":
+                    "\n\nWindows 将请求管理员确认，仅用于本次启动网卡组件。";
 #endif
                 if (!allow(prompt)) {
                     Result("tun",false,"已取消，TUN 设置未更改。",id,number);
