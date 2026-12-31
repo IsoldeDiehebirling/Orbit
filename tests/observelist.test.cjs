@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const {chromium}=require('../build/qa/node_modules/playwright-core');
 const root=path.resolve(__dirname,'..'),output=path.join(root,'build','board331'),web=path.join(root,'web');
 fs.mkdirSync(output,{recursive:true});
-let html=fs.readFileSync(path.join(web,'index.html'),'utf8').split('</defs></svg>')[0]+'</defs></svg>';
+let html=fs.readFileSync(path.join(web,'index.html'),'utf8').split('</defs></svg>')[0].replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'')+'</defs></svg>';
 if(!html.includes('observelist.css'))html=html.replace('</head>','<link rel="stylesheet" href="observelist.css"></head>');
 html+='<div id="shell" style="display:grid;grid-template-rows:1fr;place-items:center"><div id="pane" style="background:var(--surface);width:394px;height:608px"></div></div><script src="observelist.js"></script></body></html>';
 const issues=[];

@@ -61,7 +61,7 @@ const {launch,open,click,connectionOption,assert}=require('./prism-host.cjs');
     await p.locator('.pm-window[data-layout="center"] .pm-world[data-ready="1"]').waitFor();
     await layout(false);await toggle(true);await click(p,'theme');
     await p.locator('body[data-prism-theme="dark"]').waitFor();
-    for(const [width,height,split] of [[1050,600,true],[1049,600,false],[1050,599,false],[390,705,false],[1463,914,true]]){
+    for(const [width,height,split] of [[1050,600,true],[1049,600,true],[930,640,true],[920,600,true],[919,600,false],[1050,599,false],[390,705,false],[1463,914,true]]){
       await p.setViewportSize({width,height});await layout(split);
       if(width===390){
         await p.locator('.pm-showbar').click();
@@ -94,6 +94,6 @@ const {launch,open,click,connectionOption,assert}=require('./prism-host.cjs');
       assert.ok(await title.evaluate(el=>el.clientWidth>0&&el.scrollWidth<=el.clientWidth+1),'city and suffix should be readable at '+width);
     }
     assert.deepEqual(p.errors,[]);
-    console.log('PASS overview: route, diagnosis, destination, keyboard, preferences, reload, theme, 5 sizes and drawer');
+    console.log('PASS overview: route, diagnosis, destination, keyboard, preferences, reload, theme, 8 sizes and drawer');
   }finally{await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

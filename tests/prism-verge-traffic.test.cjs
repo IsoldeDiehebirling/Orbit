@@ -223,7 +223,7 @@ async function exercise(browser,width,height,dark){
     assert.equal(await at.innerText(),'近 1 小时实测');
     await navigate('home');
     await p.evaluate(()=>{qa.tick(1000);qa.traffic(0,0);qa.update()});
-    await p.waitForFunction(()=>document.querySelector('.pm-meter .pm-val b').textContent==='0');
+    await p.waitForFunction(()=>document.querySelector('.pm-stats .pm-meter .pm-val b').textContent==='0');
     assert.deepEqual(p.errors,[]);
     console.log('PASS activity',width,height,dark?'dark':'light','120 moves per window ms',performance);
   }catch(error){await shot('failure');throw error}

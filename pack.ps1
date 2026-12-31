@@ -6,7 +6,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $utf8=[Text.UTF8Encoding]::new($false)
 $root=$PSScriptRoot
 $sourceList=Join-Path $root 'release.files.txt'
-if((Get-FileHash -LiteralPath $sourceList).Hash -ne '9D618E939AB381F8F2B679A56CF5C9B31AC9FE28B211AF1C6C0541D948C38C16'){
+if((Get-FileHash -LiteralPath $sourceList).Hash -ne '4703EC419C0AC774C78BE7151908F28160DD718B52A91BDDEE08BA819C0F5566'){
     throw 'The source list changed. Review all entries before updating its digest.'
 }
 $files=[IO.File]::ReadAllLines($sourceList)
@@ -25,7 +25,7 @@ foreach ($relativePath in $externalInputs.Keys) {
 }
 $verifiedCompat=Resolve-OrbitCompatArchive -Archive $CompatArchive -Fetch:$FetchCompat
 if($PublishUpdate){throw '本地验收包不自动发布到正式更新渠道。'}
-$name='Orbit-7.6.9'
+$name='Orbit-7.7.9'
 $stamp=(Get-Date -Format 'yyyyMMdd-HHmmss')
 $destination=Join-Path $root "release\$stamp"
 $work=Join-Path $root ('build\r'+[Guid]::NewGuid().ToString('N').Substring(0,8))
@@ -109,7 +109,8 @@ $built=& (Join-Path $work 'build.ps1') -OutputPath 'build\bin' -CompatArchive $v
 $bin=Join-Path $work 'build\bin'
 if($built -ne (Join-Path $bin 'Orbit5.exe')){throw "Missing output $built"}
 $portable=@(Get-ChildItem -LiteralPath $bin -File -Recurse -Force |ForEach-Object {[IO.Path]::GetRelativePath($bin,$_.FullName).Replace('\','/')})
-foreach($required in 'Orbit5.exe','Orbit5.exe.config','tun/Orbit.Tun.exe','quic/Orbit.Quic.dll','web/index.html','web/trace4.js','web/vault4.js','geo/geoip.dat','geo/geosite.dat','星轨7.6使用指南.md','web/prism-engine.css','web/prism-engine.js','docs/legacy4/星轨使用指南.md','docs/legacy4/星轨版本说明.md','docs/legacy4/机场监控.md','docs/legacy4/功能对照.md','geo-data.md','web/prism-app.js','web/prism-update.js','web/prism-update.css','web/prism-independence.js','web/prism-independence.css','web/prism-linecheck.js','web/prism-linecheck.css','web/prism-art.js','web/prism-catalog.js','web/prism-core.css','web/prism-globe.css','web/prism-globe.js','web/prism-icons.js','web/prism-privacy.css','web/prism-privacy.js','web/prism-verge-traffic.js','web/prism-network.js','web/prism-verge-filter.js','web/prism-routes.js','web/prism-tools.css','web/prism.css',
+foreach($required in 'web/prism-design77.js','web/prism-design77.css','web/prism-world77.css','web/prism-stats77.js','web/prism-stats77.css','web/prism-cities77.js','web/prism-cities77.css','web/prism-polish77.css',
+    'web/prism-genesis.js','web/prism-genesis.css','web/genesis/midnight.mp4','web/genesis/midnight.jpg','web/genesis/dawn.mp4','web/genesis/dawn.jpg','web/genesis/aurora.mp4','web/genesis/aurora.jpg','Orbit5.exe','Orbit5.exe.config','tun/Orbit.Tun.exe','quic/Orbit.Quic.dll','web/index.html','web/trace4.js','web/vault4.js','geo/geoip.dat','geo/geosite.dat','星轨7.7使用指南.md','星轨7.7.9.md','web/prism-engine.css','web/prism-engine.js','docs/legacy4/星轨使用指南.md','docs/legacy4/星轨版本说明.md','docs/legacy4/机场监控.md','docs/legacy4/功能对照.md','geo-data.md','web/prism-app.js','web/prism-update.js','web/prism-update.css','web/prism-independence.js','web/prism-independence.css','web/prism-linecheck.js','web/prism-linecheck.css','web/prism-art.js','web/prism-catalog.js','web/prism-core.css','web/prism-globe.css','web/prism-globe.js','web/prism-icons.js','web/prism-privacy.css','web/prism-privacy.js','web/prism-verge-traffic.js','web/prism-network.js','web/prism-verge-filter.js','web/prism-routes.js','web/prism-tools.css','web/prism.css',
     'web/prism-center.js','web/prism-center.css','web/prism-storage.js','web/prism-storage.css','web/prism-diagnostics.js',
     'web/prism-ruleedit.js','web/prism-ruleedit.css',
     'web/prism-rulelab.js','web/prism-rulelab.css',

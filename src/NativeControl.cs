@@ -95,7 +95,7 @@ namespace Orbit
             try {
                 if(method=="GET"&&u.Query=="") {
                     switch(path) {
-                        case "/version":return Reply(200,new {version="7.6.9",name="Orbit"});
+                        case "/version":return Reply(200,new {version="7.7.9",name="Orbit"});
                         case "/configs":
                             string current;lock(gate)current=mode;
                             return Reply(200,new Map{{"mixed-port",port},{"allow-lan",false},{"mode",current},{"tun",new {enable=false}}});

@@ -6,9 +6,14 @@ fs.mkdirSync(qa,{recursive:true});
 async function launch(){return chromium.launch({headless:true,executablePath:process.env.BROWSER_EXE||'C:/Program Files/Google/Chrome/Application/chrome.exe',args:['--disable-background-networking','--disable-component-update','--no-first-run','--disable-default-apps','--no-default-browser-check','--enable-unsafe-swiftshader','--force-color-profile=srgb','--disable-features=OptimizationHints,OptimizationHintsFetching,MediaRouter,Translate','--hide-scrollbars']})}
 function host(opts){
   let t=Date.now(),gen=1,hidden=false,epoch=1;
+  if(opts.genesis){
+    window.__orbitGenesisBoot=true;
+    if(opts.genesis!=='default')localStorage.setItem('orbit.genesis.style.1',opts.genesis);
+    if(opts.failedVideo)HTMLMediaElement.prototype.play=()=>Promise.reject(new Error('unsupported media'));
+  }
   const raw=Date.now,base=raw();Date.now=()=>t+(opts.freeze?0:raw()-base);
   if(!opts.first)localStorage.setItem('orbit.origin.v1',JSON.stringify({name:'青岛',lon:120.384,lat:36.067}));
-  localStorage.setItem('orbit.prefs.v1',JSON.stringify({locate:!opts.unlocated,autoMeasure:false,grid:false}));
+  localStorage.setItem('orbit.prefs.v1',JSON.stringify({locate:!opts.unlocated,autoMeasure:false,grid:false,...(opts.prefs||{})}));
   if(opts.dark||opts.details)localStorage.setItem('orbit.prism.preferences.5',JSON.stringify({theme:opts.dark?'dark':'light',details:!!opts.details}));
   const calls=[],handlers=[],send=data=>handlers.forEach(cb=>cb({data:structuredClone(data)})),protocols=['VLESS','VLESS','Trojan','VLESS','Shadowsocks','VMess','Hysteria2','TUIC'];
   const areas=[['US','美国 03','Los Angeles',34.05223,-118.24368,128],['HK','香港 01','Hong Kong',22.3,114.17,32],['JP','日本 02','Tokyo',35.68,139.74,57],['SG','新加坡 01','Singapore',1.29,103.83,74],['FR','法国 02','Paris',48.86,2.32,173],['DE','德国 03','Berlin',52.52,13.405,192],['JP','东京 07','Tokyo',35.68,139.74,65],['US','西雅图 02','Seattle',47.6,-122.3,126]];
@@ -27,12 +32,12 @@ function host(opts){
     tun:{phase:'off',admin:false,integrated:true},network:{dns:'system',port:0,ipv6:false,rules:''},applied:{dns:'system'},
     canImportOrbit4:opts.state==='migrate',libraryClosed:opts.state==='locked',parallel:opts.state==='parallel',runtimeMissing:opts.state==='missing'};
   function update(){s.sequence++;send({type:'clientState',state:s})}
-  function state(){send({type:'windowState',hidden,maximized:false,fullscreen:false,lowMemory:false})}
+  function state(){send({type:'windowState',hidden,maximized:false,fullscreen:false,lowMemory:false,genesis:!!opts.genesis&&!opts.skipLaunch})}
   function snap(){
     if(!s.running)return;
     const rr=rows[+s.profileId.slice(-1)],r=rr.find(n=>n.name===s.selected)||rr[0],Node=r.name;
     const Regions=Array.from(new Set(rr.slice(0,8).map(r=>r.code))).map(Code=>({Code,Error:'',Nodes:rr.slice(0,8).filter(n=>n.code===Code).map(n=>({Name:n.name,Selected:n===r,Delay:n.delay,CanSelect:true,At:'/Date('+t+')/'}))}));
-    const data={Node,GlobalSelection:Node,Mode:s.mode,Error:'',Version:'7.6.9',MixedPort:17897,Regions,Tun:false,ActiveDelay:r.delay};
+    const data={Node,GlobalSelection:Node,Mode:s.mode,Error:'',Version:'7.7.9',MixedPort:17897,Regions,Tun:false,ActiveDelay:r.delay};
     send({type:'snapshot',epoch:s.epoch,generation:++gen,port:17897,enabled:true,route:{Kind:'Local',Port:17897},data});
     send({type:'probe',generation:gen,probe:{Port:17897,Status:'Up',Detail:'正常',Milliseconds:100}});
     if(!opts.unlocated)send({type:'exit',generation:gen,result:{Valid:true,City:r.city,Lat:r.lat,Lon:r.lon,Country:r.code}});
@@ -79,7 +84,7 @@ async function open(b,opts={}){
  p.on('console',m=>{if(m.type()==='error'){const t=m.text().slice(0,600);if(errors.length<4)console.error(t);errors.push(t)}});
  await p.route('**/*',r=>{
    const u=new URL(r.request().url());
-   if(u.origin!=='https://orbit.local'||!/^\/(earth\/)?[a-z0-9_-]+\.(css|jpe?g|html|js|png|svg)$/.test(u.pathname)){errors.push('Unexpected URL '+u);return r.abort()}
+   if(u.origin!=='https://orbit.local'||!/^\/(?:(?:earth\/)?[a-z0-9_-]+\.(?:css|jpe?g|html|js|png|svg)|genesis\/(?:midnight|dawn|aurora)\.(?:jpg|mp4))$/.test(u.pathname)){errors.push('Unexpected URL '+u);return r.abort()}
    const file=path.join(u.pathname.startsWith('/earth/')&&!process.env.ORBIT_WEB?path.join(root,'assets'):web,u.pathname);
    if(!fs.existsSync(file)){errors.push('Missing '+file);return r.abort()}
    return r.fulfill({path:file});

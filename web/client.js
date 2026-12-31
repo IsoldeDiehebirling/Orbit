@@ -451,6 +451,8 @@ const OrbitClient = (() => {
               }
             }
           }
+          const switched=m.ok&&m.action==='pick'&&this.dialog.open&&this.inFlight==='pick'&&
+            this.callback?.action==='pick'&&this.callback.fields?.confirmed?this.callback.fields:null;
           if(this.dialog.open&&this.inFlight===m.action){
             const next=m.ok&&m.action==='archiveProxy'?this.callback?.afterArchive:null;
             this.inFlight='';
@@ -468,7 +470,11 @@ const OrbitClient = (() => {
               this.review=null;$('clAccept').disabled=true;
             }
           }
-          this.record(m.message);if(!this.dialog.open&&m.action!=='scheduled')this.notify(m.message,m.ok?'ok':'error');
+          this.record(m.message);
+          if(!this.dialog.open&&m.action!=='scheduled'){
+            const undo=switched&&this.pickUndo?.(switched,m);
+            if(undo)this.notify(m.message,'ok',undo);else this.notify(m.message,m.ok?'ok':'error');
+          }
           if(!m.ok&&m.action!=='pick')this.banner(m.message,true);
           return true;
         case 'clientNodes':

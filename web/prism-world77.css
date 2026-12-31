@@ -1,0 +1,80 @@
+/* 星轨 7.7.9 · 地球与航线。The glow's origin is fixed to the sphere, never to a route. */
+#o5prism.prism5 .pm-window .pm-overview .pm-world,
+.prism5 .pm-world {
+ --pm-line:light-dark(#f3ffff,#e0ffff);
+ --pm-start:light-dark(#00b68b,#53f2cb);
+ --pm-end:light-dark(#1788ed,#82d8ff);
+ --pm-route-halo:light-dark(#0472fc88,#2fc4ffaa);
+ --pm-route-streak:#fff;
+ --pm-plane:#fff;
+ --pm-tip:#fff;
+ --pm-underside:#edfcff;
+ --pm-glow:light-dark(#006ce658,#2a8ff15c);
+ --pg5-chip-shadow:0 4px 16px light-dark(#12427c28,#02142f35),0 0 0 1px #ffffff1c;
+ overflow:visible;
+ &::before,&::after,& .pm-aura::before,& .pm-shadow,& .pm-lens::before{display:none!important}
+ & svg.pm-orbits77 {
+  position:absolute;left:50%;top:50%;width:var(--pm-sphere);height:var(--pm-sphere);
+  transform:translate(-50%,-50%);z-index:-1;pointer-events:none;overflow:visible;
+  color:light-dark(#4c99ed,#75bbff);fill:none;stroke:none;stroke-width:1;
+ }
+ & .pm-satellite77 {fill:light-dark(#3386e8,#a3d7ff);filter:drop-shadow(0 0 4px #1c92ff)}
+ & .pm-aura {
+   top:50%;left:50%;inset-inline-end:auto;bottom:auto;transform:translate(-50%,-50%);
+   width:calc(1.42 * var(--pm-sphere));height:calc(1.42 * var(--pm-sphere));
+   background:radial-gradient(closest-side,light-dark(#8fc3ff33,#186bff44) 15%,light-dark(#50aaff2c,#1883ff24) 69%,#1264ee0d 82%,transparent);
+ }
+ & .pm-orb {
+   box-shadow:0 0 1.8px .65px light-dark(#93bafa9e,#8ecaff99),0 0 7px light-dark(#66b7ff51,#3892ffad),0 0 24px light-dark(#307cee27,#185bee7a),-5px -8px 59px light-dark(#326cff19,#326cff39),4px 22px 55px light-dark(#16468f32,#020d3155);
+ }
+ & .pm-lens {
+   box-shadow:inset 0 0 0 .75px light-dark(#e9ffffbb,#cdeaff87);
+   background:none;
+ }
+ & .pm-lens::after {
+   content:'';display:block;position:absolute;inset:-21%;pointer-events:none;
+   background:radial-gradient(circle at 30.5% 20.65%,#d1fcffc9 0%,#88deff8e 1.6%,#358bff44 5.7%,#1154f514 11%,transparent 17%);
+   opacity:.86;
+ }
+ & .pm-track{isolation:isolate}
+ & .pm-path{filter:drop-shadow(0 1px 3px light-dark(#0069ff85,#0084ff75))}
+ & .pm-route-base {stroke-width:6px;filter:blur(2.1px)}
+ & .pm-route-main{stroke-width:2.55px}
+ & .pm-plane{filter:drop-shadow(0 2px 4px #0852bc)}
+ & .pm-plane path{stroke-width:1px}
+ & .pm-stem{stroke:light-dark(#1167bf80,#cceeff99);stroke-width:1px}
+ & .pm-place, &.pm-world[data-tags] .pm-place{
+  min-height:32px;padding:6px 11px;gap:7px;border:1px solid light-dark(#fff9,#bde0ff30);
+  font-size:clamp(12px,1.04vw,17px);line-height:1.38;border-radius:10px;
+  background:light-dark(#ffffffed,#0b1e39de);
+  color:light-dark(#122c55,#f6faff);
+  box-shadow:var(--pg5-chip-shadow);backdrop-filter:blur(12px) saturate(1.15);
+  transform-origin:center;transition:transform .21s var(--pg5-ease),background-color .21s,box-shadow .21s;
+ }
+ & .pm-place::before{
+  content:"";display:block;flex:none;width:6px;height:6px;border-radius:50%;
+  background:var(--pm-dot);box-shadow:0 0 7px var(--pm-dot);
+ }
+ & .pm-place:enabled:hover {background:light-dark(white,#15365aff);box-shadow:0 6px 15px #06162c2e,0 0 0 1px color-mix(in srgb,var(--pm-dot) 50%,transparent)}
+ & .pm-place b {font-weight:570;letter-spacing:0}
+ & .pm-place .pm-place-badge,& .pm-place .pm-tag-sign{display:none!important}
+ & .pm-pin{
+  width:19px;height:19px;border:1.25px solid var(--pm-dot);
+  background:radial-gradient(circle at center,white 0 29%,var(--pm-dot) 35% 41%,transparent 49%),color-mix(in srgb,var(--pm-dot) 28%,transparent);
+  box-shadow:0 0 0 5px color-mix(in srgb,var(--pm-dot) 20%,transparent),0 0 12px var(--pm-dot);
+ }
+ & .pm-pin.pm-shared {background:linear-gradient(135deg,var(--pm-start) 47%,var(--pm-end) 52%);border-color:white}
+ &[data-globe-active="0"] .pm-end{--pm-dot:light-dark(#527193,#abc9e9)}
+ &[data-globe-active="0"] .pm-pin.pm-end {box-shadow:0 0 0 4px #92bfdf38;background:radial-gradient(circle,light-dark(#527193,#abc9e9) 0 31%,transparent 36%),light-dark(#eff8ff,#0a2540)}
+ & .pm-center {background:light-dark(#fffe,#0c203fcc);color:light-dark(#1371c9,#92d8ff)}
+ & .pm-center:hover:enabled{color:light-dark(#1369b9,white)}
+ &[data-globe-steady="1"][data-tags] .pm-place {transition:none}
+ & :is(canvas,button):focus-visible{outline:2px solid light-dark(#0074e9,#b8edff);outline-offset:4px}
+}
+#o5prism.prism5[data-simple="1"] .pm-window .pm-overview .pm-world .pm-tag-copy small {display:none}
+@media(prefers-reduced-motion:reduce){
+ #o5prism.prism5 .pm-window .pm-overview .pm-world[data-tags] .pm-place {transition:none}
+}
+@media(forced-colors:active){
+ #o5prism.prism5 .pm-window .pm-overview .pm-world[data-tags] .pm-place{color:CanvasText;background:Canvas;border:1px solid CanvasText}
+}

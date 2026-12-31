@@ -304,7 +304,7 @@ namespace Orbit
                 applied=(object)null,route=new string[0],choices=new object[0],pinsSupported=false,
                 qualityScoped=false,runtimeMissing=true,testing=false,libraryClosed=false,busy=false,
                 operation="",profileId="",preferred="",selected="",port=0,pending=false,uncertain=false,
-                automatic=false,changedProfile=false,balanced=false,version="7.6.9",canImportOrbit4=false,
+                automatic=false,changedProfile=false,balanced=false,version="7.7.9",canImportOrbit4=false,
                 fault="另一版本的星轨正在运行。当前窗口仅供查看。要使用配置或连接，请先从托盘退出另一版本，再重新打开星轨 7。"
             }};
         }
@@ -730,7 +730,7 @@ namespace Orbit
 
     internal sealed partial class OrbitWindow : Form
     {
-        internal const string Caption = "ORBIT 7 · 星轨 7.6.9 · 澄境";
+        internal const string Caption = "ORBIT 7 · 星轨 7.7.9 · 澄境";
         private const string Host = "orbit.local";
         // A fresh entry point per release, with the same origin for stored preferences.
         private static readonly string Page = "https://orbit.local/index.html?v=" +
@@ -764,6 +764,7 @@ namespace Orbit
 #endif
         private readonly bool login;
         private bool parked;
+        private bool openingViewUsed, genesisPending;
         private long parkAt;
         private int parkToken;
         private bool parkProfiles;
@@ -911,7 +912,7 @@ namespace Orbit
                 // The viewer never offers engine, clipboard or proxy actions.
                 foreach (ToolStripItem item in menu.Items)
                     if (item!=trayStatus && item.Text!="显示星轨" && item.Text!="退出") item.Available=false;
-                trayStatus.Text="星轨 7.6.9 · 并行只读";
+                trayStatus.Text="星轨 7.7.9 · 并行只读";
             }
             menu.Opening += delegate { RefreshTray(); };
             // Native menus can outlive a parked WebView. Release expanded
@@ -1018,7 +1019,7 @@ namespace Orbit
         private void RefreshTray()
         {
             if (parallel) {
-                trayStatus.Text=parked ? "星轨 7.6.9 · 休眠中" : "星轨 7.6.9 · 并行只读";
+                trayStatus.Text=parked ? "星轨 7.7.9 · 休眠中" : "星轨 7.7.9 · 并行只读";
                 return;
             }
             bool ready = (isReady || parked) && !closing && controller != null;
@@ -1582,9 +1583,27 @@ namespace Orbit
                         if (observer != null) { observer.Dispose(); observer = null; }
                     }
                 };
+                // Reserve the first paint for a local poster only on foreground launch.
+                // The existing ready/ResumeLast path never waits for the media.
+                string genesisScript=null;
+                bool first=!openingViewUsed;
+                openingViewUsed=true;
+                if(first && !test && !parallel && capture==null && !returningForTun && !trayWake.Pending &&
+                   Visible && WindowState!=FormWindowState.Minimized && !(login && desktop!=null && desktop.StartMinimized)){
+                    try {
+                        genesisScript=await core.AddScriptToExecuteOnDocumentCreatedAsync("window.__orbitGenesisBoot=true;");
+                        if(closing || instance!=view)return;
+                        genesisPending=true;
+                    } catch(Exception) { genesisPending=false; }
+                }
+                if(closing || instance!=view)return;
                 core.NavigationCompleted += delegate(object s, CoreWebView2NavigationCompletedEventArgs a)
                 {
                     if (closing || instance!=view) return;
+                    if(genesisScript!=null){
+                        try { core.RemoveScriptToExecuteOnDocumentCreated(genesisScript); } catch(Exception) { }
+                        genesisScript=null;
+                    }
                     if (!a.IsSuccess && !isReady) { Fail("本地界面加载失败。"); return; }
                     if (a.IsSuccess && ActiveForm == this && !view.ContainsFocus) view.Focus();
                     if (a.IsSuccess && capture != null && !capturing) CaptureAsync();
@@ -2476,7 +2495,9 @@ namespace Orbit
             if (!sleep) WakeIdle();
             if (sleep && idle.Accepted) return;
             int token=sleep ? idle.Offer() : 0;
-            EnqueuePageMessage(new { type = "windowState", maximized = !fullscreen && lastMaximized,
+            bool genesis=genesisPending && !hidden && !fullscreen && !trayWake.Pending && !closing && !exitPending;
+            genesisPending=false;
+            EnqueuePageMessage(new { type = "windowState", maximized = !fullscreen && lastMaximized, genesis=genesis,
 #if ORBIT_NATIVE
 #if ORBIT_PREVIEW
                 appUpdates=false,storage=AppUpdatesAvailable,

@@ -5,7 +5,7 @@ const {chromium}=require('../build/qa/node_modules/playwright-core');
 const root=path.resolve(__dirname,'..'),out=path.join(root,'build','observerui340');
 fs.mkdirSync(out,{recursive:true});
 const scripts=['motion','geo','cities','regions','places','render','duet','earth','traffic','constellation','chronicle','pulse','studio','observelist','watchmap','observer'];
-let html=fs.readFileSync(path.join(root,'web','index.html'),'utf8').split('<script')[0];
+let html=fs.readFileSync(path.join(root,'web','index.html'),'utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').split('</body>')[0];
 html=html.replace(/<link rel="stylesheet" href="([a-z][a-z0-9_-]*\.css)[^"]*">/g,
   (tag,file)=>fs.existsSync(path.join(root,'web',file))?tag:'');
 if(!html.includes('observer.css'))html=html.replace('</head>','<link rel="stylesheet" href="observer.css"></head>');

@@ -14,7 +14,7 @@ const {launch,open,click,assert}=require('./prism-host.cjs');
       window.dispatchEvent(new Event('blur'));
       const interrupted=count();
       sample(8);
-      const live=document.querySelector('.pm-meter .pm-val b').textContent,unfocused=count();
+      const live=document.querySelector('.pm-stats .pm-meter .pm-val b').textContent,unfocused=count();
       window.dispatchEvent(new Event('focus'));sample(4);
       return {animated,interrupted,live,unfocused,resumed:count()};
     });

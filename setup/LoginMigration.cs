@@ -40,6 +40,9 @@ namespace OrbitSetup
         internal const string Release530="FBEC6FDE067114C385299C718637896AAFC66BE30151B032D16A068591F9947F";
 
         internal const string Release630="D1831D858E201D5E425A62318551D91A1430285A71E92E6CC0650DF809F36E31";
+        internal const string Release7611="5DCAD25BF8CEB85EE5C0BF31C01C3947A64360246A2ECD078B6CE2E5BDD8593F";
+        internal const string Release7610="8F8688BBEE5459A718DB2796249E1D9F704C3494D82B4BAC87125E678D780138";
+        internal const string Release769="E842F167501BBAA714F8219C8216177FDD0C9201A8D6B70D92DBFD2B8AE729FE";
         internal const string Release760="3B1275DE5AA4B1420C721436507ECCCB71AA5C8B02B9B8D46B8E61B651645536";
         internal const string Release759="76E88AC48813B1A254106AD6751551550404B066CF7A20942FC5AC07FF9BBA4A";
         internal const string Release749="743198E6A7E863A9AE609F28F7D0B53F14AB9CC8B0CAABB53F21D368040FD963";
@@ -66,7 +69,7 @@ namespace OrbitSetup
 
         internal static IEnumerable<string> PreviousInstallations()
         {
-            foreach(string hash in new[]{Release760,Release759,Release749,Release739,Release729,Release719,Release709,Release6910,Release699,Release689,Release6710,Release679,Release673,Release672,Release671,Release670,Release660,Release650,Release640,Release630,Release620,Release610,Release601,Release600,Release530,Release521,Release520,Release510,Release501})yield return PriorVersion(hash);
+            foreach(string hash in new[]{Release7611,Release7610,Release769,Release760,Release759,Release749,Release739,Release729,Release719,Release709,Release6910,Release699,Release689,Release6710,Release679,Release673,Release672,Release671,Release670,Release660,Release650,Release640,Release630,Release620,Release610,Release601,Release600,Release530,Release521,Release520,Release510,Release501})yield return PriorVersion(hash);
         }
 
         // Share the same closed list between the pre-metadata digest check
@@ -81,6 +84,9 @@ namespace OrbitSetup
                 case Release520:return "5.2.0";
                 case Release521:return "5.2.1";
                 case Release530:return "5.3.0";
+                case Release7611:return "7.6.11";
+                case Release7610:return "7.6.10";
+                case Release769:return "7.6.9";
                 case Release760:return "7.6.0";
                 case Release759:return "7.5.9";
                 case Release749:return "7.4.9";

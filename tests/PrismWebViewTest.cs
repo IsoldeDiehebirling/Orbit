@@ -147,7 +147,7 @@ internal static partial class PrismWebViewTest
             }
         };
         await Core.AddScriptToExecuteOnDocumentCreatedAsync(@"
-          window.__prismChecks={errors:[],types:[],last:null,stats:[],frames:0,samples:[]};
+          window.__prismChecks={errors:[],types:[],last:null,stats:[],frames:0,samples:[],rates:[]};
           window.addEventListener('error',e=>__prismChecks.errors.push(String(e.message||'page error').slice(0,220)));
           window.addEventListener('unhandledrejection',e=>__prismChecks.errors.push(String(e.reason).slice(0,220)));
           window.chrome.webview.addEventListener('message',e=>{
@@ -155,7 +155,19 @@ internal static partial class PrismWebViewTest
             q.types.push(d.type);
             if(d.type==='clientState')q.last=d.state;
             if(d.type==='snapshot')q.snapshot=d.data;
-            if(d.type==='traffic'){q.frames++;if(d.up>0&&d.down>0)q.samples.push([d.down,d.up]);}
+            if(d.type==='traffic'){
+              q.frames++;if(d.up>0&&d.down>0)q.samples.push([d.down,d.up]);
+              if(d.up>0&&d.down>0){
+                const n=q.samples.length;
+                setTimeout(()=>{
+                  const cells=[...document.querySelectorAll('.pm-stats77 .pm-meter')];
+                  q.rates.push({n,raw:[d.down,d.up],fields:cells.length,rate:cells.slice(0,2).map(cell=>{
+                    const b=cell.querySelector('.pm-val b');
+                    return [cell.querySelector('.pm-meter-label').textContent,b.textContent,b.offsetWidth,b.offsetHeight];
+                  })});
+                },200);
+              }
+            }
             if(d.type==='clientResult')q.stats.push([d.action,d.ok,d.message]);
           });");
         View.Visible=true;
@@ -245,9 +257,13 @@ internal static partial class PrismWebViewTest
         int port=(int)controller.GetType().GetProperty("Port",Flags).GetValue(controller,null);
         Assert(port>1023&&port<65536&&Running,"test listener is active");
         int before=Int32.Parse(await Script("__prismChecks.samples.length"),CultureInfo.InvariantCulture);
+        // Compare the two visible rates with fresh, non-zero native frames.
+        // The last frame can legitimately be zero by the time the sender returns.
         await Task.Run(()=>TransferThrough(port,chosen,other));
         await Expect("__prismChecks.samples.length>"+before,"observed nonzero native rates");
-        await Expect("document.querySelectorAll('.pm-val b').length===3&&Array.from(document.querySelectorAll('.pm-val b')).slice(0,2).every(el=>parseFloat(el.textContent)>0)","speed displayed");
+        Console.WriteLine(await Script("__prismChecks.rates.filter(r=>r.n>"+before+").slice(-3)"));
+        await Expect("__prismChecks.rates.some(r=>r.n>"+before+"&&r.fields===4&&r.rate.length===2&&r.rate.every(([label,v,w,h],i)=>label.trim()===['下载','上传'][i]&&w>0&&h>0&&parseFloat(v)>0))","visible live download and upload rates");
+        await Expect("document.querySelector('.pm-delay77 .pm-val b')!==null","route delay is separate from traffic");
         await Expect("document.getElementById('notice').hidden","transient notification cleared");
         Assert(!Ctl<bool>("touchedProxy")&&Ctl<object>("lease")==null,"no OS proxy");
     }
@@ -308,11 +324,11 @@ internal static partial class PrismWebViewTest
         Stage("professional workspace, appearance and return");
         int picks=Count("pick"),starts=Count("start"),stops=Count("stop");
         string scheme=await Script("document.body.dataset.prismTheme");
-        await Expect("document.querySelector('#o5prism .pm-brand span').textContent==='7.6.9'","home build number");
+        await Expect("document.querySelector('#o5prism .pm-brand span').textContent==='7.7.9'","home build number");
         await Click("#o5prism [data-act=extras]");
         await Click("#o5prism .pm-menu [data-act=advanced]");
         await Expect("document.body.dataset.proUi==='1'&&document.body.dataset.prismHome==='0'&&document.body.dataset.proPage==='overview'","professional view mounted");
-        await Expect("document.getElementById('ppOverview').getAttribute('aria-current')==='page'&&document.querySelector('#ppRail .pp-edition').textContent==='7.6.9'","professional navigation and build number");
+        await Expect("document.getElementById('ppOverview').getAttribute('aria-current')==='page'&&document.querySelector('#ppRail .pp-edition').textContent==='7.7.9'","professional navigation and build number");
         await Expect("[...document.querySelectorAll('#top [data-win]')].map(e=>e.dataset.win).join(',')==='close,minimize,maximize' && [...document.querySelectorAll('#top [data-win],#overview,#ppTheme,#ppSidebar,#pickNode,#expandMap')].every(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))})","professional workspace hit targets");
         await Expect("document.querySelector('#sky #earth')&&document.querySelectorAll('#earth').length===1&&document.querySelector('#chart').width>1","same renderer and live chart");
         await Expect("document.querySelectorAll('#regionRows .code img').length===5&&[...document.querySelectorAll('#regionRows .code img')].every(i=>i.complete&&i.naturalWidth>0)","city art loaded locally");
@@ -410,6 +426,12 @@ internal static partial class PrismWebViewTest
             await Click("#clAccept");
             await Expect("__prismChecks.last.selected.includes('东京')&&__prismChecks.snapshot?.Node?.includes('东京')&&!document.querySelector('#clientDialog').open&&!__prismChecks.last.busy&&document.querySelector('.pm-node').textContent.includes('东京')","switched live",13000);
             Assert(Count("pick")==2&&Running,"one confirmed live change");
+            await Expect("document.querySelector('#notice:not([hidden]) button')?.textContent.startsWith('撤销')","confirmed switch includes undo");
+            await Click("#notice button");
+            await Expect("document.querySelector('#clientDialog').open&&document.querySelector('#clQuestion').textContent.includes('洛杉矶')","undo offers previous live route");
+            await Click("#clCancel");
+            await Expect("!document.querySelector('#clientDialog').open&&__prismChecks.last.selected.includes('东京')","undo canceled");
+            Assert(Count("pick")==2&&Running,"canceling undo must not switch");
             await Click(".pm-theme");
             await Expect("document.body.dataset.prismTheme==='dark'","dark mode");
             await Task.Delay(600);
@@ -443,7 +465,7 @@ internal static partial class PrismWebViewTest
             Assert(Count("stop")==0&&Running,"not stopped before consent");
             await Click("#clAccept");
             await Expect("!__prismChecks.last.running&&!__prismChecks.last.busy&&!document.querySelector('#clientDialog').open&&document.querySelector('.pm-engine').textContent.includes('启动')","engine stopped",15000);
-            await Expect("document.getElementById('notice').hidden&&[...document.querySelectorAll('.pm-val b')].every(el=>el.textContent==='—')","no stale speed after stop");
+            await Expect("document.getElementById('notice').hidden&&document.querySelector('.pm-delay77').hidden&&[...document.querySelectorAll('.pm-stats77 .pm-meter:not(.pm-volume77) .pm-val b,.pm-delay77 .pm-val b')].filter(el=>el.textContent==='—').length===4","no stale speed after stop");
             await Shot("09-stopped");
             Assert(!Running&&Count("stop")==1,"confirmed stop");
             await CheckPrivacyContract();

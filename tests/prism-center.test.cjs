@@ -26,7 +26,7 @@ const ready=async(p,extra={})=>{
     const s=qa.s,owned=s.lease==='owned',off=s.lease==='off';
     const state={checkedAt:Date.now(),running:s.running,port:s.port,listener:s.running,listenerKnown:s.running,lease:s.lease,stale:false,desktopOnly:false,
       proxyOn:!off,managed:false,autoDetect:false,pac:false,owner:owned?'orbit':off?'off':'verge',systemPort:owned?s.port:off?0:7897,
-      tun:!!s.tun?.active,login:'own',loginVersion:'7.6.9',vergeRunning:true,mihomoRunning:true,previousOwner:'verge',clientCount:6,
+      tun:!!s.tun?.active,login:'own',loginVersion:'7.7.9',vergeRunning:true,mihomoRunning:true,previousOwner:'verge',clientCount:6,
       previousPort:7897,previousSource:owned?'lease':'current',previousCount:12,previousNew:0,previousKept:12,...extra};
     qa.send({type:'independenceResult',ticket,state});
   },{ticket:request.ticket,extra});

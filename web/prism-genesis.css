@@ -1,0 +1,75 @@
+/* 独立合成开屏和最后一帧，主窗口在下方正常初始化。 */
+#orbit-genesis {
+ position:fixed;inset:0;z-index:2147483600;display:block;isolation:isolate;contain:strict;
+ overflow:hidden;background:#070f21 center/cover no-repeat;opacity:1;user-select:none;
+ color-scheme:dark;
+}
+#orbit-genesis[data-style=dawn]{background-color:#fef0dd}
+#orbit-genesis[data-style=aurora]{background-color:#08141d}
+/* A compositor-only sky rises while local video / dashboard initialise.
+   Never use the first earth frame as a loading still. */
+#orbit-genesis .og-sky {
+ position:absolute;inset:0;overflow:hidden;
+ background:radial-gradient(ellipse 65% 95% at 50% 54%,#112b5a,#061020 71%,#02060d);
+ --og-air:#337cf080;--og-rim:#7adaffab;
+}
+#orbit-genesis[data-style=dawn] .og-sky {
+ background:linear-gradient(150deg,#e3f9ff,#c8eafa 32%,#fffcf3 88%);--og-air:#fffaffeb;--og-rim:#ffffff;
+}
+#orbit-genesis[data-style=aurora] .og-sky {
+ background:radial-gradient(ellipse at 25% 50%,#0e4855,transparent 54%),radial-gradient(ellipse at 76% 47%,#3d2764,transparent 52%),#070e23;
+ --og-air:#6b8cff96;--og-rim:#68f7ffba;
+}
+#orbit-genesis .og-sky::before,#orbit-genesis .og-sky::after{
+ content:'';position:absolute;inset:0;pointer-events:none;will-change:transform,opacity;
+ background:radial-gradient(ellipse 50% 21% at 50% 46%,var(--og-air),transparent);
+ animation:og-rise 1.18s cubic-bezier(.17,.55,.22,1) both
+}
+#orbit-genesis .og-sky::after{
+ background:radial-gradient(ellipse 24% 6.5% at 50% 45%,var(--og-rim),transparent);
+ animation-duration:1.46s
+}
+@keyframes og-rise{from{opacity:.12;transform:translate3d(0,11%,0) scale(.56,.85)}to{opacity:.86;transform:translate3d(0,-2.8%,0) scale(1.22,1)}}
+#orbit-genesis[data-phase=landing] .og-sky{visibility:hidden}
+#orbit-genesis .og-movie,#orbit-genesis .og-skip{
+ position:absolute;inset:0;display:block;width:100%;height:100%;padding:0;margin:0;object-fit:cover;
+ border:0;border-radius:0;background:transparent;box-shadow:none;transform:none;cursor:default
+}
+#orbit-genesis .og-movie{pointer-events:none;opacity:0;will-change:opacity,transform}
+#orbit-genesis .og-movie.og-ready{opacity:1;transition:opacity 142ms cubic-bezier(.23,.1,.35,1)}
+@media(max-height:680px){#orbit-genesis .og-traffic{top:8px}}
+#orbit-genesis .og-drag{position:absolute;inset:0 0 auto;height:48px;app-region:drag;-webkit-app-region:drag}
+#orbit-genesis .og-traffic{position:absolute;display:flex;top:13px;left:21px;app-region:no-drag;-webkit-app-region:no-drag}
+#orbit-genesis .og-control{display:grid;place-items:center;width:21px;height:28px;padding:0;border:0;background:none;box-shadow:none;transform:none}
+#orbit-genesis .og-control span{width:13px;height:13px;display:grid;place-content:center;border-radius:50%;background:#ff5e57;color:transparent;box-shadow:inset 0 0 0 .6px #522c293a;font:600 12px/13px Arial}
+#orbit-genesis .og-control:nth-child(2) span{background:#ffbd2f}
+#orbit-genesis .og-control:last-child span{background:#27c940}
+#orbit-genesis .og-traffic:is(:hover,:focus-within) span{color:#14171199}
+#orbit-genesis .og-control:active span{filter:brightness(.83)}
+#o5prism.prism5 .pm-window[data-page=settings] .pm-screen {
+ & .pm-group .og-setting:not([hidden]) {display:flex;align-items:stretch;flex-direction:column;gap:10px;padding:15px var(--pg-inset) 12px;grid-column:1/-1}
+ & .og-choice {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(7px,2.4cqi,14px)}
+ & .og-option {display:flex;flex-direction:column;gap:8px;align-items:center;min-width:0;padding:0;font:inherit;color:var(--pm-text);background:transparent;border-radius:10px}
+ & .og-swatch {display:grid;place-items:center;border-radius:10px;aspect-ratio:1.6;width:100%;background:light-dark(#e1eaf5,#ffffff0e) center/cover no-repeat;
+   box-shadow:inset 0 0 0 1px var(--cs-hair);outline:2px solid transparent;outline-offset:2px;transition:outline-color .16s,transform .18s}
+ & .og-off {height:17px;width:17px;display:block;position:relative;border:1.6px solid currentColor;opacity:.54;border-radius:50%}
+ & .og-off::after {content:'';width:100%;height:1.6px;position:absolute;top:calc(50% - .8px);left:0;transform:rotate(-45deg);background:currentColor}
+ & .og-option:hover .og-swatch {transform:translateY(-1px)}
+ & .og-option:active .og-swatch {transform:scale(.965)}
+ & .og-option[aria-pressed=true] .og-swatch {outline-color:light-dark(#0077eb,#76bcff)}
+ & .og-option[aria-pressed=true] .og-name {color:var(--cs-blue);font-weight:650}
+ & .og-name {font-size:13px;line-height:1.4}
+ & .og-foot {display:flex;align-items:center;min-height:30px;justify-content:space-between;gap:8px;font-size:12px;color:var(--pg-label)}
+ & .og-replay {display:flex;flex-shrink:0;align-items:center;gap:6px;font-size:13px;background:light-dark(#0579ea11,#86c6ff18);color:var(--cs-blue);padding:5px 13px;border-radius:18px;font-weight:560}
+ & .og-replay::before {content:'';border:5px solid transparent;border-left:7px solid currentColor;border-right:0}
+ & .og-replay:hover {background:light-dark(#0579ea1f,#86c6ff28)}
+ & .og-replay[hidden],& .og-setting[hidden]{display:none}
+ & :is(.og-option,.og-replay):focus-visible {outline:2px solid var(--cs-blue);outline-offset:3px}
+}
+#o5prism[data-steady="1"] .og-choice .og-option .og-swatch{transition:none!important;transform:none!important}
+@media(prefers-reduced-motion:reduce){
+ #orbit-genesis .og-movie.og-ready{transition:none}
+ #orbit-genesis .og-sky::before,#orbit-genesis .og-sky::after{animation:none}
+}
+@media(forced-colors:active){#o5prism .og-option[aria-pressed=true]{outline:2px solid Highlight} #orbit-genesis .og-control span{color:ButtonText}}
+

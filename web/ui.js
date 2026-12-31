@@ -1327,6 +1327,7 @@
   $('ownedStarMap')?.addEventListener('click',()=>openOwned());
   $('ownedFromProfile')?.addEventListener('click',()=>openOwned('map'));
   function receive(m){
+    if(m?.type==='windowState'||m?.type==='clientNavigate')window.OrbitGenesis?.state(m);
     if(prism?.receive(m))return;
     try{return receiveOrbit(m)}
     finally{prism?.schedule(m?.type,m)}
@@ -1678,7 +1679,7 @@
       prism=window.OrbitPrism.mount({client,map,chart,prefs,notify,post,navigate,show,openCommands,openObserver,
         pauseRender,nice,host:!!host,format:value=>TrafficChart.format(value),
         read:()=>({mainPage,snapshot,serial:snapshotSerial,exit,route,shellHidden,prefs,measuring,
-          trendRevision:identityRevision,
+          todayVolume:()=>timeline.todayVolume(),trendRevision:identityRevision,
           trendRead:(name,hours)=>keysReady&&client?.state?.qualityScoped===true&&!client.private&&
             !client.state.private&&[1,6,24].includes(hours)?{metrics:timeline.assess([name],hours,true,'timeline').get(name),
             limited:timeline.coverageLimit,retention:timeline.retention,identityRevision}:null,

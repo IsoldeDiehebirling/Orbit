@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const {chromium}=require('../build/qa/node_modules/playwright-core');
 const base=path.join(__dirname,'..'),web=path.join(base,'web'),output=path.join(base,'build','watchlist340');
 fs.mkdirSync(output,{recursive:true});
-const head=fs.readFileSync(path.join(web,'index.html'),'utf8').split('</defs></svg>')[0];
+const head=fs.readFileSync(path.join(web,'index.html'),'utf8').split('</defs></svg>')[0].replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'');
 const html=head+'</defs></svg>'+
   '<div id="shell" style="display:grid;grid-template-rows:1fr;place-items:center">'+
   '<div id="pane" style="background:var(--surface);width:426px;height:595px"></div></div>'+

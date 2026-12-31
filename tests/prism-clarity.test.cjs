@@ -70,7 +70,8 @@ async function homeAndSettings(b){
     assert.equal(await p.innerText('.pm-status'),'未连接');
     assert.equal(await p.innerText(launcher),'统一线路');
     assert.ok(await p.isHidden('.pm-source'));
-    assert.ok(await p.isVisible('.c4-badge'));
+    assert.ok(await p.isVisible('.o77-route .pm-node .o77-place svg'));
+    assert.ok(await p.isHidden('.c4-badge'),'no duplicate city marker in split mode');
     await shortcuts(p);
     const toggle='[data-pref=details][role=switch]';
     for(const on of [true,false]){

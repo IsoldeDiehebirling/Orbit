@@ -192,7 +192,7 @@ window.PrismNetwork=function({chart,client,read,root,make,btn,icon,label,format,
     const v=!valid?null:observation?observation.ms:s.Node===leaf&&s.ActiveDelay>0&&s.ActiveDelay<65536?s.ActiveDelay:null;
     const t=observation&&valid?observation.time:now;
     if(history.length&&(history.at(-1).time>=t||!observation&&history.at(-1).values[2]===v))return;
-    history.push({time:t,values:[null,null,v]});
+    history.push({time:t,values:[null,null,v],leaf});
     if(history.length>400)history.shift();
   }
   function lines(rows,i,end,seconds,w,h,max,gap,paint,id,thick=1.8){
@@ -221,6 +221,18 @@ window.PrismNetwork=function({chart,client,read,root,make,btn,icon,label,format,
     }
     return markup;
   }
+  function currentDelay(now){
+    const last=history.at(-1);
+    return client.state?.running&&last&&now>=last.time&&now-last.time<600000?last:null;
+  }
+  // Presentation only, never feed this into the scorer or a connection proof.
+  function routeDelay(row){
+    const state=client.state,last=currentDelay(Date.now()),ms=last?.values[2];
+    if(!row||!row.active||row.id!==state?.profileId||row.name!==last?.leaf||
+       !Number.isSafeInteger(ms)||ms<=0||ms>65535||state.uncertain||state.pending||
+       state.changedProfile||state.mode==='direct'||state.balanced||last.time<since(state))return null;
+    return {ms,until:last.time+600000};
+  }
   function data(now,seconds=60,latencyOnly=false){
     const s=client.state,lag=[],zero=Math.max(now-seconds*1000,s?.startedAt||0);
     let rows=[];
@@ -235,8 +247,8 @@ window.PrismNetwork=function({chart,client,read,root,make,btn,icon,label,format,
       for(const p of history)if(p.time>=zero&&p.time<=now)lag.push(p);
     }
     const rate=rows.at(-1),speed=rate&&now-rate.time<3200?rate.values:[null,null];
-    const last=history.at(-1),ttl=Math.min(600000,Math.max(90000,(read().prefs.interval||60)*2200));
-    const ms=s?.running&&last&&now>=last.time&&now-last.time<600000?last.values[2]:null;
+    const ttl=Math.min(600000,Math.max(90000,(read().prefs.interval||60)*2200));
+    const ms=currentDelay(now)?.values[2]??null;
     return {rows,lag,values:[...speed,ms],ttl};
   }
   function tick(force=false){
@@ -393,7 +405,7 @@ window.PrismNetwork=function({chart,client,read,root,make,btn,icon,label,format,
       if(kind||period<=300||!client.state?.running)archive=null;
       const {rows,lag,values,ttl}=data(now,period,!!kind),list=kind?lag:rows,indices=kind?[2]:[0,1];
       const sample=list.filter(p=>indices.some(i=>p.values[i]!=null));
-      const paint=['var(--pm-blue)','light-dark(#00a48e,#4cddc7)','light-dark(#8542db,#ca9fff)'];
+      const paint=['light-dark(#087dc6,#58dbf7)','light-dark(#7754d3,#a69dff)','light-dark(#ad5a0c,#ffcb7a)'];
       const width=Math.max(225,Math.round(Math.min(px,px*.78+160))),span=width-(px<470?76:92);
       if(kind&&!sample.length)values[2]=null;
       if(plotted?.width!==width)graph.setAttribute('viewBox','0 0 '+width+' 212');
@@ -507,6 +519,6 @@ window.PrismNetwork=function({chart,client,read,root,make,btn,icon,label,format,
       entry.values:[null,null];
     return [0,1].map(i=>fmt(Number.isFinite(speed[i])&&speed[i]>=0?speed[i]:null,i));
   }
-  return {sample,decorate,tick,activity,appEntry,latest,healthReading};
+  return {sample,decorate,tick,activity,appEntry,latest,healthReading,routeDelay};
 };
 

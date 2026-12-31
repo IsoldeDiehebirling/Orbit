@@ -29,7 +29,7 @@ const {launch,open,click,connectionOption,assert,path,fs}=require('./prism-host.
       const state={running:true,port:s.port,listener:true,listenerKnown:true,checkedAt:Date.now(),lease:s.lease,
         desktopOnly:false,proxyOn:true,managed:false,pac:false,autoDetect:false,owner:'verge',systemPort:port,tun:false,stale:false,
         previousOwner:'verge',previousPort:port,previousSource:'current',previousNew:1,previousKept:2,previousCount:3,comparedAt:window.lastAt||0,
-        login:'own',loginVersion:'7.6.9',vergeRunning:true,clientCount:1};
+        login:'own',loginVersion:'7.7.9',vergeRunning:true,clientCount:1};
       window.lastAt=state.checkedAt;
       qa.send({type:'independenceResult',ticket,state});
     },port);

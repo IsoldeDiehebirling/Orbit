@@ -262,7 +262,7 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
     if(hash===previous)return;previous=hash;
     const focused=box.contains(document.activeElement)?document.activeElement.dataset.key:null,top=box.scrollTop;
     box.replaceChildren();
-    label($('.pm-quick .pm-label'),fav.length?'常用线路':loading?'读取线路中':profile?'管理线路':'快速开始');
+    label($('.pm-quick .pm-label'),fav.length?'快捷切换':loading?'读取线路中':profile?'管理线路':'快速开始');
     if(fav.length){
       for(const r of fav){
         const b=button(r,'pm-favorite','fav');b.setAttribute('aria-current',String(current(r)));

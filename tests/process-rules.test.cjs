@@ -12,7 +12,7 @@ function bridge({theme,initial}) {
   const send=data=>listeners.forEach(fn=>fn({data:structuredClone(data)}));
   const s={sequence:0,epoch:1,running:true,status:'running',tun:{phase:'off',admin:false,integrated:true},
     testing:false,busy:false,profileId:'A',preferred:'A',selected,port:17897,
-    engine:'native',version:'7.6.9',mode:'global',lease:'owned',profiles:[{
+    engine:'native',version:'7.7.9',mode:'global',lease:'owned',profiles:[{
       id:'A',revision:17,name:'示例配置',count:1,selected,updated:Date.now(),regions:1,remote:false,
       available:1,used:0,total:0,pins:[],autoCount:0,skipped:0,choices:[],useProvider:false,
       routeInfo:{usable:false,total:0,skipped:0,warnings:[]}}],

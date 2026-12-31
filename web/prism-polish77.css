@@ -1,0 +1,344 @@
+/* 星轨 7.7  Secondary panes. The existing command handlers, geometry of virtual
+   rows, native dialog focus, and system contrast modes remain authoritative. */
+@media (forced-colors:none) {
+  #o5prism.prism5 {
+    --pp77-depth:inset 0 1px light-dark(#ffffffd9,#ffffff0a),0 7px 22px -15px light-dark(#153e7640,#010b1e80);
+    --pp77-rim:inset 0 0 0 1px var(--o77-hair),var(--pp77-depth);
+    --pp77-soft:color-mix(in srgb,var(--o77-blue) 10%,transparent);
+    --pp77-active:light-dark(#ffffff,#2b4569);
+    --pp77-action:linear-gradient(163deg,#1379ec,#0569dd 64%,#005ecf);
+    --pp77-shine:inset 0 1px 1px #c6eaff62,0 5px 16px -6px #006be88a;
+    --pp77-veil:light-dark(#123a5a40,#00091975);
+    --pp77-pop:linear-gradient(132deg,light-dark(#fdfeff,#1b3150) 1%,light-dark(#f0f6ff,#0f1f37) 89%);
+    --pp77-float:0 20px 76px -9px light-dark(#21406447,#0009),inset 0 1px light-dark(#fff,#ffffff0c);
+    --pp77-curve:clamp(16px,1.58vw,23px);
+    --pp77-ease:cubic-bezier(.20,.74,.18,1);
+  }
+  #o5prism.prism5 .pm-window:not([data-page=home]) .pm-screen {
+    --pg-body:var(--o77-ink);
+    --pg-accent:var(--o77-blue);
+    --pg-label:var(--o77-sub);
+    --pg-rule:var(--o77-hair);
+    --pg-lift:var(--pp77-rim);
+    --pg-sky:light-dark(#e6f1ff,#203d61);
+    --pg-sheet:var(--o77-glass);
+    --cs-blue:var(--o77-blue);
+    --cs-hair:var(--o77-hair);
+    --cs-glass:var(--o77-glass);
+    --cs-shadow:var(--pp77-depth);
+    --cs-lift:var(--pp77-rim);
+    --cs-sheen:linear-gradient(138deg,light-dark(#fff6,#a2d0ff05),transparent 60%);
+    --pf-key:var(--o77-blue);
+    --pf-edge:var(--o77-hair);
+    --pm-text:var(--o77-ink);
+    --pm-secondary:var(--o77-sub);
+    --pm-sub:var(--o77-muted);
+    --pm-selected:var(--o77-blue);
+    --pm-hair:var(--o77-hair);
+    color:var(--o77-ink);
+    & .pm-scroll {scroll-padding-block:13px;scrollbar-color:color-mix(in srgb,var(--o77-sub) 35%,transparent) transparent}
+    & .pm-group {border-radius:var(--pp77-curve);box-shadow:var(--pp77-rim)}
+    & :is(.pm-section-title,.psb-title,.ph-order h3) {font-weight:640;letter-spacing:0}
+    & .pm-listrow .pm-colum b {letter-spacing:0}
+    & .pm-group button.pm-listrow:enabled:hover {background:var(--o77-fog)}
+    & .pm-group button.pm-listrow:enabled:active {background:var(--o77-hover)}
+    & :is(.pm-endnote,.pl75-detail,.pl75-reason,.sm-note) {text-wrap:pretty}
+    & :is(.pm-find-tools .pm-searchbox,.pa-find,.psb-find,.ph-search) {
+      color:var(--o77-sub);background:light-dark(#ffffffbc,#0c1b32a1);
+      box-shadow:inset 0 0 0 1px var(--o77-hair),inset 0 1px 3px #0518360d;
+      & input {caret-color:var(--o77-blue)}
+      &:focus-within {
+        color:var(--o77-blue);background:var(--o77-surface);
+        box-shadow:inset 0 0 0 1px var(--o77-blue),0 0 0 3px var(--pp77-soft);
+      }
+    }
+    & :is(.pm-scopes,.pa-scopes,.pm-duration,.pv-segments,.ph-filters) {
+      background-color:var(--o77-fog);box-shadow:inset 0 0 0 1px var(--o77-hair);
+    }
+    & :is(.pm-scopes,.pa-scopes,.pm-duration,.ph-filters):not(.pc-glide) >button[aria-pressed=true] {
+      background:var(--pp77-active);color:var(--o77-blue);
+      box-shadow:inset 0 1px light-dark(#fff,#c3e3ff12),0 2px 6px #05173015;
+    }
+    & .pm-choice button[aria-pressed=true] {background:var(--pp77-active);color:var(--o77-ink)}
+    & :is(.pl75-apply,.psb-add,.pm-find-tools .pm-line-entry,.ph-steps .ph-primary,.pv-view .pv-primary):enabled {
+      color:white;background:var(--pp77-action);box-shadow:var(--pp77-shine);border-radius:999px;
+      &:hover {filter:brightness(1.055)}
+      &:active {filter:brightness(.97)}
+    }
+    & :is(.pm-listrow,.pl75-choice,.ph-tool button,.pv-view button,.pl75-apply,.pl75-smart):focus-visible {
+      outline:2px solid var(--o77-blue);outline-offset:-3px;
+    }
+  }
+
+  /* The check indicates the preview. The separate current-mode chip stays visible
+     until a host response arrives. Ink and position agree across all three cards. */
+  #o5prism.prism5 .pm-window[data-page=plans] .pm-screen .pl75-page {
+    --pl-paper:var(--o77-surface);
+    --pl-pane:var(--o77-glass);
+    --pl-blue:var(--o77-blue);
+    --pl-shadow:var(--pp77-depth);
+    --pl-hair:var(--o77-hair);
+    --pl-tint:color-mix(in srgb,var(--pl-blue) 10%,transparent);
+    & .pl75-title {letter-spacing:-.014em}
+    & .pl75-current {color:var(--o77-sub);font-weight:520}
+    & .pl75-choice {
+      --route:light-dark(#076bd7,#62baff);
+      --route-edge:color-mix(in srgb,var(--route) 16%,transparent);
+      isolation:isolate;
+      border-radius:var(--pp77-curve);
+      background:radial-gradient(ellipse 95% 120% at 102% -42%,var(--route-edge),transparent),var(--pl-pane);
+      &[data-plan=global] {--route:light-dark(#6c49ce,#b3a5ff)}
+      &[data-plan=direct] {--route:light-dark(#007e67,#49dfc1)}
+      &[aria-pressed=true] {
+        box-shadow:inset 0 0 0 1px var(--pl-blue),0 5px 18px -11px var(--route-edge);
+        background:linear-gradient(127deg,var(--pp77-soft),transparent),var(--pl-pane);
+      }
+      &[aria-pressed=true] .pl75-check {background:#096ef0;box-shadow:inset 0 1px #c6ecff5c,0 2px 9px #0667be35}
+      &[aria-pressed=false] .pl75-check {border-color:color-mix(in srgb,var(--o77-sub) 39%,transparent)}
+      & .pl75-hint {color:var(--o77-sub);line-height:1.55}
+      & .pl75-name {letter-spacing:0}
+      & .pl75-badge {border-radius:8px;color:var(--pl-blue);background:var(--pp77-soft)}
+    }
+    & .pl75-table {font-variant-numeric:tabular-nums;border-radius:var(--pp77-curve)}
+    & .pl75-table td {text-wrap:pretty}
+    & .pl75-smart {border-radius:var(--pp77-curve)}
+    & .pl75-action {border-radius:var(--pp77-curve)}
+    & .pl75-apply {border-radius:999px}
+    & .pl75-apply:disabled {background:var(--o77-fog);color:var(--o77-sub)}
+    & .pl75-note {line-height:1.6}
+    @container pl75 (min-width:686px) {
+      & .pl75-choice::before {
+        content:"";position:absolute;z-index:-1;pointer-events:none;
+        inset:0;border-radius:inherit;
+        background:radial-gradient(ellipse 49% 67% at 106% -19%,
+          transparent 72%,var(--route-edge) 73%,transparent 74% 80%,var(--route-edge) 81%,transparent 82%);
+        mask-image:linear-gradient(130deg,transparent 50%,#000 100%);
+      }
+      & .pl75-diagram {padding-inline-end:26px}
+      & .pl75-diagram svg {max-width:100%}
+      & .pl75-table thead th {background:var(--o77-fog)}
+      & .pl75-table :is(th,td) {vertical-align:middle}
+      & .pl75-check {width:21px;height:21px}
+      @media (min-height:800px) {
+        & .pl75-wrap {--gap:clamp(13px,1.88vh,22px)}
+        & .pl75-choice {padding-block:clamp(15px,2vh,23px);row-gap:6px}
+      }
+    }
+  }
+
+  /* No row offsets or height changes. Virtualized scrolling uses 71 px for
+     the catalogue, 62 px for the keyboard picker. */
+  #o5prism.prism5 .pm-window[data-page=routes] .pm-screen {
+    & .pm-listtop {color:var(--o77-sub)}
+    @container pm-content (min-width:620px) {
+      & .pm-listtop {
+        background:linear-gradient(var(--o77-fog),var(--o77-fog)),var(--o77-glass);
+        box-shadow:inset 0 0 0 1px var(--o77-hair);border-radius:17px 17px 0 0;
+      }
+    }
+    & .pm-lines {background:var(--o77-glass);box-shadow:var(--pp77-rim)}
+    & .pm-linesbox .pm-listed {
+      & .pm-lineitem .pm-favimage {border-radius:32%;box-shadow:inset 0 0 0 1px #ffffff18,0 2px 8px #03162b13}
+      & .pm-lineitem .pm-check {box-shadow:0 0 0 2px light-dark(#e7f1ff,#13345e)}
+      & .pm-lineitem[aria-pressed=true] .pm-colum b {color:var(--o77-blue)}
+      &:has(.pm-lineitem:enabled:hover,.pm-line-star:enabled:hover,.pm-lineitem:focus-visible) {background-color:var(--o77-fog)}
+      &:has(.pm-lineitem[aria-pressed=true]) {
+        background:linear-gradient(110deg,light-dark(#dbecff,#19416e),var(--pp77-soft));
+        box-shadow:inset 3px 0 0 var(--o77-blue);
+      }
+      & .pm-line-star[aria-pressed=false] {color:var(--o77-muted)}
+      & .pm-line-star:enabled:hover {color:var(--pm-amber)}
+    }
+    & .pm-lineitem .pm-ping[data-band=fast] {color:light-dark(#00735c,#65e8c9)}
+    & .pm-lineitem .pm-ping[data-band=mid] {color:var(--o77-blue)}
+  }
+  #o5prism.prism5 .pm-switcher {
+    --pf-surface:var(--o77-surface);
+    --pf-edge:var(--o77-hair);
+    --pf-key:var(--o77-blue);
+    --pf-glow:var(--pp77-soft);
+    background:var(--pp77-veil);
+    & .pm-palette {background:var(--pp77-pop);box-shadow:0 0 0 1px var(--pf-edge),var(--pp77-float)}
+    & .pm-command {caret-color:var(--o77-blue)}
+    & .pm-keyrow::before {background:light-dark(#ffffffdf,#091934a8)}
+    & .pm-keyrow:has(.pm-command:focus)::before {box-shadow:inset 0 0 0 1px var(--o77-blue),0 0 0 3px var(--pp77-soft)}
+    & .pm-keymatch[aria-selected=true] {
+      color:var(--o77-blue);background:linear-gradient(105deg,light-dark(#dcecff,#1c4779),var(--pp77-soft));
+      box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--o77-blue) 24%,transparent);
+    }
+    & .pm-keymatch[aria-selected=true] .pm-favcopy small {color:var(--o77-sub)}
+    & .pm-lat[data-band=fast] {color:light-dark(#00735c,#65e8c9)}
+    & .pm-keymatch .pm-favimage {border-radius:32%}
+    & .pm-keypreview {background:var(--o77-glass);box-shadow:var(--pp77-rim)}
+    & .pm-keyuse {border-radius:999px}
+    & .pm-keyuse:enabled:not([data-chosen=true]) {background:var(--pp77-action);box-shadow:var(--pp77-shine)}
+    & .pm-keyuse[data-chosen=true] {background:var(--pp77-soft);color:var(--o77-blue)}
+    & .pm-keyfoot {color:var(--o77-sub)}
+  }
+
+
+  #o5prism.prism5 .pm-window[data-page=subs] .pm-screen {
+    & .psb-card.pm-listrow {
+      --psb-surface:var(--o77-glass);
+      border-radius:var(--pp77-curve);
+      background:radial-gradient(ellipse 75% 92% at 102% -8%,var(--psb-glow),transparent),var(--psb-surface);
+      box-shadow:var(--pp77-rim);
+      &[data-chosen="1"] {
+        box-shadow:inset 0 0 0 1.2px color-mix(in srgb,var(--psb-a) 66%,transparent),var(--pp77-depth);
+      }
+      &:hover:enabled {box-shadow:inset 0 0 0 1.3px var(--psb-a),0 6px 19px -10px var(--psb-glow)}
+    }
+    & .psb-stats {
+      background:var(--o77-fog);
+      box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--psb-a) 9%,transparent);
+    }
+    & .psb-icon {background:var(--pp77-soft);color:var(--o77-blue);box-shadow:inset 0 0 0 1px var(--pp77-soft)}
+    & [data-kind=local] .psb-icon {background:color-mix(in srgb,var(--o77-teal) 12%,transparent);color:var(--o77-teal)}
+    & .psb-card .psb-head .pm-stamp {color:light-dark(#006d58,#67e9c4);background:color-mix(in srgb,currentColor 10%,transparent)}
+    & .psb-meta {font-variant-numeric:tabular-nums}
+    & .psb-summary {font-variant-numeric:tabular-nums}
+  }
+  #o5prism.prism5 .pm-window[data-page=settings] .pm-screen {
+    & .pa-look.pm-group {background:linear-gradient(125deg,transparent 64%,var(--o77-fog)),var(--o77-glass)}
+    & .pa-scheme:not([aria-pressed=true]):enabled:hover .pa-image {box-shadow:0 0 0 1.5px var(--o77-blue)}
+    & .pa-layout .pm-listrow:focus-visible {isolation:isolate}
+    & .pa-scopes.pc-glide::before {background:var(--pp77-active)}
+    & .pm-listrow .pm-switch[aria-checked=true] {background:#1377ee}
+  }
+  #o5prism.prism5 .pm-window[data-page=activity] .pm-screen {
+    & .pm-graph-card {
+      background:linear-gradient(155deg,var(--o77-fog),transparent 68%),var(--o77-glass);
+      box-shadow:var(--pp77-rim);border-radius:var(--pp77-curve);
+    }
+    & :is(.pm-graph-legend,.pm-extrema,.pm-at) {font-variant-numeric:tabular-nums}
+    & .pm-kinds [aria-pressed=true]::after {background:var(--o77-blue);border-radius:3px}
+    & .pm-kinds button:not([aria-pressed=true]):hover {color:var(--o77-blue)}
+    & .pm-netactions .pm-glyphbox {
+      color:var(--o77-blue);background:var(--pp77-soft);
+      box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 8%,transparent);
+    }
+    & .pm-netactions [data-act=connections] .pm-glyphbox {color:light-dark(#007963,#58e3ca);background:color-mix(in srgb,currentColor 11%,transparent)}
+    & .pm-netactions [data-act=analytics] .pm-glyphbox {color:light-dark(#714bd2,#c3b2ff);background:color-mix(in srgb,currentColor 11%,transparent)}
+    & .pm-netactions [data-act=log] .pm-glyphbox {color:var(--o77-sub);background:var(--o77-fog)}
+  }
+  #o5prism.prism5 .pm-window[data-page=hub] .pm-screen .ph-content {
+    --ph-bg:var(--o77-glass);
+    --ph-rule:var(--o77-hair);
+    --ph-lift:var(--pp77-rim);
+    --ph-curve:var(--pp77-curve);
+    & .ph-banner {
+      background:radial-gradient(ellipse 39% 131% at 39% 63%,light-dark(#b1dcffb8,#1062bf55),transparent 76%),
+        radial-gradient(ellipse 38% 99% at 24% 111%,light-dark(#bfcdffa3,#3c42bb54),transparent 94%),
+        linear-gradient(116deg,light-dark(#ebf5ff,#142d50) 2%,transparent 86%);
+    }
+    & .ph-launch:enabled:hover {background:var(--o77-fog)}
+    & .ph-launch[aria-disabled=true] {cursor:default}
+    & .ph-launch:enabled:is(:hover,:focus-visible)>.ph-icon {color:var(--o77-blue);opacity:1}
+    & :is(.ph-meta,.ph-meter,.ph-cell-desc) {font-variant-numeric:tabular-nums}
+  }
+  #o5prism.prism5 .pm-window:is([data-page=privacy],[data-page=inbox]) .pm-screen .pv-view {
+    /* The viewport already has edge padding here. The shared scroll pane's
+       negative margins would otherwise add 6 px beyond the main window. */
+    margin-inline:0;
+    --pv-card:var(--o77-glass);
+    --pv-hair:var(--o77-hair);
+    --pv-depth:var(--pp77-depth);
+    --pv-ink:var(--o77-ink);
+    --pv-tint:var(--o77-blue);
+    --pv-quiet:var(--o77-sub);
+    --pv-safe:light-dark(#007259,#66ebc6);
+    --pv-soft:var(--o77-fog);
+    --pv-action:var(--pp77-soft);
+    & .pv-panel {border-radius:var(--pp77-curve);box-shadow:var(--pp77-rim)}
+    & .pv-hero {background:radial-gradient(ellipse 74% 159% at 8% -26%,color-mix(in srgb,var(--pv-accent) 14%,transparent),transparent 73%),var(--pv-card)}
+    & .pv-lead h3 {letter-spacing:-.012em}
+    & .pv-toolbar {background:var(--o77-glass)}
+    & .pv-message .pv-avatar {box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--pv-accent) 15%,transparent)}
+    & .pv-message .pv-meta time {color:var(--o77-sub);font-variant-numeric:tabular-nums}
+    & .pv-message .pv-unread {color:var(--o77-blue)}
+    & .pv-message .pv-unread::before {box-shadow:0 0 0 3px var(--pp77-soft)}
+  }
+
+  /* Keep each dialog's own state and warning colors. */
+  #o5prism.prism5 dialog:is(.pm-center,.pm-smart,.pm-compare,.pm-inspector,.pm-connect-sheet) {
+    background:var(--pp77-pop);border-color:var(--o77-hair);box-shadow:var(--pp77-float);
+    --pm-ui-ink:var(--o77-ink);
+    --pm-ui-tint:var(--o77-blue);
+    --pm-ui-quiet:var(--o77-sub);
+    --sm-line:var(--o77-hair);
+    --sm-fill:light-dark(#ffffffba,#e3f0ff0d);
+    &::backdrop {background:var(--pp77-veil);backdrop-filter:blur(9px)}
+    & :is(.sm-close,.pc-close,.pi-close,.xc-round,.pm-options-close):enabled {
+      border-radius:50%;background:var(--o77-fog);color:var(--o77-sub);
+      &:hover {color:var(--o77-ink);background:var(--o77-hover)}
+    }
+    & :is(.sm-primary,.xc-primary,.pc-primary,.pi-again):enabled {
+      background:var(--pp77-action);color:white;box-shadow:var(--pp77-shine);border-radius:999px;
+      &:hover {filter:brightness(1.055)}
+    }
+  }
+  #o5prism.prism5 dialog#pmCenter.pm-center {
+    --cs-blue:var(--o77-blue);--cs-hair:var(--o77-hair);
+    --xc-a:var(--o77-blue);--xc-copy:var(--o77-sub);--xc-edge:var(--o77-hair);
+    background:var(--pp77-pop);
+    & :is(.xc-card,.xc-stats) {background:var(--o77-glass);box-shadow:var(--pp77-rim)}
+    & .xc-foot {background:var(--o77-fog)}
+  }
+  /* The original recovery sheet is owned by the shell and shared with expert
+     tools. Only apply this palette while the simple window owns navigation. */
+  body.prism-ready[data-prism-home="1"] #standbyDialog {
+    --ink:light-dark(#102441,#f3f7ff);--sub:light-dark(#425c78,#ccdef5);
+    --muted:light-dark(#526781,#adc3df);--surface:light-dark(#fff,#152642);
+    --stroke:light-dark(#2864a324,#abceff25);
+    --soft:light-dark(#3063af0b,#78aaf417);
+    --sb-fill:light-dark(#ffffffb8,#d3e6ff0a);
+    --sb-hair:light-dark(#2876cd39,#83c3ff55);
+    --sb-glow:light-dark(#168cff14,#72b5ff18);
+    color:var(--ink);background:linear-gradient(132deg,light-dark(#fcfeff,#1a3151),light-dark(#f3f8ff,#101f36));
+    border-radius:clamp(18px,2.1vw,25px);box-shadow:0 22px 80px -9px light-dark(#21406447,#0008),inset 0 1px light-dark(#fff,#ffffff0b);
+    &::backdrop {background:light-dark(#123a5a40,#00091966);backdrop-filter:blur(9px)}
+    & .sb-head h2 {font-weight:640}
+    & .sb-icon {background:var(--soft);border-radius:50%}
+    & .sb-main {background:var(--sb-glow)}
+    & .sb-line {border-radius:15px}
+    & .sb-action {border-radius:999px}
+    & .sb-primary:enabled {background:linear-gradient(163deg,#1178eb,#0063d6);color:#fff;box-shadow:inset 0 1px 1px #c6eaff60,0 4px 13px -6px #006be88a}
+    & .sb-primary:enabled:hover {filter:brightness(1.055)}
+  }
+}
+
+
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  #o5prism.prism5[data-steady="0"][data-visible="1"] {
+    & .pm-window[data-page=plans] .pm-screen .pl75-choice[aria-pressed=true] .pl75-diagram path:nth-of-type(2) {
+      animation:pp77-route .43s var(--pp77-ease);
+    }
+    & .pm-window:not([data-page=home]) .pm-screen {
+      & :is(.pl75-apply,.pl75-smart,.pl75-choice,.psb-card,.ph-primary,.ph-launch,.pv-primary):enabled {
+        transition:scale .18s var(--pp77-ease),background-color .18s,border-color .2s,box-shadow .21s,filter .15s;
+      }
+      & :is(.pl75-apply,.pl75-smart,.pl75-choice):enabled:not([aria-disabled=true]):active {scale:.984}
+      & :is(.ph-launch>.ph-glyph,.ph-launch>.ph-icon,.pv-message .pv-avatar,.pm-netactions .pm-glyphbox,.psb-head .psb-icon) {
+        transition:scale .22s var(--pp77-ease),translate .22s var(--pp77-ease),color .16s,opacity .16s;
+      }
+      & .pm-listed {transition:background-color .16s}
+    }
+    & .pm-switcher .pm-keymatch {transition:background-color .14s,color .14s,box-shadow .16s}
+    @media (hover:hover) and (pointer:fine) {
+      & .pm-window:not([data-page=home]) .pm-screen {
+        & .ph-launch:enabled:is(:hover,:focus-visible)>.ph-icon {translate:2px 0}
+        & .ph-launch:enabled:hover>.ph-glyph,
+        & .pv-message:is(:hover,:focus-within) .pv-avatar,
+        & .pm-netactions button.pm-listrow:enabled:hover .pm-glyphbox {scale:1.045}
+      }
+    }
+  }
+  body.prism-ready[data-prism-home="1"]:not([data-prism-still]) #standbyDialog .sb-line {
+    transition:background-color .16s,border-color .16s;
+  }
+}
+@keyframes pp77-route {
+  from {stroke-dasharray:130 130;stroke-dashoffset:130}
+  to {stroke-dasharray:130 130;stroke-dashoffset:0}
+}
+

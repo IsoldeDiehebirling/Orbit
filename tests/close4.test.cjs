@@ -183,7 +183,7 @@ async function bridge(browser) {
  p.on('pageerror',e=>problems.push(e.message));
  await p.route('**/*',r=>{problems.push('Outside request');return r.abort()});
  try {
-   const body=read('index.html').match(/<body[^>]*>[\s\S]*?(?=<script\s)/i)[0];
+   const body=read('index.html').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').match(/<body[^>]*>[\s\S]*?(?=<\/body>)/i)[0];
    await p.setContent('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><style>'+read('style.css')+
      read('connections.css')+'</style>'+body+'</body></html>');
    for(const file of ['motion.js','connections.js','policies.js','client.js'])await p.addScriptTag({content:read(file)});

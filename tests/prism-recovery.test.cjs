@@ -6,7 +6,7 @@ const {launch,open,assert}=require('./prism-host.cjs');
   try{
     const p=await open(browser,{width:1210,height:792,details:true,lease:'owned',mode:'global',freeze:true,write:false,timeout:5200});
     const ctrl=p.locator('.pc6-control'),panel=p.locator('#pmStatusPanel'),next=p.locator('.pc6-next');
-    const meter=p.locator('.pm-meter').nth(2);
+    const meter=p.locator('.pm-delay77 .pm-meter');
     const frame=()=>p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))));
     const update=async(phase,generation=2,extra={},session={})=>{
       await p.evaluate(({phase,generation,extra,session})=>{
@@ -18,7 +18,7 @@ const {launch,open,assert}=require('./prism-host.cjs');
       await frame();
     };
     const status=label=>p.waitForFunction(t=>document.querySelector('.pc6-label').textContent===t,label);
-    const fresh=()=>p.waitForFunction(()=>/ms/.test(document.querySelectorAll('.pm-meter')[2].getAttribute('aria-label')));
+    const fresh=()=>p.waitForFunction(()=>/ms/.test(document.querySelector('.pm-delay77 .pm-meter').getAttribute('aria-label')));
     await p.evaluate(()=>qa.send({type:'windowState',compact:false,hidden:false,fullscreen:false,center:true}));
     await fresh();
     await update('waiting',2,{stage:'dhcp',attempt:2,waitMs:8000});

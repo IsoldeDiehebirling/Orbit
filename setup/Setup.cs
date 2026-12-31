@@ -14,19 +14,19 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 
 #if UNINSTALL
-[assembly: AssemblyTitle("星轨 7.6.9 · 卸载")]
+[assembly: AssemblyTitle("星轨 7.7.9 · 卸载")]
 #else
-[assembly: AssemblyTitle("星轨 7.6.9 · 离线安装")]
+[assembly: AssemblyTitle("星轨 7.7.9 · 离线安装")]
 #endif
 [assembly: AssemblyProduct(OrbitSetup.Package.DisplayName)]
-[assembly: AssemblyVersion("7.6.9.0")]
-[assembly: AssemblyFileVersion("7.6.9.0")]
+[assembly: AssemblyVersion("7.7.9.0")]
+[assembly: AssemblyFileVersion("7.7.9.0")]
 
 namespace OrbitSetup
 {
     internal static class Package
     {
-        internal const string Version="7.6.9", DisplayName="星轨 "+Version+" · 澄境", Shortcut="星轨.lnk", VersionedShortcut=DisplayName+".lnk";
+        internal const string Version="7.7.9", DisplayName="星轨 "+Version+" · 澄境", Shortcut="星轨.lnk", VersionedShortcut=DisplayName+".lnk";
         internal const string App="Orbit5.exe", Helper="Uninstall.exe", FolderName="Orbit5-"+Version;
         internal const string List="SHA256SUMS.txt";
         private static readonly UTF8Encoding Utf8=new UTF8Encoding(false,true);
@@ -161,6 +161,21 @@ namespace OrbitSetup
         {
             string listHash,helperHash,appHash;
             switch(Path.GetFileName(directory)){
+                case "Orbit5-7.6.11":
+                    listHash="DB00C96CE16148FB9138EA3B4354702341029E6CDD85739DB1B3AF02E12B6858";
+                    helperHash="EB82C5A4B612AF9193F4BCDEBA8D264AE4BC6C53C32831D228F3D1B3A9956B57";
+                    appHash=LoginMigration.Release7611;
+                    break;
+                case "Orbit5-7.6.10":
+                    listHash="6B3573E3CEFBE9255B772AA6B16611572267A3AD5B0AF839FD2111E06831AC9D";
+                    helperHash="24D8CC3F6C3FFB322C2E21AA91EB481549001909D60D816403641CA894344537";
+                    appHash=LoginMigration.Release7610;
+                    break;
+                case "Orbit5-7.6.9":
+                    listHash="8F45A35FF52130FB0AC94ECD1CFBF81D6738BE5A2EDE215B113DD4E88A609604";
+                    helperHash="BCBCCC8748A2E49B2BAED67AAF6869844C27DE208E9D89B026AD8A0BC9E92F72";
+                    appHash=LoginMigration.Release769;
+                    break;
                 case "Orbit5-7.6.0":
                     listHash="9D7B15438EF56B3226557D51D351F843A0984D26031A20E21649E4182FDC19FC";
                     helperHash="AAFD9D35819A3F9930BB4F6757E482576EB90C5B101AF633AC27035EB78EA38E";

@@ -11,7 +11,7 @@ const out=[];
    try{
     const begin=checks;
     const checkMissing=async index=>{
-      const absent=find('.pm-meter:nth-child('+index+') .pm-val');
+      const absent=find(index===3?'.pm-delay77 .pm-meter .pm-val':'.pm-stats .pm-meter:nth-child('+index+') .pm-val');
       eq(await absent.locator('b').textContent(),'—');
       eq(await absent.locator('span').textContent(),'');
       eq(await absent.locator('span').evaluate(el=>getComputedStyle(el,'::after').content),'"暂无读数"');
@@ -57,16 +57,16 @@ const out=[];
      await tap('.pm-bookmark');await wait(100);ok(!(await hub()).profiles[0].pins.includes('[高级] 美国 03'));await k('Escape');eq(await show('.pm-map-card'),false);
     }
     if(test==='activity'){
-     eq(await txt('.pm-meter:nth-child(1) .pm-val b'),'12.8');
-     eq(await txt('.pm-meter:nth-child(3) .pm-val b'),'128');
-     await tap('.pm-meter:nth-child(3)');await check('.pm-graph');eq(await get('.pm-kinds [data-kind="1"]','aria-pressed'),'true');
+     eq(await txt('.pm-stats .pm-meter:nth-child(1) .pm-val b'),'12.8');
+     eq(await txt('.pm-delay77 .pm-meter .pm-val b'),'128');
+     await tap('.pm-delay77 .pm-meter');await check('.pm-graph');eq(await get('.pm-kinds [data-kind="1"]','aria-pressed'),'true');
      await tap('.pm-duration [data-sec="300"]');await tap('.pm-kinds [data-kind="0"]');
      ok(await p.locator('.pm-graph path').count()>=8);ok((await find('.pm-graph').boundingBox()).width>600);
      await p.locator('.pm-graph').focus();await k('ArrowLeft');ok((await txt('.pm-at')).includes(':'));
      await k('Escape');eq(await get('.pm-window','data-page'),'activity');
      await k('Escape');eq(await get('.pm-window','data-page'),'home');
      await p.evaluate(()=>{qa.tick(4500);qa.update()});await wait(80);await checkMissing(1);
-     await p.evaluate(()=>{qa.traffic(0,0);qa.update()});await wait(80);eq(await txt('.pm-meter:nth-child(1) b'),'0');
+     await p.evaluate(()=>{qa.traffic(0,0);qa.update()});await wait(80);eq(await txt('.pm-stats .pm-meter:nth-child(1) b'),'0');
      await p.evaluate(()=>{qa.tick(600001);qa.update()});await wait(80);await checkMissing(3);eq(await txt('.pm-favorite .pm-lat'),'—');
     }
     if(test==='tabs'){

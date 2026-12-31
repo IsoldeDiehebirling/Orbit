@@ -111,7 +111,7 @@ async function run(browser,width,height,theme){
     await click('clAccept');
   };
   try{
-    await page.goto('https://orbit.local/index.html?v=7.6.9');await enterProfessional(page);
+    await page.goto('https://orbit.local/index.html?v=7.7.9');await enterProfessional(page);
     await page.waitForSelector('.client-idle #launchHero');
     await page.waitForFunction(()=>document.querySelector('#earth')?.dataset.ready);
     await shot('00-home');

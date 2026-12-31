@@ -232,19 +232,19 @@ namespace Orbit
             var flags=System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static;
             var type=typeof(NativeTunProcess).GetNestedType("ServiceWorker",System.Reflection.BindingFlags.NonPublic);
             var method=type.GetMethod("IsValid",flags);
-            const string folder=@"C:\Program Files\Orbit5 Tun Service 7.6.9";
-            Check((string)type.GetField("Name",flags).GetRawConstantValue()=="Orbit5Tun769","service version");
+            const string folder=@"C:\Program Files\Orbit5 Tun Service 7.7.9";
+            Check((string)type.GetField("Name",flags).GetRawConstantValue()=="Orbit5Tun779","service version");
             Check(Path.GetFileName((string)type.GetField("DirectoryName",flags).GetValue(null))==Path.GetFileName(folder),"service directory");
-            Check(((string)type.GetField("Desktop",flags).GetValue(null)).EndsWith(@"\Programs\Orbit5-7.6.9\Orbit5.exe",StringComparison.Ordinal),"desktop version");
+            Check(((string)type.GetField("Desktop",flags).GetValue(null)).EndsWith(@"\Programs\Orbit5-7.7.9\Orbit5.exe",StringComparison.Ordinal),"desktop version");
             const string sid="S-1-5-21-9-8-7-1002";
             string digest=new string('9',64);
             string full="\""+folder+"\\Orbit.Tun.exe\" --orbit5-service "+sid+" "+digest;
-            foreach(string arg in new[]{full,full+" ",full.Replace("7.6.9","0.0.0"),full.Replace("Orbit.Tun.exe","other.exe"),
-                full.Replace("7.6.9","7.6.0"),full.Replace("7.6.9","7.5.9"),full.Replace("7.6.9","7.4.9"),full.Replace("7.6.9","7.3.9"),full.Replace("7.6.9","7.2.9"),full.Replace("7.6.9","7.1.9"),full.Replace("7.6.9","7.0.9"),full.Replace("7.6.9","6.9.10"),full.Replace("7.6.9","6.9.9"),full.Replace("7.6.9","6.8.9"),full.Replace("7.6.9","6.7.10"),full.Replace("7.6.9","6.7.9"),full.Replace("7.6.9","6.7.3"),full.Replace("7.6.9","6.7.2"),full.Replace("7.6.9","6.7.1"),full.Replace("7.6.9","6.7.0"),full.Replace("7.6.9","6.6.0"),full.Replace("7.6.9","6.5.0"),full.Replace("7.6.9","6.4.0"),full.Replace("7.6.9","6.3.0"),full.Replace("7.6.9","6.2.0"),full.Replace("7.6.9","6.1.0"),full.Replace("7.6.9","6.0.1"),full.Replace("7.6.9","6.0.0"),full.Replace("7.6.9","5.3.0"),full.Replace("7.6.9","5.2.2"),full.Replace("7.6.9","5.2.1"),
-                full.Replace("7.6.9","5.2.0"),full.Replace("7.6.9","5.1.0"),
-                full.Replace("7.6.9","5.0.1"),full.Replace("7.6.9","5.0.0"),
+            foreach(string arg in new[]{full,full+" ",full.Replace("7.7.9","0.0.0"),full.Replace("Orbit.Tun.exe","other.exe"),
+                full.Replace("7.7.9","7.6.11"),full.Replace("7.7.9","7.6.10"),full.Replace("7.7.9","7.6.9"),full.Replace("7.7.9","7.6.0"),full.Replace("7.7.9","7.5.9"),full.Replace("7.7.9","7.4.9"),full.Replace("7.7.9","7.3.9"),full.Replace("7.7.9","7.2.9"),full.Replace("7.7.9","7.1.9"),full.Replace("7.7.9","7.0.9"),full.Replace("7.7.9","6.9.10"),full.Replace("7.7.9","6.9.9"),full.Replace("7.7.9","6.8.9"),full.Replace("7.7.9","6.7.10"),full.Replace("7.7.9","6.7.9"),full.Replace("7.7.9","6.7.3"),full.Replace("7.7.9","6.7.2"),full.Replace("7.7.9","6.7.1"),full.Replace("7.7.9","6.7.0"),full.Replace("7.7.9","6.6.0"),full.Replace("7.7.9","6.5.0"),full.Replace("7.7.9","6.4.0"),full.Replace("7.7.9","6.3.0"),full.Replace("7.7.9","6.2.0"),full.Replace("7.7.9","6.1.0"),full.Replace("7.7.9","6.0.1"),full.Replace("7.7.9","6.0.0"),full.Replace("7.7.9","5.3.0"),full.Replace("7.7.9","5.2.2"),full.Replace("7.7.9","5.2.1"),
+                full.Replace("7.7.9","5.2.0"),full.Replace("7.7.9","5.1.0"),
+                full.Replace("7.7.9","5.0.1"),full.Replace("7.7.9","5.0.0"),
                 full.Replace("1002","1003"),full.TrimStart('"'),full.Replace(digest,new string('b',64)),
-                full.Replace("--orbit5-service","--orbit4-service"),full.Replace("Orbit5 Tun Service 7.6.9","Orbit4 Tun Service 4.3.2")})
+                full.Replace("--orbit5-service","--orbit4-service"),full.Replace("Orbit5 Tun Service 7.7.9","Orbit4 Tun Service 4.3.2")})
             foreach(uint kind in new uint[]{16,32})foreach(uint start in new uint[]{2,3})
             foreach(string account in new[]{"LocalSystem","Other"}){
                 bool allow=(bool)method.Invoke(null,new object[]{arg,account,kind,start,folder,sid,digest});
@@ -311,12 +311,13 @@ namespace Orbit
         }
         private static void PackageMetadata()
         {
-            Check(PackageValue("Version")=="7.6.9"&&PackageValue("Service")=="Orbit5Tun769","service package version");
-            Check(PackageValue("Folder")=="Orbit5 Tun Service 7.6.9","service package path");
-            Check(PackageValue("ShortFolder")=="ORBT769","service package short path");
-            Check(PackageValue("Product")=="星轨 7.6.9 按需 TUN 服务 (x64)","service package name");
+            Check(PackageValue("Version")=="7.7.9"&&PackageValue("Service")=="Orbit5Tun779","service package version");
+            Check(PackageValue("Folder")=="Orbit5 Tun Service 7.7.9","service package path");
+            Check(PackageValue("ShortFolder")=="ORBT779","service package short path");
+            Check(PackageValue("Product")=="星轨 7.7.9 按需 TUN 服务 (x64)","service package name");
             var ids=new System.Collections.Generic.HashSet<Guid>();
             foreach(var previous in new[]{
+                "68F9CEA8-49AA-46BD-AD04-21CB2D2361A0","BD9E8F5F-BB06-447E-8752-12A4C542E4EE","FDBA5090-0F1F-4A9A-8E5A-16F0D39253D3",
                 "7A554D07-EF0C-4465-A0A0-E0056A838938","841BED33-8EA3-48DB-859E-E3E580AC4F07","FB7EF888-2A4F-4B4D-BDCD-FAAC75EF2124",
                 "DFDAC25E-8940-47A1-838B-3B25C72C16AE","514E98C5-6BB4-42E8-A108-74B4B0556E9E","39F9B590-0019-4D6A-9616-3971CE1AE5D1",
                 "7DD20818-DAB6-473F-B9E0-DA1A27FA0DC9","16AFB4C4-58C7-42E3-ADBA-7D157A5E238F","2ACB8920-5022-47E5-9A12-7C0E969C28AE",
@@ -340,7 +341,9 @@ namespace Orbit
                 "DD4DEC7C-929B-4A7F-A0B0-B20912AAD859","013081C4-AE23-4839-BF84-513AAE519054","AC30DA07-B50E-46E2-9CB5-D4B7B2F19351",
                 "35F6514E-D4E4-4B4B-8B6A-76B22C4CB29F","41AFD494-6532-4043-822A-97DBA42D20F1","6D41554B-FC8A-4DF2-A253-CDC2A22FF0CD",
                 "AFCD813C-642F-4418-8D86-46F4E42D6DC1","E9C8ED0B-CF41-48C8-8398-96384D6291F9","FB163967-5161-47AB-A5CA-707DE15BF9E2",
-                "435FF628-6D73-4DA7-BB07-C8B549826DC6","BAD80A3E-09FA-4A23-9DDE-999623AC4A81","F70BEC95-A460-4AF4-8E46-34195166229A"}){
+                "4147C283-48F3-4318-A656-EAFB9D10E1D8","A2A4E64E-F65C-4E3D-BA26-8B92B05EA857","57C7E559-998A-42E0-874C-15D74F3E2567",
+                "435FF628-6D73-4DA7-BB07-C8B549826DC6","BAD80A3E-09FA-4A23-9DDE-999623AC4A81","F70BEC95-A460-4AF4-8E46-34195166229A",
+                "AF7F94F4-C3FE-4BB2-8DF2-0D34EA5F9EC9","8E08E30B-4E40-438F-AA29-FF441C377791","5F327AE1-185D-44C4-B56E-52C54221F2BD"}){
                 ids.Add(Guid.Parse(previous));
             }
             foreach(string key in new[]{"ProductCode","UpgradeCode","ComponentCode"}){
