@@ -8,7 +8,7 @@ const {chromium}=require('../build/qa/node_modules/playwright-core');
 const root=path.resolve(__dirname,'..'), out=path.join(root,'build','checksqa');
 const first='[高级] 美国 03',backup='[高级] 日本 01',other='[高级] 香港 01';
 const custom='orbit-private-qa.example.org';
-const file='https://orbit.local/index.html?v=7.4.9';
+const file='https://orbit.local/index.html?v=7.6.9';
 const errors=[],blocked=[];
 fs.mkdirSync(out,{recursive:true});
 
@@ -195,6 +195,7 @@ async function tests(browser,w,h){
     assert.match(await text('notice'),/连续 2 次/);
     await probes(['Up','Up']);
     assert.deepEqual((await alerts()).map(m=>m.kind),['offline','recovered']);
+    assert.match(await text('notice'),/已有一个检测网站可以打开/);
     assert.deepEqual(await messages('select'),[]);
     assert.deepEqual(await messages('failover'),[]);
     await id('desktopNotify').uncheck();await probes(['Down','Down','Up']);

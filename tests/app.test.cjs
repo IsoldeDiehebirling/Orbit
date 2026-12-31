@@ -6,7 +6,7 @@ const {chromium}=require('../build/qa/node_modules/playwright-core');
 const root=path.resolve(__dirname,'..');
 const shots=path.join(root,'build','artifacts',process.argv[2]||'ui');
 fs.mkdirSync(shots,{recursive:true});
-const file='https://orbit.local/index.html?v=7.4.9';
+const file='https://orbit.local/index.html?v=7.6.9';
 const err=[];
 function fakeClash(){
   // This fixture exercises the explicitly opted-in exit-city lookup workflow.

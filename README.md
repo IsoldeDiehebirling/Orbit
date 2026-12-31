@@ -1,44 +1,42 @@
-# 星轨 Orbit 7.4.9 · 知行
+# 星轨 Orbit 7.6.9 · 澄境 4.0
 
-**[下载 Windows x64 安装包 · 7.4.9](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.4.9/Orbit-7.4.9-Setup-x64.exe)**　·　[便携 ZIP](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.4.9/Orbit-7.4.9-win-x64.zip)　·　[全部发布文件](https://github.com/IsoldeDiehebirling/Orbit/releases/tag/v7.4.9)
+**[下载 Windows x64 安装包](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.6.9/Orbit-7.6.9-Setup-x64.exe)**　·　[便携版](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.6.9/Orbit-7.6.9-win-x64.zip)　·　[全部文件与校验值](https://github.com/IsoldeDiehebirling/Orbit/releases/tag/v7.6.9)
 
-**已有星轨**　7.1.9 及后续正式版可在「设置 → 软件更新」直接升级。6.x 用户请先安装 **6.9.10**，重新打开再安装 **7.4.9**。[下载 6.x 两阶段应用内更新包](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.4.9/Orbit-6-to-7.4.9-InApp.zip) · [查看升级步骤](#旧版升级)
+星轨是一款 Windows 桌面代理客户端。添加自己的订阅或本地配置，选择「日常上网」即可按网站分流。也可以从 Clash Verge 导入本机配置，确认保存后独立使用星轨。
 
-**启动时恢复保护需另外授权。** 下次以同一 Windows 账户和管理员权限打开星轨，程序核验通过后会先暂停所选应用的新连接，待你确认本次出口再放行。星轨退出、更新或崩溃时，动态限制会解除。启动完成前没有持续保护。
+已安装星轨的用户可在「设置 → 软件更新」选择 GitHub 官方源并检查更新。[查看 6.x 和早期 7.x 升级步骤](#从-6x-升级)
 
-星轨是一款 Windows 桌面代理客户端。使用智能优选对比主线与备线，按程序名设置应用分流，在隐私中心检查当前出口并管理受保护应用。
+![星轨上网方案对比与自动恢复入口，使用演示数据](docs/screenshots/orbit769-plans.png)
 
-| 智能优选 | 应用分流 |
+## 断线时自动恢复
+
+1. 在简易首页点击当前方案名称，打开「断线时自动恢复」。
+2. 选一条或两条备用线路，可以来自另一份订阅。确认顺序后，点「核对并开启」。使用备线时会消耗相应订阅的流量。
+3. 默认只对本次连接生效。需要重启或换网后继续使用，可在确认前勾选「下次自动开启」。星轨会在本机加密保存选择，重新连接时核对配置与代理归属。随时可停用并忘记。
+
+| 选择备用线路 | 切换后复核 |
 | --- | --- |
-| [![根据近期测量和历史稳定性推荐主线及备线](docs/screenshots/orbit749-optimize.png)](docs/screenshots/orbit749-optimize.png) | [![选择应用并编辑分流规则](docs/screenshots/orbit749-apps.png)](docs/screenshots/orbit749-apps.png) |
+| [![选择顺序与下次自动开启](docs/screenshots/orbit769-choose.png)](docs/screenshots/orbit769-choose.png) | [![第二备用生效及三个站点的检测结果](docs/screenshots/orbit769-active.png)](docs/screenshots/orbit769-active.png) |
 
-截图使用模拟数据。点击图片查看原图。[使用指南](docs/星轨7.4使用指南.md) · [历史界面](docs/screenshots/README.md) · [开源组件说明](docs/开源选型7.3.md)
+以上截图使用演示数据。[使用指南](docs/星轨7.6使用指南.md) · [历代界面](docs/screenshots/README.md) · [组件说明](docs/开源选型7.3.md)
 
-## 选线与应用分流
+同一组的多个连接长时间没有回应时，星轨会提前检查。只有连续两轮都有相同的至少两个站点失败，才会尝试你授权的备用线路。检查通过受检线路访问 Google、Cloudflare 和 GitHub，站点能看到对应的出口地址。切换前后都要求三个站点全部通过，复核失败会撤回。
 
-- 在「智能连接 → 智能优选」查看同一配置下的主线与备线。推荐参考成功率、延迟及波动。样本不足时先完成线路对比，切换前由你确认。
-- 在「设置 → 应用分流」按程序名选择主线代理、直连或拒绝，检查规则顺序后保存。同名应用可能一起命中。规则仅影响经星轨处理的连接。
-- 换网或唤醒时，星轨会重新核对本机地址。只有原有授权和线路依然有效，才会继续重试。
+一次只接替一个故障分组的新 TCP 连接。其他分组、指定节点、直连、拒绝和 UDP 保持原样。已失败的页面可能需要刷新。需要星轨原生内核、固定主线和稳定的本机网络。启用应用连接保护、TUN 或局域网共享时，自动换线不可用。
 
-## 隐私中心与恢复授权
+## 从 6.x 升级
 
-[![星轨 7.4.9 已核验受保护程序，等待用户确认本次出口](docs/screenshots/orbit749-held.png)](docs/screenshots/orbit749-held.png)
+升级前请备份配置，重启星轨时代理连接会短暂中断。使用应用内更新时请以普通用户身份运行。
 
-1. 监测与应用保护默认关闭。使用星轨原生内核、固定单个节点和 Windows 系统代理，按需开启出口监测。星轨经选定主线向 Cloudflare 发送 HTTPS 检测请求。该服务能看见请求出口，检测结果无法代表所有应用的实际流量。
-2. 若需限制应用，先保存工作，以管理员身份打开可信的已安装版本，核对所选程序的完整路径。保护期间停止自动换线。只有原路径与原出口同时恢复并通过复核才会自动放行。
-3. 选择「启动时恢复保护」后，星轨在当前 Windows 账户下加密保存应用路径、文件标识、摘要、检测间隔和通知偏好，不保存出口地址。此选项不会更改登录启动项或自动提升权限。下次启动仍需核实程序并重新确认本次出口。
-4. 普通权限启动、程序文件变化或系统筛选服务不可用时，保护可能未生效。若看到异常提示，请先检查保护状态。关闭「启动时恢复保护」仅撤销未来授权，关闭出口监测才会同时移除本次限制。
+| 当前版本 | 在「设置 → 软件更新」选择 GitHub 官方源 |
+| --- | --- |
+| 6.7.10 正式版、6.8.9、6.9.9 | 先安装 6.9.10，重新打开后再次检查更新 |
+| 6.9.10、7.1.9 及之后的兼容版本 | 直接检查并安装 7.6.9 |
+| 早期 7.x | 如先收到 7.1.9，安装并重新打开后再检查一次 |
 
-应用保护按程序文件限制新连接，浏览器内无法区分标签页。受保护程序需要支持本机 IPv4 TCP 代理。已建立的外部连接、独立辅助进程、系统 DNS 和浏览器披露的本机地址不在完整保护范围。详见[使用边界](docs/星轨7.4使用指南.md#隐私中心)。
+在线检查失败时，可下载 [6.x 两阶段离线更新包](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.6.9/Orbit-6-to-7.6.9-InApp.zip)。将其中的 stable6 和 stable7 文件夹放入 `%LOCALAPPDATA%\Orbit5Updates`。保留已有的较新版本，选「使用本机更新」并保存，按提示依次安装，每步完成后重新打开星轨。
 
-## 旧版升级
-
-建议先备份配置并保留旧版目录。安装或重启可能短暂断网，若未自动恢复，请在新版点击「连接」。使用应用内更新时，请以普通用户身份运行星轨。退出管理员会话会解除当前应用限制。
-
-- **6.7.10 正式版、6.8.9、6.9.9**　在「设置 → 软件更新」选 GitHub 官方源，先检查并安装 6.9.10。重新打开后检查并安装最新稳定版，再次重新打开。
-- **更早的 6.x 或在线检查失败**　下载 [6.x → 7.4.9 应用内更新包](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.4.9/Orbit-6-to-7.4.9-InApp.zip)。将其中的 **stable6** 和 **stable7** 两个文件夹放入 **%LOCALAPPDATA%\Orbit5Updates**，每个目录应各有 latest.json 和对应的安装程序。不要覆盖已有的更新版本。选择「使用本机更新」并保存，按提示依次安装 6.9.10 和 7.4.9，每步都要重新打开。完成后可切回官方源。
-- **6.9.10、7.1.9、7.2.9、7.3.9**　选择官方源检查更新，即可直接安装兼容的最新稳定版。原自定义来源和本机源偏好不会自动更改。
-
+已经使用统一更新通道的版本也可下载 [7.6.9 离线更新包](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.6.9/Orbit-7.6.9-Offline-Update.zip)，将其中的 latest.json 和安装程序放入本机更新目录 stable7。自定义源和本机源不会自动切回官方源。
 
 
 ## 安装与许可
@@ -49,7 +47,7 @@
 
 ## 开发者构建
 
-[下载源码 ZIP](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.4.9/Orbit-7.4.9-source.zip) · [查看本次标签](https://github.com/IsoldeDiehebirling/Orbit/tree/v7.4.9)
+[下载源码 ZIP](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.6.9/Orbit-7.6.9-source.zip) · [查看本次标签](https://github.com/IsoldeDiehebirling/Orbit/tree/v7.6.9)
 
 公开源码不附带地理分类数据、Wintun DLL 或 sing-box 安装归档。请使用 PowerShell 7.2 或更高版本在 Windows x64 上运行下列命令。恢复和打包流程都会核对固定的 SHA-256。
 

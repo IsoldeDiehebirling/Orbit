@@ -54,10 +54,24 @@ namespace Orbit
             j.ReadAll();j.ReadAll();j=open();
             Check(Get(j).All(r=>(bool)r["read"]),"all read durable");
             j.Clear();j=open();Check(j.Items().Length==0,"clear durable");
-            var keys="enabled disabled paused changedIP resumed unknown gateError review accepted offline recovered changed failed available installed updateFailed guardAdded guardRemoved watchChanged watchRestored savedApps forgotApps restoreHeld restorePending restoreFailed".Split(' ');
+            var recovery="recoveryOk76 recoveryRollback76 recoveryMissing76 recoveryPartial76 recoveryOriginal76".Split(' ');
+            foreach(string key in recovery){
+                Check(j.Add(key)&&!j.Add(key),"recovery deduplication "+key);
+                ++now;
+            }
+            Check(!j.Add("recoveryOk76 ")&&!j.Add("recoveryUnknown76"),"reject non-template recovery input");
+            rows=Get(open());
+            Check(rows.Length==5&&rows.All(r=>r["kind"].Equals("network")&&!(bool)r["read"]),"recovery notices persist in network inbox");
+            Check(rows.Select(r=>(string)r["title"]).Distinct().Count()==5,"distinct recovery outcomes");
+            Check(rows.All(r=>!serializer.Serialize(r).Contains("网络已恢复")),"no claim of general network availability");
+            Check(j.Add("recovered")&&!j.Add("recoveryOriginal76"),"single-site event does not reset recovery dedupe");
+            Check(((string)Get(j)[0]["body"]).Contains("一个网站"),"scope of legacy single-site check");
+            Check(j.Add("recoveryRollback76")&&j.Add("recoveryOk76"),"second switch after rollback reaches the inbox");
+            j.Clear();
+            var keys="enabled disabled paused changedIP resumed unknown gateError review accepted offline recovered changed failed available installed updateFailed guardAdded guardRemoved watchChanged watchRestored savedApps forgotApps restoreHeld restorePending restoreFailed".Split(' ').Concat(recovery).ToArray();
             foreach(string key in keys){Check(j.Add(key),"known "+key);++now;}
             rows=Get(open());
-            Check(rows.Length==25,"25 templates");
+            Check(rows.Length==30,"30 templates");
             foreach(var row in rows){
                 Check(row.Count==6 && new[]{"id","time","kind","title","body","read"}.All(row.ContainsKey),"exact schema");
                 Check(new[]{"system","update","network","privacy"}.Contains(row["kind"]),"kind");

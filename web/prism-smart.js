@@ -19,7 +19,7 @@ window.PrismSmart=({root,client,model,btn,make,icon,nice,action,notify,post,sche
   const reasons={idle:'启动星轨内核后才能选择备用线路。',mode:'请选择规则或全局模式，并手动指定一条固定主线。',changed:'请先确认当前出口并应用待生效的配置。',dns:'请核对当前 DNS 设置，智能守护支持系统 DNS 和内置加密 DNS。',proxy:'当前系统代理不归星轨管理，请先核对代理归属。',tun:'请先结束 TUN 或自检。',lan:'请先关闭局域网共享。',busy:'请等待正在进行的操作完成。',cooldown:'正在冷却，结束后可再次开启。'};
   const phases={armed:'正在守护',checking:'正在检测',switching:'切换中',verifying:'切换后复核',paused:'已暂停',switched:'已切换',error:'需要检查',cooldown:'冷却中'};
   reasons.protected='应用保护已开启。只显示推荐，不更换出口。';
-  const protectedRoute=x=>x?.smartReason==='protected'||x?.reason==='protected';
+  const protectedRoute=x=>x?.smartReason==='protected'||x?.reason==='protected'||x?.recoveryReason==='protected';
   // Consent lives in the native session. Keep only an unsubmitted choice here.
   let sessionGuard=false,guardTimer=0,observedGuard=null,observedAt=0;
   function observeGuard(x){
@@ -310,14 +310,17 @@ window.PrismSmart=({root,client,model,btn,make,icon,nice,action,notify,post,sche
     const names=['当前主线','第一备线','第二备线'];
     const block=el('section','flow'),headline=el('div','headline'),path=el('div','path');
     const review=light&&!waiting&&x.phase==='armed'&&Object.hasOwn(reviews,x.smartReview?.kind)?x.smartReview:null;
-    const status=light?(waiting?'等待网络':review?'观察中':phases[x.phase]||'正在守护'):on?'备用线路已开启':ready&&canPlan?'待确认':'仅预览';
+    const recovery=on&&!light&&x.recovery===true;
+    const status=light?(waiting?'等待网络':review?'观察中':phases[x.phase]||'正在守护'):recovery?phases[x.phase]||'已开启':on?'备用线路已开启':ready&&canPlan?'待确认':'仅预览';
     const phase=el('span','phase',status);
     if(review)coolingLabel(phase,review.remainingMs,'观察');
     else if(light&&!waiting&&x.retryMs>0)coolingLabel(phase,x.retryMs,'暂缓');
     else if(!waiting&&((light&&x.phase==='cooldown')||(!on&&x?.smartReason==='cooldown')))coolingLabel(phase,light?x.remainingMs:x.smartRemainingMs);
-    headline.append(glyph('branches',19),el('strong','headname',light&&!x.continuous?'智能守护 · 单次':'智能守护'),phase);
+    headline.append(glyph('branches',19),el('strong','headname',recovery?'断线时自动恢复':light&&!x.continuous?'智能守护 · 单次':'智能守护'),phase);
     block.dataset.state=light?'on':ready&&canPlan?'ready':'hold';
-    block.append(headline,path,review?reviewCard(review):el('p','explain',on&&!light?'请到「备用线路」中查看已授权的任务。':
+    if(recovery)names[0]='默认线路';
+    block.append(headline,path,review?reviewCard(review):el('p','explain',recovery?'只接替出故障的一组新连接。打开「备用线路」可查看三站检查结果及实际使用的备用线路。':
+      on&&!light?'请到「备用线路」中查看已授权的任务。':
       light&&waiting?'网络变化中，暂停检查。网络稳定后只看新的故障记录。':
       light?'只使用已确认的线路。更改推荐偏好不会改变本次授权。':
       '主线连续失败，星轨会核对两个站点。只切换到双站都通过的备线。'+
@@ -335,6 +338,13 @@ window.PrismSmart=({root,client,model,btn,make,icon,nice,action,notify,post,sche
     if(!ready&&!on)body.append(el('p','status',note));
     if(ready&&!canPlan)body.append(el('p','status',model().loading?'正在读取可用线路…':'当前订阅没有其他可用备线。'));
     if(x?.detail&&!review&&!(waiting&&light)){const detail=el('p','status',x.detail);detail.setAttribute('role','status');body.append(detail)}
+    if(!on&&x?.recoveryReason==='ready'&&!pending&&!waiting&&!protectedRoute(x)&&!model().busy){
+      const more=button('measure','设置断线自动恢复，可选其他订阅',()=>{
+        if(stamp!==identity(client.state)||client.state.standby?.enabled||client.state.standby?.recoveryReason!=='ready'||model().busy)return;
+        dismiss(false);action('standby');
+      });
+      more.append(glyph('chevron',14));more.setAttribute('aria-haspopup','dialog');body.append(more);
+    }
     if(light&&!waiting&&!pending&&!model().busy&&root.querySelector('.pm-health-entry:not([hidden])')&&
       (['partial','uncertain'].includes(review?.kind)||x.phase==='error')){
       const help=button('diagnose','查看网络健康',()=>{
@@ -457,7 +467,7 @@ window.PrismSmart=({root,client,model,btn,make,icon,nice,action,notify,post,sche
     const next=JSON.stringify([stamp,tab,mode,data.scope,data.scopeCount,model().busy,model().loading,!!pending,protectedRoute(x),
       optimized?[optimized.key,optimized.close,data.source,data.note,x?.smartReason,x?.enabled,x?.cooling]:
       tab==='rank'?[data.source,data.ready,data.note,data.best?.row.key,data.rows.filter(v=>v.samples>0).map(v=>[v.row.key,v.at,v.score,v.eligible,v.reason,v.row.active])]:
-      [sessionGuard,x?.smartReason,x?.enabled,x?.phase,x?.smart,x?.continuous,x?.transfers,x?.detail,x?.choices,x?.retryMs>0,
+      [sessionGuard,x?.smartReason,x?.recoveryReason,x?.recovery,x?.enabled,x?.phase,x?.smart,x?.continuous,x?.transfers,x?.detail,x?.choices,x?.retryMs>0,
         x?.smartReview?.kind,x?.smartReview?.first,x?.smartReview?.second,x?.checkedAt,!!root.querySelector('.pm-health-entry:not([hidden])'),
         s.networkRecovery?.phase,model().rows.length,planKey(plan),data.source,data.rows.filter(v=>v.eligible).map(v=>[v.row.key,v.score,v.delay])]]);
     if(!force&&sig===next)return;

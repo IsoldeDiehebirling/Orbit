@@ -14,19 +14,19 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 
 #if UNINSTALL
-[assembly: AssemblyTitle("星轨 7.4.9 · 卸载")]
+[assembly: AssemblyTitle("星轨 7.6.9 · 卸载")]
 #else
-[assembly: AssemblyTitle("星轨 7.4.9 · 离线安装")]
+[assembly: AssemblyTitle("星轨 7.6.9 · 离线安装")]
 #endif
 [assembly: AssemblyProduct(OrbitSetup.Package.DisplayName)]
-[assembly: AssemblyVersion("7.4.9.0")]
-[assembly: AssemblyFileVersion("7.4.9.0")]
+[assembly: AssemblyVersion("7.6.9.0")]
+[assembly: AssemblyFileVersion("7.6.9.0")]
 
 namespace OrbitSetup
 {
     internal static class Package
     {
-        internal const string Version="7.4.9", DisplayName="星轨 "+Version+" · 澄境", Shortcut="星轨.lnk", VersionedShortcut=DisplayName+".lnk";
+        internal const string Version="7.6.9", DisplayName="星轨 "+Version+" · 澄境", Shortcut="星轨.lnk", VersionedShortcut=DisplayName+".lnk";
         internal const string App="Orbit5.exe", Helper="Uninstall.exe", FolderName="Orbit5-"+Version;
         internal const string List="SHA256SUMS.txt";
         private static readonly UTF8Encoding Utf8=new UTF8Encoding(false,true);
@@ -161,6 +161,21 @@ namespace OrbitSetup
         {
             string listHash,helperHash,appHash;
             switch(Path.GetFileName(directory)){
+                case "Orbit5-7.6.0":
+                    listHash="9D7B15438EF56B3226557D51D351F843A0984D26031A20E21649E4182FDC19FC";
+                    helperHash="AAFD9D35819A3F9930BB4F6757E482576EB90C5B101AF633AC27035EB78EA38E";
+                    appHash=LoginMigration.Release760;
+                    break;
+                case "Orbit5-7.5.9":
+                    listHash="FC94D6B2FCEC1AB3E7BDEED0E756D1FCFB5C1DA9CA311DC5B07FF98EE7FEE172";
+                    helperHash="E8F591900C3D0F46C42274CFA82525C82EB958DAC08B385C7512B61BFC1CA0B2";
+                    appHash=LoginMigration.Release759;
+                    break;
+                case "Orbit5-7.4.9":
+                    listHash="A8BE2644AE5752CE9FE146159EFAD0FF37DC0CD1A4993753DF3FFB58980C02A7";
+                    helperHash="54B1A9CEC7E92C508E41CD4B8834C22299FBD9155AC102BFFD78688B36DBE2F9";
+                    appHash=LoginMigration.Release749;
+                    break;
                 case "Orbit5-7.3.9":
                     listHash="DB06B2981322A60C64AE6889CAD853C4C0E205730E2E1C7263485EDB2208CFC3";
                     helperHash="339382528A5E167828F3D6E250379455350166E712E77DD8B3DBD21C91E49422";
@@ -306,7 +321,14 @@ namespace OrbitSetup
                             progress(100);
                             return known[App];
                         }
-                        stage=Path.Combine(parent,".orbit5-install-"+Guid.NewGuid().ToString("N"));
+                        // Keep the full GUID for the temporary directory, but
+                        // minimize the prefix on deep per-user paths. Ask the
+                        // runtime to normalize every final staged path before
+                        // creating anything. Its own full-path limit must not
+                        // interrupt the verified-file cleanup halfway through.
+                        stage=Path.Combine(parent,".o5-"+Guid.NewGuid().ToString("N"));
+                        foreach(string relative in known.Keys)
+                            Path.GetFullPath(Path.Combine(stage,relative.Replace('/','\\')));
                         if(Exists(stage,true))throw new IOException();
                         Folder(stage,true);
                         created=true;

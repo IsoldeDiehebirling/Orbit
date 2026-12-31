@@ -3,7 +3,7 @@
 window.OrbitPrivacy=(()=>{
   let env,data=null,signature='',page='',filter='all',awaiting='',navBadge,navInbox,navPrivacy;
   const pages={privacy:'隐私中心',inbox:'消息中心'};
-  const categories={all:'全部',privacy:'隐私',network:'网络',update:'更新',system:'系统'};
+  const categories={all:'全部',unread:'未读',privacy:'隐私',network:'网络',update:'更新',system:'系统'};
   const phases={off:'出口监测已关闭',checking:'正在复核出口',first:'确认初始出口',ok:'出口与记录一致',changed:'出口或路径有变化',unknown:'暂时无法确认',blocked:'连接已受限',error:'保护需要检查'};
   const glyph=(name,size=18)=>{
     const span=el('span','pv-glyph');
@@ -32,8 +32,14 @@ window.OrbitPrivacy=(()=>{
     b.setAttribute('role','switch');b.setAttribute('aria-label',name);b.setAttribute('aria-checked',String(value));
     return b;
   }
-  const fmt=(ms,opts)=>Number.isFinite(ms)&&ms>0?new Date(ms).toLocaleString('zh-CN',opts):'—';
-  const clock=ms=>fmt(ms,{hour:'2-digit',minute:'2-digit',hour12:false});
+  const fmt=(ms,opts)=>Number.isFinite(ms)&&ms>0&&ms<=8640000000000000?new Date(ms).toLocaleString('zh-CN',opts):'—';
+  const clock=ms=>fmt(ms,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  const fullTime=ms=>fmt(ms,{dateStyle:'medium',timeStyle:'medium'});
+  function timestamp(ms){
+    const t=el('time','',clock(ms));
+    if(Number.isFinite(ms)&&ms>0&&!isNaN(+new Date(ms))){t.dateTime=new Date(ms).toISOString();t.title=fullTime(ms);t.setAttribute('aria-label',t.title)}
+    return t;
+  }
   function date(ms){
     const opts={year:'numeric',month:'numeric',day:'numeric'},day=fmt(ms,opts),now=new Date(Date.now());
     if(day===fmt(+now,opts))return '今天';
@@ -88,18 +94,39 @@ window.OrbitPrivacy=(()=>{
     if(!Object.hasOwn(pages,page))return;
     const {screen}=env,prev=screen.querySelector('.pv-view');
     if(!refresh&&prev)return;
-    const focus=prev?.contains(document.activeElement)?document.activeElement.dataset.pv:null;
+    const same=prev?.dataset.section===page,focused=same&&prev.contains(document.activeElement);
+    const focus=focused?document.activeElement.dataset.pv:null;
+    const movement=same&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&env.root.dataset.steady!=='1';
+    const selected=movement&&prev.querySelector('.pv-choice[aria-pressed=true]');
+    const origin=selected&&selected.getBoundingClientRect();
+    const oldUnread=movement&&page==='inbox'?new Set(Array.from(prev.querySelectorAll('.pv-message[data-unread=true] [data-pv^="go-"]'),b=>b.dataset.pv)):null;
     const scroller=el('div','pv-view pm-scroll');scroller.tabIndex=0;
     scroller.role='region';scroller.setAttribute('aria-label',pages[page]);scroller.dataset.section=page;
     const body=el('div','pv-body');scroller.append(body);
     if(!data)body.append(empty('info','当前窗口未连接隐私服务','请从星轨主窗口打开。'));
     else if(page==='privacy')privacy(body);
     else inbox(body);
-    const pos=prev?.scrollTop||0;
+    const pos=same?prev.scrollTop:0;
     screen.replaceChildren(scroller);scroller.scrollTop=pos;
-    if(focus){
-      const next=[...scroller.querySelectorAll('[data-pv]')].find(b=>b.dataset.pv===focus&&!b.disabled);
+    if(selected){
+      const current=scroller.querySelector('.pv-choice[aria-pressed=true]');
+      if(current&&selected.dataset.pv!==current.dataset.pv){
+        const target=current.getBoundingClientRect(),dx=origin.left-target.left;
+        if(Math.abs(dx)>1&&Math.abs(dx)<scroller.clientWidth&&Math.abs(origin.top-target.top)<2){
+          current.style.setProperty('--pv-origin',dx+'px');current.classList.add('pv-slide');
+        }
+      }
+    }
+    if(oldUnread?.size)for(const jump of scroller.querySelectorAll('.pv-message[data-unread=false] [data-pv^="go-"]'))
+      if(oldUnread.has(jump.dataset.pv))jump.closest('.pv-message').classList.add('pv-marked');
+    if(focused){
+      const controls=[...scroller.querySelectorAll('[data-pv]:enabled')];
+      const aliases={enable:'disable',disable:'enable',saveApps:'forgetApps',forgetApps:'saveApps'};
+      const pick=k=>controls.find(b=>b.dataset.pv===k);
+      const next=pick(focus)||pick(aliases[focus])||(focus?.startsWith('read-')&&pick('go-'+focus.slice(5)))||pick('filter-'+filter);
       (next||scroller).focus({preventScroll:true});
+      if(next){const a=next.getBoundingClientRect(),bounds=scroller.getBoundingClientRect();
+        if(a.top<bounds.top||a.bottom>bounds.bottom)next.scrollIntoView({block:'nearest',behavior:'instant'});}
     }
   }
   function empty(name,title,note){
@@ -120,11 +147,16 @@ window.OrbitPrivacy=(()=>{
     const desc=d.restoring?'核验完成前无法确认保护状态。':d.startup==='permission'?'请退出星轨，再用同一账户以管理员身份打开。当前未限制应用。':
       d.startup==='failed'?'已保存的应用或系统规则无法核实。请检查程序是否更新，撤销启动授权后重新添加。':
       d.startup==='held'&&phase==='first'?'所选应用已暂停。确认本次出口后才能恢复。':d.detail||(isOn?'正在核对本次会话的代理出口。':'仅监测星轨原生固定主线。开启后可确认初始出口。');
-    const head=row('pv-top',mark,copy,toggle('出口 IP 监测',!!isOn,isOn?'disable':'enable'));
-    hero.append(head,el('p','pv-detail',desc));
+    const control=toggle('出口 IP 监测',!!isOn,isOn?'disable':'enable');
+    const caption=el('p','pv-detail',desc);caption.id='pv-description';control.setAttribute('aria-describedby',caption.id);
+    copy.append(caption);
+    const head=row('pv-top',mark,copy,control);hero.append(head);
+    hero.dataset.monitor=isOn?'on':'off';
     if(isOn){
       const checks=row('pv-checks',withText(d.baseline||'未确认','已确认出口'),withText(d.current||'—','最近检测'),withText(clock(d.checkedAt),'检测时间'));
-      checks.lastChild.title=fmt(d.checkedAt,{dateStyle:'short',timeStyle:'medium'});
+      checks.lastChild.title=fullTime(d.checkedAt);
+      checks.lastChild.firstChild.replaceChildren(timestamp(d.checkedAt));
+      if(phase==='changed')checks.children[1].classList.add('pv-changed');
       hero.append(checks);
       const actions=row('pv-actions');
       if(approve)actions.append(button('accept',phase==='first'?'确认初始出口':'确认新路径与出口',()=>send('accept',d.revision),'pv-primary','tick'));
@@ -141,53 +173,77 @@ window.OrbitPrivacy=(()=>{
       !d.apps.length?'出口异常时，暂停所选程序的新连接。':
       !d.armed?'目前没有对所选应用实施网络限制。':phase==='first'?'请先确认本次出口。后续只有原路径和原出口可自动恢复。':d.paused?'原路径和原出口恢复后自动放行。新路径或新出口需确认。':'原路径和原出口可自动恢复。发生变化时需你确认。';
     const appList=el('section','pv-panel pv-apps');
-    appList.append(row('pv-row',withText('应用连接保护',status),add));
+    const appHead=withText('应用连接保护',status);
+    const permission=el('span','pv-permission',d.admin?'管理员权限':'普通权限');
+    appHead.firstChild.append(permission);
+    if(add.disabled)add.title=d.saved?'请先关闭启动时恢复保护':d.apps.length>=16?'最多添加 16 个应用':status;
+    appList.append(row('pv-row pv-tools',appHead,add));
     for(const app of d.apps){
       const state=!d.armed?'未保护':d.paused?'已暂停':'限制直连';
+      const flag=el('span','pv-appstate',state);flag.dataset.tone=!d.armed?'quiet':d.paused?'hold':'active';
       const remove=button('remove-'+app.id,'移除',()=>send('remove',app.id));
-      remove.setAttribute('aria-label','移除 '+app.name);
+      remove.setAttribute('aria-label','移除 '+app.name+(d.saved?'，同时撤销整份启动授权':''));
+      if(d.saved)remove.title='移除会同时撤销整份启动授权';
       const name=el('span','pv-appname',app.name);
       name.dir='auto';name.title=app.name;
-      appList.append(row('pv-row pv-app',glyph('appgraph',19),name,el('span','pv-appstate',state),remove));
+      appList.append(row('pv-row pv-app',glyph('appgraph',19),name,flag,remove));
     }
     if(d.saved||d.apps.length){
       const saved=toggle('启动时恢复保护',!!d.saved,d.saved?'forgetApps':'saveApps');
       saved.disabled=!!d.restoring||(!d.saved&&(!d.admin||!d.armed||phase==='error'));
-      const note=d.saved?'已保存。调整应用、间隔或通知前，请先关闭此项。':'下次以管理员身份启动时先暂停新连接，确认出口后再放行。';
+      const note=d.saved?'已保存。关闭后可重新设置应用、间隔和通知，不影响本次保护。':'下次以管理员身份启动时先暂停新连接，确认出口后再放行。';
       appList.append(row('pv-row pv-startup',glyph('shield',19),withText('启动时恢复保护',note),saved));
     }
-    appList.append(el('p','pv-foot','保护按程序生效，覆盖所有标签页。启用后停止自动换线。退出星轨会解除本次限制。'));
+    appList.append(el('p','pv-foot','保护覆盖所选程序的所有标签页。启用后停止自动换线，退出星轨即解除本次限制。'));
     const opts=el('section','pv-panel pv-options');
-    const timers=row('pv-segments');timers.role='group';timers.setAttribute('aria-label','检测间隔');
+    const timers=choices('pv-segments');timers.role='group';timers.setAttribute('aria-label','检测间隔');
     for(const [s,label] of [[30,'30 秒'],[180,'3 分钟'],[600,'10 分钟']]){
       const b=button('interval-'+s,label,()=>{if(s!==d.interval)send('interval',s)},'pv-choice');
       b.disabled=!!d.saved;b.setAttribute('aria-pressed',String(d.interval===s));timers.append(b);
     }
-    opts.append(row('pv-row pv-wrap',withText('检测间隔','定期通过代理访问 Cloudflare'),timers));
+    opts.append(row('pv-row pv-wrap',glyph('clock',19),withText('检测间隔','定期通过代理访问 Cloudflare'),timers));
     const notify=toggle('系统通知',!!d.notice,'notice');notify.disabled=!!d.saved;
-    opts.append(row('pv-row',withText('系统通知','关闭后仍可在消息中心查看记录。'),notify));
+    opts.append(row('pv-row',glyph('chat',19),withText('系统通知','关闭后仍可在消息中心查看记录。'),notify));
     const note=el('p','pv-foot','Cloudflare 可看到检测请求的出口 IP。检测只反映当前探测路径，不能证明每个应用都使用同一出口。');
     opts.append(note);
     body.append(appList,opts);
     if(d.restoring)body.querySelectorAll('button').forEach(b=>b.disabled=true);
   }
+  // Arrow keys move focus; only an explicit click/Space/Enter sends a choice.
+  function choices(cls){
+    const box=row(cls);
+    box.addEventListener('keydown',e=>{
+      if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.isComposing||env.blocked())return;
+      const items=[...box.querySelectorAll('button:enabled')],index=items.indexOf(e.target);
+      if(index<0)return;
+      const target={ArrowRight:(index+1)%items.length,ArrowLeft:(index+items.length-1)%items.length,Home:0,End:items.length-1}[e.key];
+      if(!Number.isInteger(target))return;
+      e.preventDefault();e.stopPropagation();items[target].focus();
+    });
+    return box;
+  }
   function inbox(body){
     const messages=data.messages.slice().sort((x,y)=>y.time-x.time);
     const unread=messages.filter(m=>!m.read).length;
     const all=button('readAll','全部标为已读',()=>send('readAll'),'pv-link','tick');all.disabled=!unread;
-    const clear=button('clear','清空',()=>send('clear'));
+    const clear=button('clear','清空',()=>send('clear'),'pv-danger');
+    clear.title='清空所有类别的消息';clear.setAttribute('aria-label',clear.title);all.title='将所有类别的消息标为已读';
     clear.disabled=!messages.length;
-    const bar=row('pv-row pv-header',el('strong','',unread?unread+' 条未读':'没有未读消息'),all,clear);
-    body.append(bar);
+    const summary=el('strong','pv-summary',unread?unread+' 条未读':'没有未读消息');
+    summary.setAttribute('role','status');
+    const bar=row('pv-row pv-header',glyph('chat',20),summary,all,clear);
+    const toolbar=row('pv-panel pv-toolbar',bar);body.append(toolbar);
     if(data.memoryOnly)body.append(el('p','pv-foot','存储不可写，当前消息更改仅在内存生效。'));
-    const tabs=row('pv-filter');tabs.role='group';tabs.setAttribute('aria-label','消息类型');
+    const tabs=choices('pv-filter');tabs.role='group';tabs.setAttribute('aria-label','消息类型');
     for(const [id,label] of Object.entries(categories)){
-      const b=button('filter-'+id,label,()=>{filter=id;draw(page,true)},'pv-choice');
+      const b=button('filter-'+id,label,()=>{if(filter!==id){filter=id;draw(page,true);env.screen.querySelector('.pv-view').scrollTop=0}},'pv-choice');
+      const count=id==='all'?messages.length:id==='unread'?unread:messages.filter(m=>m.kind===id).length;
+      b.setAttribute('aria-label',label+'，'+count+' 条');b.append(el('span','pv-total',count));
       b.setAttribute('aria-pressed',String(id===filter));tabs.append(b);
     }
-    body.append(tabs);
-    const shown=messages.filter(m=>filter==='all'||m.kind===filter);
-    if(!shown.length)body.append(empty('chat',filter==='all'?'还没有消息':'暂无'+categories[filter]+'消息','新的提醒会显示在这里。'));
+    toolbar.append(tabs);
+    const shown=messages.filter(m=>filter==='all'||(filter==='unread'?!m.read:m.kind===filter));
+    if(!shown.length)body.append(empty('chat',filter==='all'?'还没有消息':filter==='unread'?'消息都读完了':'暂无'+categories[filter]+'消息',filter==='unread'?'选择「全部」查看已读记录。':'新的提醒会显示在这里。'));
     let when='',group;
     for(const m of shown){
       const day=date(m.time);
@@ -198,7 +254,7 @@ window.OrbitPrivacy=(()=>{
       const kind=['privacy','network','update','system'].includes(m.kind)?m.kind:'system';
       const entry=el('article','pv-message');entry.dataset.kind=kind;entry.dataset.unread=String(!m.read);
       const avatar=row('pv-avatar',glyph(({privacy:'shield',network:'pulse',update:'download',system:'cog'})[kind],22));
-      const title=row('pv-meta',el('span','',categories[kind]),el('time','',clock(m.time)));
+      const title=row('pv-meta',el('span','',categories[kind]),timestamp(m.time));
       if(!m.read)title.prepend(el('span','pv-unread','未读'));
       const info=row('pv-copy',title,el('h3','',m.title),el('p','',m.body));
       const ops=row('pv-actions');
@@ -210,7 +266,7 @@ window.OrbitPrivacy=(()=>{
         if(kind==='system')env.go('settings');
       };
       ops.append(button('go-'+m.id,({privacy:'查看保护状态',network:'查看网络活动',update:'查看更新',system:'打开设置'})[kind],jump,'pv-link','arrow'));
-      if(!m.read)ops.append(button('read-'+m.id,'标为已读',()=>send('read',m.id),'pv-subtle'));
+      if(!m.read){const mark=button('read-'+m.id,'标为已读',()=>send('read',m.id),'pv-subtle','tick');mark.setAttribute('aria-label','标为已读，'+m.title);ops.append(mark);}
       info.append(ops);entry.append(avatar,info);group.append(entry);
     }
   }
@@ -220,5 +276,7 @@ window.OrbitPrivacy=(()=>{
     if(m.page)open(m.page);
   });
   document.addEventListener('visibilitychange',()=>{if(awaiting&&!document.hidden)open(awaiting)});
-  return Object.freeze({mount,draw,open,sync});
+  // Only expose the restriction flag. No program names leave this view.
+  const guarded=()=>!!(data?.apps?.length||data?.armed||data?.paused||data?.startup==='held');
+  return Object.freeze({mount,draw,open,sync,guarded});
 })();

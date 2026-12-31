@@ -102,12 +102,17 @@ window.PrismMigration=({make,link,glyph,content,cta,footerInfo,go,sample,redraw}
     const top=el('section','top'),copy=el('div','copy');
     const name=f&&Object.hasOwn(known,f.owner)?known[f.owner]:'待核对';
     const quick=privateMode||error||loading&&!run?null:model.shortcut;
+    // Only relabel the empty-library import invitation. A warning or a recovery
+    // instruction from the model always takes priority over onboarding.
+    const firstImport=!privateMode&&!error&&!loading&&!quick&&model.focus==='profile'&&model.action==='verge';
+    const firstStep=firstImport&&step.id==='profile';
     const guide=el('p','guide',error?'请重新检查本机状态。':privateMode?'隐私模式下不读取迁移来源。':
       quick?quick.detail:s.lease==='owned'&&s.localRetired?'本次接管结束时会关闭 Windows 手动代理，保留旧地址和例外列表。':
+      firstImport?'导入不会切换网络。检查线路后，再决定是否连接。':
       s.profiles?.length?'已有星轨配置，可跳过导入。按需查看各项，再决定是否切换。':'先预览本机配置。保存、试运行和正式切换分别确认。');
     guide.id='xmGuide';
     copy.append(el('small','kicker','系统代理 · '+name),
-      el('h3','heading',error?'本机检查未完成':loading&&!run?'正在核对迁移条件':quick?.title||model.title),guide);
+      el('h3','heading',error?'本机检查未完成':loading&&!run?'正在核对迁移条件':firstImport?'先导入常用线路':quick?.title||model.title),guide);
     top.append(copy);
     if(quick){
       const connect=quick.action==='migrationConnect',key=connect?'connect':'retire';
@@ -131,20 +136,21 @@ window.PrismMigration=({make,link,glyph,content,cta,footerInfo,go,sample,redraw}
     }
     const title=el('div','detailtitle');title.append(glyph(icons[step.id],20),el('h3','name',step.title));
     pane.dataset.tone=step.tone;pane.setAttribute('aria-label',step.title);
-    pane.append(title,el('p','reason',step.detail));
+    pane.append(title,el('p','reason',firstStep?'先预览线路和规则，再保存副本。原来的设置会保留。':step.detail));
     const actions=el('div','actions'),used=new Set();
     function add(key,text){
       if(!key||used.has(key)||!text)return;used.add(key);
       const b=control(text,()=>jump(key),'go-'+key);b.disabled=busy||!!run||key==='verge'&&privateMode;
       actions.append(b);
     }
-    add(step.action,step.label);
+    add(step.action,firstStep?'从 Clash Verge 导入':step.label);
     if(step.id==='profile'&&s.profiles?.length&&!s.libraryClosed&&!s.fault)add('profiles','核对策略组');
     if(step.id==='route'&&s.running)add('health','网络健康');
     if(step.id==='independence')add('independence','核对连接');
     if(step.id==='rollback')add('recovery','网络恢复');
     if(step.id==='trial'&&s.running)add('readiness','查看接管检查');
     if(actions.childElementCount)pane.append(actions);
+    if(firstStep)pane.append(el('p','alternative','有订阅链接或文件？去「订阅」页添加。'));
     if(!privateMode)pane.append(watch(f,busy,loading));
     duo.append(steps,pane);content.append(duo);
     align.disconnect();align.observe(steps);

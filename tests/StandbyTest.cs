@@ -24,6 +24,12 @@ namespace Orbit
 #endif
     internal sealed partial class NativeEngine
     {
+        internal string Path76(string host,string protocol)
+        {
+            var attempt=new NativeTrace.Attempt();
+            var route=Decide(host,443,protocol,null,CancellationToken.None,attempt).GetAwaiter().GetResult();
+            return route.Recovery==null?route.Name:"borrowed-"+route.Recovery.Slot;
+        }
         internal INativeFlowLifetime SmartFixtureFlow(string selector,string transport)
         {
             lock(gate){
@@ -963,6 +969,91 @@ namespace Orbit
             }finally{dead.Stop();good.Stop();}
         }
 
+        // Real nested policy: Google and GitHub resolve to a shared, broken
+        // child selector, while ORBIT points elsewhere. A second group uses
+        // the very same failed leaf but has a different purpose. All requests
+        // stay on loopback. Only the three external health votes are fixtures.
+        private void NestedRecovery76()
+        {
+            var failed=new TcpListener(IPAddress.Loopback,0);
+            var backup=new TcpListener(IPAddress.Loopback,0);
+            try{
+                failed.Start();backup.Start();
+                // Previous scenarios have filled 15 of the 16 synthetic slots.
+                store.Remove(store.List().Single(p=>p.Name=="Guard-A").Id);
+                var a=Fake("Daily","RootLine","Broken");
+                var b=Fake("Second","Other","Reserve");
+                string badPort=((IPEndPoint)failed.LocalEndpoint).Port.ToString();
+                string goodPort=((IPEndPoint)backup.LocalEndpoint).Port.ToString();
+                a.Content=a.Content.Replace("10524",badPort).Replace("socks5","http")+
+                    "  - {name: HongKong, type: select, proxies: [Broken, RootLine]}\n"+
+                    "  - {name: Proxies, type: select, proxies: [HongKong, DIRECT]}\n"+
+                    "  - {name: Search, type: select, proxies: [Proxies, DIRECT]}\n"+
+                    "  - {name: Work, type: select, proxies: [Broken, DIRECT]}\n"+
+                    "rules:\n  - DOMAIN,route.invalid,Search\n  - DOMAIN,git.invalid,Proxies\n"+
+                    "  - DOMAIN,work.invalid,Work\n  - DOMAIN,explicit.invalid,Broken\n"+
+                    "  - DOMAIN,blocked.invalid,REJECT\n  - MATCH,DIRECT\n";
+                a.Content=a.Content.Replace("10523",badPort).Replace("port: "+badPort+"}","port: "+badPort+", udp: true}");
+                b.Content=b.Content.Replace("socks5","http").Replace("10523",goodPort);
+                store.Save(a);store.Save(b);
+                options=new PlanOptions{Mode="rule",Dns="system"};
+                options.UseProvider(a.Id,true);
+                Interlocked.Exchange(ref smartAfter,0);
+                Start(store.Get(a.Id),false,active).GetAwaiter().GetResult();
+                var s=active;var n=s.Native;
+                var seen=new List<string>();
+                StandbyFixtureLease=()=>true;
+                StandbyFixture=(engine,node,ct)=>{
+                    seen.Add(node);
+                    return Task.FromResult(node=="Broken"?2:7); // CF only on the failed route
+                };
+                var m=Arm(a,null);m["firstProfile"]=b.Id;m["firstNode"]="Other";
+                m["firstRevision"]=b.Revision;m.Add("recovery",true);
+                Send(m,prompt=>prompt.Contains("GitHub")&&prompt.Contains("Second"));
+                Verify(standby!=null&&standby.Recovery&&standby.Watch76!=null&&seen.Count==0,"new explicit recovery grant without probing");
+                Verify(s.Selected=="RootLine"&&n.Path76("route.invalid","tcp")=="Broken","default and real leaf differ");
+                standby.Since=Now()-1;
+                for(int i=0;i<2;i++){
+                    if(i==1)Thread.Sleep(1050);
+                    var refuse=ReplyToGuard(failed,false);
+                    bool rejected=false;
+                    using(var timeout=new CancellationTokenSource(4000)){
+                        try{using(n.Open("route.invalid",443,"tcp",null,timeout.Token).GetAwaiter().GetResult()){}}
+                        catch(IOException){rejected=true;}
+                    }
+                    Verify(rejected&&refuse.Wait(4000),"HTTP CONNECT on selected child failed");
+                    CheckSmartPulse(s);WaitStandby();
+                    if(i==0)Verify(seen.Count==0,"one bad request does not switch");
+                }
+                Verify(seen.SequenceEqual(new[]{"Broken","Broken","Other","Other"}),"rule leaf tested twice, cross profile validated then rechecked");
+                Verify(active==s&&s.Selected=="RootLine"&&standby.Watch76.Current.Slot==1&&standby.Mask76==7&&standbyPhase=="cooldown",
+                    "temporary borrow keeps original profile, default and listening session");
+                Verify(n.Path76("git.invalid","tcp")=="borrowed-1"&&n.Path76("work.invalid","tcp")=="Broken"&&
+                    n.Path76("explicit.invalid","tcp")=="Broken"&&n.Path76("local.invalid","tcp")=="DIRECT",
+                    "same selector shares recovery, other selector on same leaf, explicit and direct preserved");
+                bool blocked=false;
+                try{n.Path76("blocked.invalid","tcp");}catch(UnauthorizedAccessException){blocked=true;}
+                Verify(blocked,"REJECT takes precedence");
+                bool udp=false;
+                try{udp=n.Path76("route.invalid","udp")=="Broken";}catch(IOException){udp=true;}
+                Verify(udp,"UDP never gets the borrowed TCP transport");
+                var accept=ReplyToGuard(backup,true);
+                using(var timeout=new CancellationTokenSource(5000))
+                using(var stream=n.Open("route.invalid",443,"tcp",null,timeout.Token).GetAwaiter().GetResult()){
+                    Verify(accept.Wait(4000)&&stream.ReadByte()=='B'&&!failed.Pending(),"actual CONNECT crosses into approved alternate subscription");
+                    var lifetime=(INativeFlowLifetime)stream;
+                    Send(Op("stop"));
+                    Verify(lifetime.Retired&&standby==null&&n.Path76("route.invalid","tcp")=="Broken","revocation retires borrowed flow and clears override");
+                }
+                Verify(store.Get(a.Id).Revision==a.Revision&&store.Get(b.Id).Revision==b.Revision&&
+                    options.UseProvider(a.Id)&&options.Last==a.Id,"no subscription or preference mutation");
+                var again=ReplyToGuard(failed,true);
+                using(var timeout=new CancellationTokenSource(5000))
+                using(var stream=n.Open("route.invalid",443,"tcp",null,timeout.Token).GetAwaiter().GetResult())
+                    Verify(again.Wait(4000)&&stream.ReadByte()=='B'&&!backup.Pending(),"actual CONNECT returns to original after stop");
+            }finally{failed.Stop();backup.Stop();}
+        }
+
         private void Exercise(Func<string> lastList)
         {
             watch.Dispose();
@@ -1158,6 +1249,8 @@ namespace Orbit
             SmartSessionChecks();
             SmartSystemChecks();
             SmartLoopbackCheck();
+            RecoveryGrantChecks76();
+            NestedRecovery76();
         }
         internal static int Main()
         {

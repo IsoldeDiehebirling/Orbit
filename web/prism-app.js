@@ -3,11 +3,11 @@ window.OrbitPrism=Object.freeze({mount(env){
   const {host,client,map,chart,post,notify,nice,read,navigate,show,format,pauseRender,openObserver,openCommands}=env;
   const root=document.getElementById('o5prism'),$=s=>root.querySelector(s),id=s=>document.getElementById(s);
   const art=window.PrismArt,icon=window.PrismIcon,win=$('.pm-window'),rail=$('.pm-rail'),main=$('.pm-main'),screen=$('.pm-screen');
-  const system=matchMedia('(prefers-color-scheme: dark)'),names={home:'概览',routes:'全部线路',subs:'订阅',activity:'网络活动',hub:'控制中心',settings:'设置'};
+  const system=matchMedia('(prefers-color-scheme: dark)'),names={plans:'上网方案',home:'概览',routes:'全部线路',subs:'订阅',activity:'网络活动',hub:'控制中心',settings:'设置'};
   const navIcons={home:'home',routes:'globe',subs:'stack',activity:'pulse',advanced:'gauge',hub:'hub'};
   const proLabel='专业视图';
   const modes=['rule','global','direct'],colors={light:'浅色',dark:'深色',system:'跟随系统'};
-  const defaults={theme:'light',fold:false,split:true,micro:true,grid:true,path:true,plane:true,light:true,toolsOpen:false};
+  const defaults={theme:'light',fold:false,details:false,split:true,micro:true,grid:true,path:true,plane:true,light:true,toolsOpen:false};
   let prefs={...defaults},page='home',overlayName='',focusReturn=null,legacy=false,hidden=false,modelValue=null,queued=false,animTimer=0;
   let paneKey='',lastLight=null,waitingMigration=false,expertHome=false,inSync=false,timer=0;
   const make=(tag,cls,value)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(value!=null)el.textContent=value;return el};
@@ -56,7 +56,7 @@ window.OrbitPrism=Object.freeze({mount(env){
     signal.dataset.kind=kind;
     signal.innerHTML='<svg width="18" height="18" viewBox="0 0 20 20" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9"><circle cx="10" cy="10" r="8.2" stroke-width="1.6"/><path d="'+signalPaths[kind]+'"/></svg>';
   }
-  checkLink.hidden=true;checkLink.textContent='复核';checkLink.setAttribute('aria-haspopup','dialog');
+  checkLink.hidden=true;checkLink.textContent='检查';checkLink.setAttribute('aria-haspopup','dialog');
   $('.pm-state-line').insertBefore(checkLink,$('.pm-inspect-entry'));
   connectIcon.innerHTML=icon('power',20);connectButton.append(connectIcon,connectLabel);connectButton.dataset.state='ready';
   attr(moreButton,'aria-keyshortcuts','Alt+ArrowDown');
@@ -128,6 +128,8 @@ window.OrbitPrism=Object.freeze({mount(env){
       $('.pm-tabs').append(toolsToggle,toolsGroup);
     }else $('.pm-tabs').append(b);
   }
+  const clarity=window.PrismClarity({root,screen,btn,make,icon,art,client,view,go,action,model,overlay,blocked,
+    smartReady:()=>!!(model()&&canSuggest(model())&&smart.entry&&!smart.entry.disabled)});
   const brand=make('img','prism-pro-logo');brand.alt='';brand.draggable=false;document.querySelector('#top .brand').prepend(brand);
   window.OrbitPrivacy?.mount({names,root,screen,go,action,navigate,showing,sync,blocked,read,overlay});
   const professional=window.PrismProfessional({client,art,icon,chart,map,read,openCenter,openHub,
@@ -224,7 +226,7 @@ window.OrbitPrism=Object.freeze({mount(env){
     else if(s.runtimeMissing){hero='离线体验';status='运行组件不完整';source='仅查看地图';cta='advanced'}
     else if(s.fault){hero='检查本机配置';status='配置读取异常';source='查看详情';cta='profiles';tone='warn'}
     else if(locked){hero='打开代理库';status='配置库尚未打开';source='系统代理保持原状';intro=true;cta='library';canHero=!busy}
-    else if(empty){hero=s.canImportOrbit4?'导入星轨 4 配置':'欢迎使用星轨';status=s.canImportOrbit4?'发现本机配置':'首次使用';source=s.canImportOrbit4?'保留原配置，复制到星轨':'粘贴订阅地址，或拖入本地文件';intro=true;cta=s.canImportOrbit4?'migrate':'add';canHero=!busy}
+    else if(empty){hero=s.canImportOrbit4?'导入星轨 4 配置':'欢迎使用星轨';status=s.canImportOrbit4?'发现本机配置':'首次使用';source=s.canImportOrbit4?'保留原配置，复制到星轨':'粘贴订阅链接，或选择本地文件';intro=true;cta=s.canImportOrbit4?'migrate':'add';canHero=!busy}
     else {
       hero=direct?'直连模式':s.uncertain?'正在核对线路':nice(current?.name||selected||'')||profile?.name||'选择线路';
       source=[current?.transport,profile?.name].filter(Boolean).join(' · ');tone=running?'ok':'idle';
@@ -260,6 +262,7 @@ window.OrbitPrism=Object.freeze({mount(env){
     const {s,profiles,rows,loading,parallel}=model(),short=innerWidth<830;
     const collapsed=prefs.fold||short&&!win.classList.contains('pm-force-rail');
     win.classList.toggle('pm-compact',collapsed);attr(win,'data-page',page);drawTools();
+    attr(root,'data-simple',prefs.details?'0':'1');
     const arrangement=prefs.split?'split':'center';
     if(win.dataset.layout!==arrangement)win.dataset.layout=arrangement;
     const occluded=['quick','menu','origin'].includes(overlayName);
@@ -277,7 +280,7 @@ window.OrbitPrism=Object.freeze({mount(env){
     }
     const h=$('.pm-page-title');h.toggleAttribute('hidden',page==='home');label(h,names[page]);
     $('.pm-hub-toggle').toggleAttribute('hidden',!hub||!collapsed||page==='hub');
-    $('.pm-system').toggleAttribute('hidden',page!=='home');$('.pm-segments').toggleAttribute('hidden',page!=='home');
+    $('.pm-system').toggleAttribute('hidden',page!=='home');$('.pm-segments').toggleAttribute('hidden',page!=='home'||!prefs.details);
     $('.pm-overview').toggleAttribute('hidden',page!=='home');screen.toggleAttribute('hidden',page==='home');
     const close=$('[data-act=close]'),original=document.querySelector('[data-win=close]');
     attr(close,'title',original?.title||'关闭窗口');attr(close,'aria-label',close.title);
@@ -506,8 +509,8 @@ window.OrbitPrism=Object.freeze({mount(env){
     b.innerHTML=icon(glyph,23);b.title=hint;b.setAttribute('aria-haspopup','dialog');
     copy.append(make('b','',text),make('small','',hint));b.append(copy);startWays.append(b);return b;
   };
-  const firstFile=firstWay('localFile','documentStack','本地文件','选择 YAML 或 JSON');
-  const firstPaste=firstWay('pasteConfig','note','粘贴配置','粘贴节点或配置文本');
+  const firstFile=firstWay('localFile','documentStack','本地文件','从电脑选择文件');
+  const firstPaste=firstWay('pasteConfig','note','粘贴配置','粘贴已有的线路信息');
   const firstVerge=firstWay('verge','migrate','从 Clash Verge 导入','保留原有设置');
   const firstUrl=firstWay('add','link','订阅链接','手动输入订阅地址');
   stats.append(startWays);
@@ -568,7 +571,7 @@ window.OrbitPrism=Object.freeze({mount(env){
       const rank=!m.running&&lineCheck.available()&&ranker.rank(),ready=rank?.best;
       const title=m.running?(s.standby?.smart&&s.standby.enabled?'智能守护中':'智能连接'):
         ready?'查看推荐线路':rank?.scopeCount?'帮我选线路':rank&&!m.loading?'调整选线范围':'智能连接';
-      label(suggestText,title);
+      label(suggestText,!prefs.details&&title==='智能连接'?'帮我选线路':title);
       attr(suggest,'title',ready?'查看实测推荐 · '+nice(ready.row.name):title==='帮我选线路'?
         '预选最多三条候选线路。确认后再测试，保留当前选择。':'查看线路推荐、趋势和备用线路');
     }
@@ -609,7 +612,8 @@ window.OrbitPrism=Object.freeze({mount(env){
       else if(b.title==='试运行期间保留当前分流模式')b.removeAttribute('title');
     }
     const name=$('.pm-node'),status=$('.pm-status'),source=$('.pm-source'),tip=m.current?.name||m.hero;
-    routeTitle(name.querySelector('strong'),m.hero);attr(name,'title',m.cta==='quick'?tip+'  ·  切换线路  Ctrl+K':m.cta==='add'?'添加订阅或配置':m.hero);
+    const title=!prefs.details&&m.direct&&m.hero==='直连模式'?'本地网络':m.hero;
+    routeTitle(name.querySelector('strong'),title);attr(name,'title',m.cta==='quick'?tip+'  ·  切换线路  Ctrl+K':m.cta==='add'?'添加订阅或配置':m.hero);
     attr(name,'aria-label',name.title);name.disabled=!m.canHero;attr(name,'data-intro',m.intro?'1':'0');
     if(name.dataset.iconUsed!==m.cta){name.querySelector('span').innerHTML=icon(m.cta==='quick'?'down':m.intro?'arrow':'chevron',17);name.dataset.iconUsed=m.cta}
     name.querySelector('span').hidden=!m.cta||m.cta==='add';
@@ -622,8 +626,12 @@ window.OrbitPrism=Object.freeze({mount(env){
       name.removeAttribute('aria-haspopup');name.removeAttribute('aria-keyshortcuts');
     }
     drawPrimary(m);firstRun(m);daily(m);
-    drawSignal(m);label(status,m.status);attr(status,'title',m.proof||m.status);attr($('.pm-caption'),'data-tone',m.tone);
-    label(source,m.source);attr(source,'title',m.source);source.toggleAttribute('hidden',!m.source);$('.pm-detail i').toggleAttribute('hidden',!m.source);
+    const plain=clarity.describe(m,!prefs.details);
+    clarity.sync(m,!prefs.details,plain);
+    drawSignal(m);label(status,plain.headline);attr(status,'title',m.proof||m.status);attr($('.pm-caption'),'data-tone',m.tone);
+    const hint=!prefs.details&&m.empty&&m.intro&&!m.s?.canImportOrbit4?'添加自己的订阅，星轨帮你准备好线路。':m.source;
+    label(source,hint);attr(source,'title',hint);source.toggleAttribute('hidden',!hint||plain.basic);
+    $('.pm-detail i').toggleAttribute('hidden',!hint||plain.basic);
     attr($('.pm-detail'),'title',m.dest?[m.dest.hint,m.origin?.hint,s?.mode==='rule'?'每条连接按规则决定实际出口':''].filter(Boolean).join(' · '):m.status);
   }
   function globeState(){
@@ -909,7 +917,7 @@ window.OrbitPrism=Object.freeze({mount(env){
   }
   function addAppearance(column){
     const group=settingsGroup(column,'appearance','外观'),head=group.previousElementSibling;
-    group.classList.add('pa-look');head.append(make('span','pa-edition','澄境 3.0'));
+    group.classList.add('pa-look');head.append(make('span','pa-edition','澄境 4.0'));
     const style=make('div','pm-listrow pm-prefrow pa-picker'),choice=make('div','pm-choice pa-options');
     choice.setAttribute('role','group');choice.setAttribute('aria-label','外观');
     for(const [key,n] of Object.entries(colors)){
@@ -981,7 +989,7 @@ window.OrbitPrism=Object.freeze({mount(env){
       const layout=make('div','pa-layout'),personal=make('div','pa-column'),connection=make('div','pa-column');
       layout.append(personal,connection);body.append(layout);
       const look=addAppearance(personal);
-      for(const [key,text,g,color] of [['split','宽屏分栏概览','side',''],['micro','界面微动效','switches','teal'],['grid','经纬网','globe',''],['path','线路轨迹','orbitPath','teal'],['plane','航线飞机','plane','purple'],['light','夜间城市灯光','moon','gold']]){
+      for(const [key,text,g,color] of [['details','首页显示连接细节','switches','teal'],['split','宽屏分栏概览','side',''],['micro','界面微动效','switches','teal'],['grid','经纬网','globe',''],['path','线路轨迹','orbitPath','teal'],['plane','航线飞机','plane','purple'],['light','夜间城市灯光','moon','gold']]){
         const b=item(look,g,text,'preference','',color);b.dataset.pref=key;b.setAttribute('role','switch');b.lastChild.remove();b.append(make('span','pm-switch'));
       }
       if(!parallel&&s?.engineChoice)window.PrismEngine?.mount(settingsGroup(connection,'network','转发内核'),s,{parallel,locked,busy});
@@ -1007,7 +1015,8 @@ window.OrbitPrism=Object.freeze({mount(env){
         if(enabled('appTraffic'))item(network,'appgraph','应用流量','appTraffic','按应用看用量、做体检','teal').setAttribute('aria-haspopup','dialog');
         if(enabled('profileCompare'))item(network,'compare','配置对比','profileCompare','比较订阅和历史版本','gold').setAttribute('aria-haspopup','dialog');
         if(backup){
-          const note=backup.smart&&backup.enabled?'智能守护中 · 查看或停止':backup.continuous&&backup.enabled&&['armed','checking','cooldown','switching'].includes(backup.phase)?
+          const note=backup.enabled&&backup.recovery?(backup.rememberActive?'自动恢复已开启 · 已记住':'自动恢复已开启 · 仅本次'):
+            backup.remembered&&!backup.enabled?'已记住备用线路 · 查看状态':backup.smart&&backup.enabled?'智能守护中 · 查看或停止':backup.continuous&&backup.enabled&&['armed','checking','cooldown','switching'].includes(backup.phase)?
             (backup.phase==='cooldown'?'持续守护 · 冷却中':'持续守护中')+(backup.transfers?' · 已切换 '+backup.transfers+' 次':''):'设置备用顺序，选择切换一次或持续守护';
           item(network,'repeat','备用线路','standby',note,'purple');
         }
@@ -1024,7 +1033,7 @@ window.OrbitPrism=Object.freeze({mount(env){
       reset.onclick=e=>{e.stopPropagation();screen.querySelector('.pa-clear').click()};
       empty.append(glass,make('b','','没有找到相关设置'),make('span','','试试「更新」「测速」或「外观」'),reset);
       settingsToolbar(body);
-      body.append(empty,make('p','pm-endnote','星轨 7.4.9  ·  澄境'));filterSettings(body);
+      body.append(empty,make('p','pm-endnote','星轨 7.6.9  ·  澄境 4.0'));filterSettings(body);
       if(wasSearching){
         const input=screen.querySelector('.pa-in');input.focus({preventScroll:true});input.setSelectionRange(...selection);
       }
@@ -1063,6 +1072,7 @@ window.OrbitPrism=Object.freeze({mount(env){
     if(!Object.hasOwn(names,name))return;
     if(name!=='settings'){searchSetting='';scopeSetting='all';beforeSearch=0}
     if(page==='hub')hub?.leave();
+    if(page==='plans')clarity.release();
     const prev=page;popup('',false);page=name;paneKey='';screen.replaceChildren();
     if(innerWidth<830)win.classList.remove('pm-force-rail');
     if(page==='home'&&prev==='home')globe.center();
@@ -1070,6 +1080,7 @@ window.OrbitPrism=Object.freeze({mount(env){
     if(name==='routes'){routes.listStart(screen,seed);lineCheck.sync(showing()&&!hidden&&!document.hidden)}
     if(name==='activity')metrics.activity(screen,seed,enabled('appTraffic'));
     if(prev!==page)motion.page(prev,page);
+    if(page==='plans')screen.querySelector('.pl75-choice[aria-pressed=true],.pl75-back')?.focus({preventScroll:true});
   }
   function popup(next='',restore=true){
     const prev=overlayName;
@@ -1352,6 +1363,7 @@ window.OrbitPrism=Object.freeze({mount(env){
       center.sync(active);
       updates.sync(on&&!hidden&&!document.hidden&&!modelValue?.parallel, page==='home'&&!!modelValue?.s&&!overlayName);
       syncCapsule();
+      if(!on||hidden||document.hidden)clarity.hideHints();
       motion.sync(on&&!hidden&&!document.hidden,modelValue);
       updatePause();
     }finally{inSync=false}
@@ -1431,6 +1443,9 @@ window.OrbitPrism=Object.freeze({mount(env){
       ({k:'KeyK',K:'KeyK',',':'Comma'})[e.key]:e.code;
     const plain=!e.altKey&&!e.metaKey&&!e.ctrlKey,editing=e.target.closest?.('input,textarea,select,[contenteditable]');
     const use=()=>{e.preventDefault();e.stopImmediatePropagation()};
+    if(page==='plans'&&plain&&e.key==='Escape'&&!overlayName&&!editing&&!win.classList.contains('pm-force-rail')){
+      use();clarity.back();return;
+    }
     if(e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&e.key==='ArrowDown'&&
        (e.target===connectButton||e.target===moreButton)&&!moreButton.hidden&&!moreButton.disabled&&canContinue()){
       use();if(!e.repeat)action('connectOptions',moreButton);return;

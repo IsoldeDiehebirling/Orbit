@@ -5,7 +5,7 @@ const {launch,open,click,assert}=require('./prism-host.cjs');
   const browser=await launch();
   const errors=[];
   const page=async options=>{
-    const p=await open(browser,{state:'idle',mode:'rule',write:true,freeze:true,...options});
+    const p=await open(browser,{state:'idle',mode:'rule',write:true,freeze:true,details:true,...options});
     p.setDefaultTimeout(4500);
     p.on('pageerror',e=>errors.push(e.message));
     return p;
@@ -155,6 +155,11 @@ const {launch,open,click,assert}=require('./prism-host.cjs');
       qa.s.readiness={generation:5,revision:6,webMode:'rule',ruleReady:true,webAt:Date.now()};qa.update();
     });
     const mark=()=>z.locator('.pm-indicator').getAttribute('data-kind');
+    // A single rule-mode check can go direct. Reserve the checkmark for a
+    // measured proxy path and keep the original freshness tests on that path.
+    await label('系统代理 · 规则分流');assert.equal(await mark(),'idle');
+    assert.match(await z.locator('.pm-status').getAttribute('title'),/可能直连/);
+    await z.evaluate(()=>{qa.s.mode='global';qa.s.readiness.webMode='global';qa.update()});
     await label('已连接 · 系统代理');assert.equal(await mark(),'verified');
     assert.equal(await z.locator('.pm-indicator path').evaluate(el=>getComputedStyle(el).animationName),'none');
     await z.evaluate(()=>{qa.s.operation='pick';qa.update()});
@@ -174,7 +179,7 @@ const {launch,open,click,assert}=require('./prism-host.cjs');
     await history('1 小时前通过');
     await z.evaluate(()=>{qa.s.networkRecovery.generation++;qa.update()});
     await history('网络健康');
-    await z.evaluate(()=>{qa.s.networkRecovery.generation--;Object.assign(qa.s.readiness,{previousWebAt:0,previousWebMode:'',webExpired:false,webMode:'rule'});qa.update()});
+    await z.evaluate(()=>{qa.s.mode='rule';qa.s.networkRecovery.generation--;Object.assign(qa.s.readiness,{previousWebAt:0,previousWebMode:'',webExpired:false,webMode:'rule'});qa.update()});
     await label('系统代理已开启');
     await z.evaluate(()=>{qa.s.readiness.webAt=Date.now();qa.s.networkRecovery.generation++;qa.update()});
     await label('系统代理已开启');

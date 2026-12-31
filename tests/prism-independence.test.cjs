@@ -16,7 +16,7 @@ const read=async(p,sel='.pi-sum strong')=>p.locator(sel).innerText();
 const ordinary={running:true,port:17897,listener:true,listenerKnown:true,stale:false,desktopOnly:false,
  proxyOn:true,pac:false,autoDetect:false,managed:false,vergeRunning:true,mihomoRunning:true,lease:'owned',
  owner:'orbit',systemPort:17897,clientCount:16,previousPort:7897,previousOwner:'verge',previousSource:'lease',
- previousCount:0,previousNew:-1,previousKept:-1,login:'own',loginVersion:'7.4.9',tun:false,upstreamCount:0,dnsPath:'other'};
+ previousCount:0,previousNew:-1,previousKept:-1,login:'own',loginVersion:'7.6.9',tun:false,upstreamCount:0,dnsPath:'other'};
 const show=async(p,s={},canInspectApps=true)=>{
  await p.waitForFunction(()=>qa.calls.filter(m=>m.type==='independence').at(-1)?.ticket>0&&document.querySelector('.pm-inspector[aria-busy]'));
  const req=await current(p);
@@ -232,7 +232,7 @@ async function migrationHints(b){
 async function run(){
  const b=await launch();
  try{
-  const p=await open(b,{freeze:true,write:true,transports:true});
+  const p=await open(b,{freeze:true,write:true,details:true,transports:true});
   ok(!await p.locator('.pm-inspect-entry').isVisible(),'unsupported host');
   await set(p);ok(await p.locator('.pm-inspect-entry').isVisible(),'real window only');
   eq((await calls(p)).length,0,'no background inspection');

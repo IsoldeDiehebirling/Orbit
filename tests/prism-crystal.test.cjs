@@ -29,8 +29,14 @@ const changes=p=>p.evaluate(()=>qa.calls.filter(c=>c.type==='lineCheck'||c.type=
    await enable(z);
    await z.evaluate(()=>{qa.s.networkRecovery={generation:2,phase:'watching',available:true};qa.s.readiness={generation:2,revision:1,webMode:'rule',ruleReady:true,webAt:Date.now()};qa.update()});
    const h=z.locator('.pc-health');
+   // A rule-mode Cloudflare request can be DIRECT. Do not stamp it as
+   // proof of the proxy leaf. Exercise age and expiry on a global check.
+   await z.waitForFunction(()=>document.querySelector('.pc-health')?.title.includes('可能直连'));
+   assert.match(await h.innerText(),/网络健康/);
+   assert.doesNotMatch(await h.innerText(),/刚刚验证/);
+   await z.evaluate(()=>{qa.s.mode='global';qa.s.readiness.webMode='global';qa.update()});
    await z.locator('.pc-health',{hasText:'刚刚验证'}).waitFor();
-   assert.match(await h.getAttribute('title'),/可能直连/);
+   assert.match(await h.getAttribute('title'),/全局线路.*Cloudflare/);
    await z.evaluate(()=>{qa.tick(120000);qa.update()});
    await z.locator('.pc-health',{hasText:'2 分钟前验证'}).waitFor();
    await z.evaluate(()=>{qa.s.networkRecovery.generation++;qa.update()});
@@ -39,6 +45,11 @@ const changes=p=>p.evaluate(()=>qa.calls.filter(c=>c.type==='lineCheck'||c.type=
    const spark=z.locator('.pm-meter .pm-spark').first(),peek=z.locator('.pc-peek').first();
    await spark.hover();await peek.waitFor();
    assert.match(await peek.innerText(),/\d\d:\d\d:\d\d/);
+   assert.equal(await z.innerText('.pc6-label'),'连接详情');
+   const mate=z.locator('.pm-meter').nth(1).locator('.c4-peer');
+   assert.equal(await mate.count(),1);
+   assert.match(await peek.locator('.c4-pair').innerText(),/^↑ /);
+   assert.equal(await mate.getAttribute('transform'),await spark.locator('.pc-cursor').getAttribute('transform'));
    const first=await peek.innerText();
    const box=await spark.boundingBox();
    await z.mouse.move(box.x+box.width*.9,box.y+9);
@@ -46,7 +57,13 @@ const changes=p=>p.evaluate(()=>qa.calls.filter(c=>c.type==='lineCheck'||c.type=
    await shot(z,'crystal689-peek',120);
    await z.mouse.move(3,200);await peek.waitFor({state:'hidden'});
    await z.locator('.pm-meter').first().focus();await z.keyboard.press('ArrowLeft');await peek.waitFor();
+   assert.equal(await mate.count(),1);
    await z.keyboard.press('Escape');await peek.waitFor({state:'hidden'});
+   assert.equal(await mate.count(),0);
+   await z.locator('.pm-meter').nth(1).focus();await z.keyboard.press('ArrowLeft');
+   assert.equal(await spark.locator('.c4-peer').count(),1);
+   await z.keyboard.press('Escape');assert.equal(await spark.locator('.c4-peer').count(),0);
+   await z.locator('.pm-meter').first().focus();
    await z.keyboard.press('Enter');await z.locator('.pm-window[data-page=activity]').waitFor();
    assert.deepEqual(await changes(z),[]);assert.deepEqual(z.errors,[]);
    console.log('PASS fresh and stale evidence, exact samples, pointer and keyboard, activity navigation');

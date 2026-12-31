@@ -1,11 +1,11 @@
 'use strict';
-// 澄境 3.0. Animations never delay a command or change its destination.
+// 澄境 4.0. Animations never delay a command or change its destination.
 // Keep real values in the DOM, including during digit transitions.
 window.PrismMotion=function({root,read,view,blocked}){
   const $=selector=>root.querySelector(selector),tabs=$('.pm-tabs');
   const ease='cubic-bezier(.17,.83,.24,1)',spring='cubic-bezier(.2,.84,.31,1.12)';
   const active=new Set(),slots=new WeakMap(),digits=new Set();
-  let live=false,prior='',theme='',first=true,blurred=false,glideFrame=0;
+  let live=false,prior='',signal='',theme='',first=true,blurred=false,glideFrame=0;
   function allowed(){
     return !blurred&&!document.hidden&&root.dataset.visible!=='0'&&root.dataset.steady!=='1'&&
       !document.body.hasAttribute('data-prism-still');
@@ -104,7 +104,7 @@ window.PrismMotion=function({root,read,view,blocked}){
     const next=model?.hero||'',nextTheme=root.dataset.dark;
     if(!visible||!allowed()){
       if(active.size||glideFrame||digits.size)stop();
-      prior='';theme=nextTheme;return;
+      prior=signal='';theme=nextTheme;return;
     }
     if(!blocked()&&view()==='home'){
       if(first&&next&&!model.loading){
@@ -114,9 +114,18 @@ window.PrismMotion=function({root,read,view,blocked}){
       }else if(prior&&next&&prior!==next&&!model.loading){
         appear($('.pm-node strong'),7,275);
         appear($('.pm-source'),4,230,38);
+        tween($('.c4-badge:not([hidden])'),[{scale:'.84',opacity:.4},{scale:'1',opacity:1}],265,spring);
+      }
+      if(signal&&signal!==model?.status&&!model?.loading){
+        tween($('.pm-indicator'),[{scale:'.68',opacity:.45},{scale:'1',opacity:1}],285,spring);
+        appear($('.pm-status'),4,235);
       }
     }
-    if(theme&&nextTheme!==theme)tween($('.pm-window-base'),[{opacity:.46},{opacity:1}],340);
+    if(theme&&nextTheme!==theme){
+      tween($('.pm-window-base'),[{opacity:.46},{opacity:1}],340);
+      tween($('.pm-theme svg'),[{rotate:'-35deg',scale:'.75'},{rotate:'0deg',scale:'1'}],310,spring);
+    }
+    signal=!model?.loading&&view()==='home'&&!blocked()?model?.status:'';
     prior=!model?.loading&&view()==='home'?next:'';theme=nextTheme;
   }
   function value(el,next,unit,lastUnit){

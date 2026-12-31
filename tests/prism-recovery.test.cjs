@@ -4,7 +4,7 @@ const {launch,open,assert}=require('./prism-host.cjs');
 (async()=>{
   const browser=await launch();
   try{
-    const p=await open(browser,{width:1210,height:792,lease:'owned',mode:'global',freeze:true,write:false,timeout:5200});
+    const p=await open(browser,{width:1210,height:792,details:true,lease:'owned',mode:'global',freeze:true,write:false,timeout:5200});
     const ctrl=p.locator('.pc6-control'),panel=p.locator('#pmStatusPanel'),next=p.locator('.pc6-next');
     const meter=p.locator('.pm-meter').nth(2);
     const frame=()=>p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))));

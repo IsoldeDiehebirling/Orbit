@@ -86,6 +86,7 @@ namespace Orbit
             internal volatile bool Updated, Uncertain;
 #if ORBIT_TUN_NATIVE
             internal volatile bool AcquiredProxy;
+            internal int RecoveryWake769;
 #endif
             internal bool Automatic;
             internal volatile Dictionary<string,string> Choices, Observed;
@@ -496,7 +497,7 @@ namespace Orbit
                     defaultPath=running&&p.Mode=="rule"&&s.Applied.UseProvider(s.ProfileId)?
                         s.Nodes.Route(s.Nodes.Routes.Fallback,s.Choices,s.Automatic,s.Observed):new string[0],
                     defaultTarget=running&&p.Mode=="rule"&&s.Applied.UseProvider(s.ProfileId)?s.Nodes.Routes.Fallback:"",
-                    pending,uncertain=running && s.Uncertain,changedProfile=running && s.Updated,version="7.4.9",engine="native",tun=TunSnapshot(s),startedAt=running?s.Usage.Started:0L,
+                    pending,uncertain=running && s.Uncertain,changedProfile=running && s.Updated,version="7.6.9",engine="native",tun=TunSnapshot(s),startedAt=running?s.Usage.Started:0L,
                     network=new {port=p.Port,dns=p.Dns,dnsFilter=p.DnsFilter,ipv6=p.IPv6,closeOld=p.CloseOld,rules=p.Rules},
                     applied=running?new {dns=s.Applied.Dns,ipv6=s.Applied.IPv6,useProvider=s.Applied.UseProvider(s.ProfileId)}:null};
                 Post(new {type="clientState",state});
@@ -1221,6 +1222,9 @@ namespace Orbit
                 s.RuleLine=RoutingRules.IndexLines(s.Applied.Rules);
                 UpdatePinned(s);
                 s.Token=s.End.Token;
+#if ORBIT_TUN_NATIVE
+                engine.Trace.PendingPair769=()=>ScheduleRecoveryWake769(s);
+#endif
                 if (s.Pid==0 || await s.Api.CurrentAsync("GLOBAL",opening).ConfigureAwait(false)!=list.Initial ||
                     await s.Api.CurrentAsync("ORBIT",opening).ConfigureAwait(false)!=list.Initial)
                     throw new FormatException("内核没有选中预期节点，已停止启动。");
@@ -1416,6 +1420,7 @@ namespace Orbit
             if (s==null) return;
             StopNetworkRecovery(s);
 #if ORBIT_TUN_NATIVE
+            if(s.Native!=null)s.Native.Trace.PendingPair769=null;
             CancelStandby(s);
 #endif
             CloseDashboard(s);
@@ -1567,6 +1572,30 @@ namespace Orbit
             } finally { Monitor.Exit(changes); }
         }
 
+#if ORBIT_TUN_NATIVE
+        // A burst of user dials schedules at most one local wake for this
+        // session. No sockets are opened here and the normal heartbeat is
+        // unchanged. Always re-evaluate ownership, age and grant at wake.
+        private void ScheduleRecoveryWake769(Session s)
+        {
+            if(ended||exiting||s!=active||s.Token.IsCancellationRequested||
+               Interlocked.CompareExchange(ref s.RecoveryWake769,1,0)!=0)return;
+            WakeRecovery769(s).ContinueWith(t=>t.Exception.Handle(e=>true),CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted|TaskContinuationOptions.ExecuteSynchronously,TaskScheduler.Default);
+        }
+        private async Task WakeRecovery769(Session s)
+        {
+            try{
+                for(int i=0;i<5;i++){
+                    await Task.Delay(i==0?2050:500,s.Token).ConfigureAwait(false);
+                    if(ended||exiting||s!=active||!Live(s)||!s.Native.Trace.HasPending769)return;
+                    CheckSmartPulse(s);
+                    if(Volatile.Read(ref standbyRun)!=null||Volatile.Read(ref standby)==null)return;
+                }
+            }catch(OperationCanceledException){}
+            finally{Interlocked.Exchange(ref s.RecoveryWake769,0);}
+        }
+#endif
         private void Heartbeat(object unused)
         {
             if (ended || !ready || Interlocked.CompareExchange(ref tick,1,0)!=0) return;

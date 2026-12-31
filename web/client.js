@@ -1399,7 +1399,7 @@ const OrbitClient = (() => {
         if(this.joinReady()){
           this.joinButtons(true);$('clJoin').disabled=!!this.state.busy;
           put('clDialogTitle','添加订阅');
-          put('inspectHelp',coverage(m)+'订阅将加密保存。连接前会请你确认 Windows 系统代理。');
+          put('inspectHelp',coverage(m)+'「仅添加」会在本机加密保存订阅。「添加并连接」还会请你确认开启 Windows 系统代理。');
           $('clDialogTitle').tabIndex=-1;$('clDialogTitle').focus();return;
         }
       }
@@ -1453,7 +1453,16 @@ const OrbitClient = (() => {
         put('importHelp','不会改动 Clash Verge、切换当前连接或接管系统代理。副本不随订阅更新。');
         $('clAccept').focus();return;
       }
-      put('importHelp',(tab==='remote'?'在地址栏按回车预览。通过 HTTPS 直连，默认手动更新。':'每份最多 2 MiB，支持 YAML、JSON 和节点链接。')+'可保留策略组，外部源逐项确认。忽略脚本，沿用星轨规则和 DNS。');
+      if(this.firstRun||this.state?.profiles?.length===0){
+        const tips={
+          remote:'从你的服务商账户复制订阅链接，粘贴后按回车预览。星轨不提供线路，请勿分享链接。预览会通过 HTTPS 直连读取，确认后才保存。',
+          file:'选择服务商提供的配置文件，先预览线路再保存。每份最多 2 MiB。',
+          text:'每行粘贴一条节点链接，或粘贴完整配置。每份最多 2 MiB。如果你有订阅地址，请选「订阅链接」。'
+        };
+        put('importHelp',tips[tab]+'读取其他来源前会逐项询问，不执行脚本。');
+      }else{
+        put('importHelp',(tab==='remote'?'在地址栏按回车预览。通过 HTTPS 直连，默认手动更新。':'每份最多 2 MiB，支持 YAML、JSON 和节点链接。')+'可保留策略组，外部源逐项确认。忽略脚本，沿用星轨规则和 DNS。');
+      }
       $(tab==='remote'?'importUrl':tab==='file'?'importFile':'importContent').focus();
     }
     manage(){
@@ -1762,10 +1771,15 @@ const OrbitClient = (() => {
         (s.mode==='global'?'先通过当前线路检查 Cloudflare HTTPS。':s.mode==='rule'?'先按当前规则检查 Cloudflare HTTPS，可能直连。':'接管前只检查本机端口。')+
         '检查失败会保留原代理。\n\n接管后会再检查端口，失败时尝试恢复。正常停止或退出时恢复原设置。','确认接管','takeover',{lease:s.lease,mode:s.mode,previous:s.selected,takeoverKey:s.takeoverKey});
     }
-    changeMode(mode){
+    changeMode(mode,plain=false){
       if(mode===this.state.mode)return;
       if(this.ruleLink?.beforeMode(mode))return;
       if(this.state.running&&this.state.lease==='owned'){
+        if(plain===true){
+          const plan={rule:['日常上网','需要走线路的网站按现有规则连接，其他网站可能直接访问。'],global:['统一线路','交给星轨处理的新连接会优先走所选线路，可能使用更多订阅流量。'],direct:['直接上网','交给星轨处理的新连接将不再使用线路，网站可能看到你本地网络的地址。']}[mode];
+          if(plan)this.ask('使用“'+plan[0]+'”？',plan[1]+' 已有连接可能保持原来的方式。','使用此方案','mode',{mode});
+          return;
+        }
         this.ask('切换到'+modes[mode]+'模式？',mode==='direct'?'新连接将直接访问目标，不经代理节点。':'使用系统代理的新连接会按所选模式转发。','切换模式','mode',{mode});
       }else this.send('mode',{mode});
     }
@@ -1846,6 +1860,12 @@ const OrbitClient = (() => {
       if(!this.dialog.open||this.inFlight)return;
       if(join&&(!this.joinReady()||$('clJoin').hidden||$('clJoin').disabled||this.state.busy||this.state.operation))return;
       if(this.handoff&&!this.drawHandoff())return;
+      if(this.callback?.checkPlan&&!this.callback.checkPlan()){
+        this.error('连接或保护设置已变化，请返回上网方案重新选择。');
+        this.callback.checkPlan=()=>false;
+        $('clAccept').disabled=true;
+        return;
+      }
       if(this.callback?.ruleStamp&&!this.ruleLink?.checkMode())return;
       if(this.callback?.localExit&&!this.checkLocalExit())return;
       this.error('');

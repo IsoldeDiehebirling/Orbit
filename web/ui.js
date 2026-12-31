@@ -1460,7 +1460,10 @@
         const r=m.probe,p=r.Port,before=probes[p]?.Status;
         if(m.restored){probes[p]=r;if(!shellHidden)renderConnection();break}
         if(r.Status==='Up'){
-          if(failures[p]>0){record('端口 '+p+' 已恢复');if(p!==port&&prefs.inAppNotify)notify('端口 '+p+' 已恢复')}
+          if(failures[p]>0){
+            const message='端口 '+p+' · 已有一个检测网站可以打开';
+            record(message);if(p!==port&&prefs.inAppNotify)notify(message);
+          }
           failures[p]=0;
         }else if(r.Status==='Down'){
           failures[p]=(failures[p]||0)+1;if(before!=='Down')record('端口 '+p+' · '+r.Detail);
@@ -1475,7 +1478,7 @@
         }
         if(p===port){
           const observation=snapshot.Error||snapshot.MixedPort<=0?{Port:p,Status:'Unknown'}:r;
-          timeline.onProbe(observation,prefs.interval);checks.onProbe(observation,m.failoverCount);if(!shellHidden)recentSuccess();
+          timeline.onProbe(observation,prefs.interval);checks.onProbe(observation,m.failoverCount,client?.state);if(!shellHidden)recentSuccess();
         }
         probes[p]=r;if(!shellHidden)renderConnection();break;
       }

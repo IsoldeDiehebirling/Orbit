@@ -448,6 +448,7 @@ namespace Orbit
     {
 #if ORBIT_TUN_NATIVE
         partial void CancelPendingStandby();
+        partial void CancelRecoveryOnNetwork76(Session owner);
         partial void RememberRouteHealth(Session s,long generation,long stamp);
 
         private sealed class NetworkSignal
@@ -548,6 +549,7 @@ namespace Orbit
                     host.InterruptTrialNetwork(Owner);
 #endif
                     host.CancelPendingStandby();
+                    host.CancelRecoveryOnNetwork76(Owner);
                     return true;
                 }catch{return false;}
             }

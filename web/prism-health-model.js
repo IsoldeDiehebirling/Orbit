@@ -18,6 +18,86 @@
   const good=(...a)=>field('good',...a),info=(...a)=>field('info',...a),warn=(...a)=>field('warn',...a);
   const bad=(...a)=>field('bad',...a),unknown=(...a)=>field('unknown',...a);
 
+  // A standby observation is about the tested leaf only. No names, URLs or
+  // controller text enter the projection. Never borrow a different session's
+  // observation or turn the results of an uncommitted candidate into a pass.
+  function standbyEvidence(s,now,linkAt=0){
+    const x=s?.standby,n=s?.networkRecovery,r=s?.readiness;
+    if(!x||!n||!r)return null;
+    const recovery=x.enabled===true&&x.recovery===true&&x.smart===false&&x.continuous===true;
+    const stopped=x.enabled===false&&x.phase==='error'&&x.recoveryFailed===true;
+    const progress=recovery&&['checking','switching','verifying'].includes(x.phase);
+    // The separate global-mode watcher may pause on a stable link in rule
+    // mode or with system DNS. The standby guard still has its own authority
+    // and discards its evidence before the network generation changes.
+    const watcherPaused=n.phase==='paused'&&n.reason!=='suspend'&&
+      (recovery||stopped?x.recoveryReason==='ready':x.smart===true&&x.smartReason==='ready');
+    // Only a newer observation of the same route can supersede an old
+    // HTTPS failure. A gateway, listener or unknown fault still takes priority.
+    const routeIssue=recovery&&s.mode==='global'&&n.phase==='attention'&&integer(n.updatedAt)&&
+      n.detail==='当前线路未通过 HTTPS 检查。可重新检查或选择备用节点。';
+    if((x.enabled!==true&&!stopped)||s.running!==true||s.engine!=='native'||s.lease!=='owned'||
+       !['global','rule'].includes(s.mode)||s.private||s.testing||s.parallel||s.readOnly||
+       s.uncertain||s.pending||s.changedProfile||s.fault||s.runtimeMissing||s.libraryClosed||
+       s.trial?.active||s.tun?.active||s.tun?.trialBusy||['on','starting','closing','stopping','attention'].includes(s.tun?.phase)||
+       s.operation&&!(progress&&s.operation==='standby')||r.ruleTicket>0||
+       [x.reason,x.smartReason,x.recoveryReason].includes('protected')||
+       !port(s.port)||!integer(n.generation)||n.generation!==r.generation||!integer(r.revision)||
+       !watcherPaused&&!routeIssue&&!['watching','restored','ready'].includes(n.phase))return null;
+    const fresh=at=>integer(now)&&integer(at)&&at>0&&at<=now&&now-at<600000&&at>=linkAt&&
+      (!integer(s.startedAt)||at>=s.startedAt)&&(!integer(n.updatedAt)||at>=n.updatedAt)&&(!routeIssue||at>n.updatedAt);
+    const error=(detail)=>({tone:'warn',status:'自动恢复未完成',text:'需要检查',detail,phase:'error'});
+    if(stopped)return fresh(x.recoveryFailedAt)?
+      error('自动恢复已停止。请检查当前线路，或换一条可用的备用线路。'):null;
+    // During a trial, recoverySlot already points to the tentative route.
+    // Distinguish that from the last committed choice. Never use a pre-trial
+    // mask or infer that a candidate has passed from its index alone.
+    const verifying=x.phase==='verifying';
+    const limit=Array.isArray(x.choices)?x.choices.length:0;
+    const slot=value=>integer(value)&&value<=limit;
+    const candidate=x.recoveryCandidateSlot===undefined&&verifying?x.recoverySlot:x.recoveryCandidateSlot;
+    const active=x.recoveryActiveSlot===undefined?(verifying?0:x.recoverySlot):x.recoveryActiveSlot;
+    if(recovery&&(limit<1||limit>2||!slot(x.recoverySlot)||!slot(active)||
+       (verifying?!slot(candidate)||candidate!==x.recoverySlot:active!==x.recoverySlot||candidate!==undefined&&candidate!==0)))return null;
+    const line=active?'备用 '+active:'受检线路';
+    if(progress){
+      const pending=(status,text,detail)=>({tone:'info',phase:x.phase,status,text,detail});
+      if(verifying)return candidate?
+        pending('正在验证备用','复核备用 '+candidate,'正试用备用 '+candidate+'。三个网站全部通过后才会保留这次切换。'):
+        pending('正在验证原线路','复核原线路','已临时切回原线路，正在重新检查三个网站。');
+      if(x.phase==='switching')return pending('正在尝试备用','寻找可用线路',
+        active?'备用 '+active+' 连续检查未通过，正在核对原线路和其他候选线路。':'受检线路连续检查未通过，正在按顺序检查备用线路。');
+      return pending('正在复核线路','检查中','正在通过'+line+'访问三个网站，请等待本次结果。');
+    }
+    const mask=x.recoveryMask,backup=active>0;
+    const failed=integer(mask)&&mask<=7?['Google','Cloudflare','GitHub'].filter((_,i)=>!(mask&(1<<i))):null;
+    if(recovery&&x.phase==='error'&&fresh(x.recoveryFailedAt??x.checkedAt)){
+      const next=failed?.length&&fresh(x.checkedAt)?failed.join('、')+' 检查未通过。':'请复测常用网站，必要时手动换线。';
+      return error('自动恢复未完成，仍在使用'+(active?line:'原线路')+'。'+next);
+    }
+    if(!fresh(x.checkedAt))return null;
+    if(x.smart===true&&!x.recovery&&x.phase==='armed'&&now-x.checkedAt<90000){
+      const q=x.smartReview;
+      if(q?.kind==='partial'&&(q.first===1&&q.second===-1||q.first===0&&q.second===1))
+        return {tone:'warn',status:'部分网站未通过',text:'1 / 2 可达',detail:'主线只通过了两个网站中的一个。请检查打不开的网站走哪条线路。'};
+      if(q?.kind==='uncertain')
+        return {tone:'warn',status:'线路待复核',text:'结果待复核',detail:'检查期间连接记录有变化，暂时无法确认主线是否恢复。'};
+    }
+    if(!recovery||!['armed','cooldown','switched','partial'].includes(x.phase)||
+       !failed||x.phase==='partial'&&mask===7)return null;
+    if(!failed.length){
+      const cooling=x.phase==='cooldown';
+      const title=backup?'备用线路已验证':cooling?'原线路已恢复':'三站检查通过';
+      const received=backup?'备用线路通过三站复核，正在使用备用 '+active+'。':
+        cooling?'原线路通过三站复核，已切回。':'受检线路通过 Google、Cloudflare 和 GitHub 检查。';
+      const scope=s.mode==='rule'?'只验证了这条线路，其他分流不变。':'其他网站仍需单独确认。';
+      return {tone:'good',status:title,text:'3 / 3 可达',phase:x.phase,
+        detail:received+scope+(cooling?'冷却期间暂停切换。':'')};
+    }
+    return {tone:'warn',status:mask?'部分网站未通过':'三站均未通过',text:(3-failed.length)+' / 3 可达',
+      detail:line+'未通过 '+failed.join('、')+' 检查。'+(s.mode==='rule'?'请核对分流。':'请复测常用网站。')};
+  }
+
   function health(input){
     const {state:s={},rows=[],now,local:q,latency:sample,dnsOutcome:dns,canDns=true}=input||{};
     const valid=typeof s?.running==='boolean'&&!s.testing&&!s.parallel&&!s.readOnly;
@@ -37,7 +117,9 @@
       integer(n.generation)&&r.generation===n.generation;
     const suspended=n.phase==='paused'&&n.reason==='suspend';
     const settling=n.phase==='waiting'||n.phase==='checking'||suspended;
-    const switching=['start','stop','restore','recover','takeover','retireLocal','archiveProxy','trialStart','trialKeep',
+    const guard=live&&standbyEvidence(s,now);
+    const leafOnly=s?.operation==='standby'&&guard?.tone==='info';
+    const switching=!leafOnly&&['start','stop','restore','recover','takeover','retireLocal','archiveProxy','trialStart','trialKeep',
       'trialEnd','applyProfile','network','mode','pick','policy','standby','tun','backupApply','refreshWorkers'].includes(s?.operation);
     const checked=scoped&&!switching&&!settling&&r.current===true&&fresh(r.checkedAt);
     const tunnel=t.active===true||['attention','on','starting','closing','stopping'].includes(t.phase);
@@ -55,18 +137,22 @@
     const ms=measure?sample.ms+' ms':'';
     const probes=canDns&&live&&s.engine==='native'&&!s.uncertain&&!tunnel&&!t.trialBusy&&!settling&&!switching;
     const question=probes?'dnsProbe':live?'network':'profiles';
+    const sample76=current&&!down&&guard;
+    // The independent inspector can invalidate an observation earlier, e.g.
+    // after a WebView offline event. Require both projections to agree.
+    const proof=sample76&&tone('https')===sample76.tone&&report.get('https').detail===sample76.detail?sample76:null;
 
     function network(){
       if(!live)return unknown('待检查','启动内核后可核对本机 IPv4 默认出口。','profiles');
       if(offline)return warn('本机可能离线','检查 Wi-Fi 或网线。连上网络后再确认当前线路。','readiness');
       if(suspended)return info('等待唤醒','唤醒后重新获取出口，睡眠前的记录不再作为依据。');
       if(settling)return info(n.phase==='checking'?'正在复核':'等待网络',health.recoveryStep(n)||'正在等待网卡和默认出口稳定，请稍后查看。');
-      if(n.phase==='attention'&&n.carried===true&&fresh(n.updatedAt,600000)&&tone('https')!=='good')
+      if(!proof&&n.phase==='attention'&&n.carried===true&&fresh(n.updatedAt,600000)&&tone('https')!=='good')
         return warn('等待复核','网络已稳定，上次检查未通过。请核对当前本机端口和线路。','readiness');
       if(down)return warn('出口待恢复','未能确认稳定的默认出口。请先检查网线、无线网络和网关，再重新检查。','recovery');
       const name=checked&&get(carriers,r.carrier);
       if(name)return good(name,'本机已识别 IPv4 默认出口。能否访问外网仍需单独验证。','readiness');
-      if(n.phase==='attention'&&fresh(n.updatedAt,600000)&&!fault('listener')&&!fault('https'))
+      if(!proof&&n.phase==='attention'&&fresh(n.updatedAt,600000)&&!fault('listener')&&!fault('https'))
         return warn('复核未完成','网络恢复检查尚未确认，请核对本机端口和网络出口。','readiness');
       if(checked&&r.carrier==='unknown')return unknown('未识别出口','当前检查没有识别出 IPv4 网卡，仅凭此项无法确定断网。','readiness');
       return unknown('待检查','缺少近期的默认出口记录。重新检查本机，或打开接管检查。','readiness');
@@ -127,14 +213,19 @@
       if(down||settling)return unknown('等待网络','请等待本机出口稳定后再验证当前线路。');
       if(tunnel||t.trialBusy)return info('请查看 TUN','当前需单独核对虚拟网卡的转发情况。','readiness');
       if(s.uncertain||s.pending||s.changedProfile)return unknown('配置待核对','请先核对当前生效的配置与线路。','profiles');
+      if(proof&&!fault('listener'))return field(proof.tone,proof.text,proof.detail,
+        proof.tone==='info'?'':proof.tone==='good'?'connections':rule?'ruleLab':'smart');
       if(tone('https')==='warn')return warn('验证未通过','最近的 HTTPS 或转发检查未通过。先查看检测详情，再比较候选线路。',rule?'ruleLab':'smart');
       if(fault('listener'))return unknown('等待内核','请先核对星轨内核与本机端口。','readiness');
       if(r.ruleTicket>0||s.trial?.phase==='checking')return info('验证中','正在验证本次 HTTPS 目标。');
-      const verified=current&&tone('https')==='good'&&!r.webExpired&&fresh(r.webAt,600000)&&!r.webFailedAt&&
-        (globalMode&&r.webMode==='global'||rule&&r.webMode==='rule'&&r.ruleReady===true);
+      const verified=current&&!r.webExpired&&fresh(r.webAt,600000)&&!r.webFailedAt&&
+        (globalMode&&r.webMode==='global'&&tone('https')==='good'||
+         rule&&r.webMode==='rule'&&r.ruleReady===true&&tone('https')==='info'&&report.get('https').action==='connections');
       const extra=ms?' 线路基准延迟 '+ms+'。':'';
-      if(verified&&rule)return info(ms||'目标可达','HTTPS 目标按规则可达，可能直连，尚不能证明代理节点可达。'+extra,'ruleLab');
-      if(verified)return good(ms||'目标可达','当前线路已通过指定 HTTPS 目标检查。'+extra,'readiness');
+      if(verified&&rule)return info('仅目标可达','Cloudflare 按规则可达，可能直连。尚未验证代理线路。'+extra,'ruleLab');
+      if(verified)return good(ms||'目标可达','当前线路通过了 Cloudflare 检查。其他网站仍需单独确认。'+extra,'readiness');
+      if(s.lease==='owned'&&s.standby?.enabled&&s.standby.recovery&&(s.standby.recoverySlot>0||s.standby.recoveryActiveSlot>0))
+        return unknown('备用待复核','缺少备用线路的近期验证结果。请在自动恢复中重新检查。','connections');
       const past=input?.connection?.previous;
       if(current&&s.lease==='owned'&&typeof past==='string'&&/^(?:[1-5][0-9] 分钟|(?:[1-9]|1[0-9]|2[0-3]) 小时)前$/.test(past))
         return unknown('需复核',past+'通过 HTTPS 目标检查。结果已过期，点「接管检查」复核。','readiness');
@@ -184,6 +275,8 @@
       for(const id of ['proxy','listener'])if(['bad','warn'].includes(byId[id].tone))return status(byId[id].title+'需核对',byId[id]);
       if(!live)return status('内核未启动',byId.listener);
       if(settling||down)return status(offline?'本机可能离线':suspended?'等待网络唤醒':down?'本地出口待恢复':n.phase==='checking'?'正在检查网络':'等待网络稳定',byId.network);
+      if(proof&&proof.tone===byId.https.tone&&(proof.tone==='info'||proof.phase==='error'))
+        return status(proof.status,byId.https);
       for(const id of ['network','route','dns','https','udp'])if(['bad','warn'].includes(byId[id].tone))
         return status(byId[id].title+'需核对',byId[id]);
       if(switching)return status('正在更新状态',info('','请在当前操作完成后重新检查。'));
@@ -197,6 +290,7 @@
       if(byId.listener.tone!=='good'||byId.network.tone!=='good')return status('本机信息待核实',byId.listener.tone!=='good'?byId.listener:byId.network);
       if(mode==='direct')return status('当前使用直连',byId.route);
       if(tunnel)return status('虚拟网卡已启用',byId.https);
+      if(proof&&byId.https.tone===proof.tone)return status(proof.status,byId.https);
       if(byId.https.tone==='good'&&byId.dns.tone==='good')
         return status('关键检查通过',good('','星轨监听、系统代理、DNS 和指定 HTTPS 目标已核实。应用实际出口仍需分别确认。','connections'));
       if(byId.https.tone==='good')return status('目标可达，解析待测',byId.dns);
@@ -252,6 +346,10 @@
           if(issue(id)&&s.worker?.available===true&&s.worker.phase==='attention')return finding('部分转发组件待复核，可能只影响使用该组件的线路。','先核对运行组件和节点地址，再检查同一出口。',['listener','route']);
           if(issue(id)&&s.trial?.active&&integer(s.trial.failures)&&s.trial.failures>0&&fresh(s.trial.checkedAt,600000))
             return finding('试运行的近期复核未通过。单个检测目标失败也可能触发恢复。','核对试运行状态、默认出口与原代理，确认恢复是否完成。',['proxy','network','route']);
+          if(proof?.tone==='info')return finding('检查、尝试和复核是不同阶段。备用线路通过复核后才会保留。','等这次复核结束，再重试打不开的网站。',['route','proxy']);
+          if(proof?.phase==='error')return finding('这次自动恢复未能确认新线路可用。已建立的连接和其他分流可能不受影响。','先复测常用网站，再检查备用线路是否可用。',['network','route','dns']);
+          if(proof)return finding('本次检测只覆盖受检线路。个别应用可能使用其他线路或直接访问。',
+            rule?'在分流实验室核对打不开的网站，再对照新连接的实际出口。':'对比主线与备用线路，再用常用应用复测。',['route','dns','proxy']);
           if(rule)return finding('规则模式可能让检测目标直连。单个目标的结果不能代表代理节点。',
             '在分流实验室核对目标匹配的规则，再对照应用新连接的实际出口。',['route','dns']);
           if(mode==='direct')return finding('直连结果无法评价代理线路。','从实时连接核对目标是否直连。',['route','network']);
@@ -276,11 +374,13 @@
     const guide=lead?{...lead.guide,related:[lead.id,...lead.guide.related].slice(0,3)}:
       explain(valid&&(tone('tun')==='bad'||t.phase==='attention')?'tun':'summary');
     // The highlight is a current stage, not a claim that all stages will run.
-    const stage=live&&settling&&!suspended&&!offline&&!switching&&!tunnel&&primary.leadId==='network'?
+    const stage=proof?.tone==='info'&&primary.leadId==='https'?proof.phase:
+      live&&settling&&!suspended&&!offline&&!switching&&!tunnel&&primary.leadId==='network'?
       (['settle','dhcp','cooldown'].includes(n.stage)?'gateway':['listenerWait','listener'].includes(n.stage)?'port':
         ['verify','verifyWait','renew','confirm'].includes(n.stage)?'route':''):'';
     return {...counts,...primary,guide,stage};
   }
+  health.standbyEvidence=standbyEvidence;
   // Keep the stage description bounded and independent of the platform bridge.
   health.recoveryStep=function(n){
     if(!n)return '';

@@ -9,7 +9,7 @@ function host(opts){
   const raw=Date.now,base=raw();Date.now=()=>t+(opts.freeze?0:raw()-base);
   if(!opts.first)localStorage.setItem('orbit.origin.v1',JSON.stringify({name:'青岛',lon:120.384,lat:36.067}));
   localStorage.setItem('orbit.prefs.v1',JSON.stringify({locate:!opts.unlocated,autoMeasure:false,grid:false}));
-  if(opts.dark)localStorage.setItem('orbit.prism.preferences.5',JSON.stringify({theme:'dark'}));
+  if(opts.dark||opts.details)localStorage.setItem('orbit.prism.preferences.5',JSON.stringify({theme:opts.dark?'dark':'light',details:!!opts.details}));
   const calls=[],handlers=[],send=data=>handlers.forEach(cb=>cb({data:structuredClone(data)})),protocols=['VLESS','VLESS','Trojan','VLESS','Shadowsocks','VMess','Hysteria2','TUIC'];
   const areas=[['US','美国 03','Los Angeles',34.05223,-118.24368,128],['HK','香港 01','Hong Kong',22.3,114.17,32],['JP','日本 02','Tokyo',35.68,139.74,57],['SG','新加坡 01','Singapore',1.29,103.83,74],['FR','法国 02','Paris',48.86,2.32,173],['DE','德国 03','Berlin',52.52,13.405,192],['JP','东京 07','Tokyo',35.68,139.74,65],['US','西雅图 02','Seattle',47.6,-122.3,126]];
   const names=['远程配置 1','家庭线路'],prefix='[高级] ',amount=opts.count||101,rows=[[],[]];
@@ -32,7 +32,7 @@ function host(opts){
     if(!s.running)return;
     const rr=rows[+s.profileId.slice(-1)],r=rr.find(n=>n.name===s.selected)||rr[0],Node=r.name;
     const Regions=Array.from(new Set(rr.slice(0,8).map(r=>r.code))).map(Code=>({Code,Error:'',Nodes:rr.slice(0,8).filter(n=>n.code===Code).map(n=>({Name:n.name,Selected:n===r,Delay:n.delay,CanSelect:true,At:'/Date('+t+')/'}))}));
-    const data={Node,GlobalSelection:Node,Mode:s.mode,Error:'',Version:'7.4.9',MixedPort:17897,Regions,Tun:false,ActiveDelay:r.delay};
+    const data={Node,GlobalSelection:Node,Mode:s.mode,Error:'',Version:'7.6.9',MixedPort:17897,Regions,Tun:false,ActiveDelay:r.delay};
     send({type:'snapshot',epoch:s.epoch,generation:++gen,port:17897,enabled:true,route:{Kind:'Local',Port:17897},data});
     send({type:'probe',generation:gen,probe:{Port:17897,Status:'Up',Detail:'正常',Milliseconds:100}});
     if(!opts.unlocated)send({type:'exit',generation:gen,result:{Valid:true,City:r.city,Lat:r.lat,Lon:r.lon,Country:r.code}});

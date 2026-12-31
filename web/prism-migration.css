@@ -58,6 +58,8 @@
    & .xm-detailtitle .xc-symbol{color:var(--xm-tint)}
    & .xm-name{font-size:18px}
    & .xm-reason{font-size:14px;min-height:45px}
+   & .xm-alternative{color:var(--xm-dim);font-size:13px;line-height:1.6;text-wrap:pretty}
+   & .xm-detail:has(.xm-alternative) .xm-button{min-height:40px;padding-inline:16px;border-radius:13px}
    & :is(.xm-button,.xm-observe){min-height:36px;color:var(--xc-a);padding:7px 13px;border-radius:11px;background:var(--xc-b);font-size:13px;font-weight:570}
    & .xm-top:not([data-next]) + .xm-layout .xm-button:first-child{color:white;background:var(--pc-key);box-shadow:var(--pc-keylight)}
    & .xm-watch{margin-top:auto;border-top:1px solid var(--xm-edge);padding-top:13px}

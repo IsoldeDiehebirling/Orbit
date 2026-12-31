@@ -28,10 +28,18 @@ window.PrismDiagnostics=(()=>{
   // A WebView snapshot can age between native updates. Handle both the
   // still-visible old sample and the explicit history-only native fields.
   let linkChangedAt=0;
+  const standbyEvidence=(s,now)=>window.PrismHealthModel?.standbyEvidence?.(s,now,linkChangedAt);
+  const ruleObservation='Cloudflare 按规则可达，可能直连。尚未验证代理线路。';
+  // A lease can survive a temporary leaf replacement. A check of the
+  // configured route must not stand in for a check of the active relay.
+  const borrowed=s=>s?.lease==='owned'&&s.standby?.enabled===true&&s.standby.recovery===true&&
+    (s.standby.recoverySlot>0||s.standby.recoveryActiveSlot>0);
+  const superseded=(s,standby)=>s.mode==='global'&&standby?.tone==='good'&&
+    s.standby.checkedAt>s.readiness.webFailedAt;
   function previousHttps(s,now){
     const n=s?.networkRecovery,r=s?.readiness;
     if(!s?.running||s.lease!=='owned'||s.pending||s.changedProfile||s.uncertain||s.trial?.active||
-       s.tun?.active||s.tun?.trialBusy||s.tun?.phase==='attention'||s.operation||s.testing||
+       s.tun?.active||s.tun?.trialBusy||s.tun?.phase==='attention'||s.operation||s.testing||borrowed(s)||
        !r||r.ruleTicket||r.webFailedAt||!count(n?.generation)||n.generation!==r.generation||!count(r.revision)||
        ['paused','waiting','checking','attention'].includes(n.phase)||
        s.worker?.available&&['attention','retry','recovering'].includes(s.worker.phase))return '';
@@ -81,7 +89,8 @@ window.PrismDiagnostics=(()=>{
     if(s.worker?.available&&['retry','recovering'].includes(s.worker.phase))return mark('转发组件恢复中','wait','正在恢复转发组件，请稍后复核。');
     if(s.worker?.available&&s.worker.phase==='attention')
       return mark('转发组件待检查','warn','请在运行详情中核对转发组件和当前线路。',true);
-    if(n?.phase==='attention'&&(!linkChangedAt||n.updatedAt>=linkChangedAt)){
+    const standby=standbyEvidence(s,now);
+    if(!standby&&n?.phase==='attention'&&(!linkChangedAt||n.updatedAt>=linkChangedAt)){
       const listener=n.detail==='本机混合端口未响应，请检查内核。';
       const verified=!r?.webExpired&&r?.generation===n.generation&&r?.webMode===s.mode&&fresh(r?.webAt)&&r.webAt>n.updatedAt&&!r.webFailedAt;
       if(!verified||listener)return mark('网络待检查','warn',n.carried?'上次检查未通过。网络已稳定，请重新核对。':listener?'本机端口未响应，请检查内核。':'当前网络或线路需要检查。',true);
@@ -91,13 +100,18 @@ window.PrismDiagnostics=(()=>{
       Number.isSafeInteger(r.revision)&&r.revision>=0&&!s.tun?.active&&!s.tun?.trialBusy;
     if(current&&r.current===true&&r.listener===false&&fresh(r.checkedAt)&&now-r.checkedAt<60000)
       return mark('本机端口未响应','warn','请复核本机端口和内核状态。',true);
+    if(standby&&!(standby.tone==='good'&&current&&!r.webExpired&&r.webMode===s.mode&&fresh(r.webFailedAt)&&!superseded(s,standby)))
+      return mark(standby.status,standby.tone==='good'?'ok':standby.tone==='info'?'wait':'warn',standby.detail,standby.tone==='warn');
+    if(s.operation==='standby')return mark('正在复核线路','wait','等待线路切换和验证完成。');
     const fallback=fallbackKind(s);
     if(fallback&&!fresh(r?.webFailedAt))
       return mark('系统代理 · 规则分流','idle','未命中规则的请求默认'+fallback+'。可在分流实验室核对网站出口。');
     if(current&&!r.webExpired&&r.webMode===s.mode&&(s.mode==='global'||s.mode==='rule'&&r.ruleReady===true)){
       if(fresh(r.webFailedAt))return mark('联网检查未通过','warn','Cloudflare HTTPS 未通过。可重新检查，或切换线路。',true);
-      if(!r.webFailedAt&&fresh(r.webAt))return mark('已连接 · 系统代理','ok',
-        (s.mode==='rule'?'已按当前规则访问 Cloudflare，可能直连。':'当前全局线路已通过 Cloudflare HTTPS 检查。'));
+      if(borrowed(s))return mark('备用线路待检查','idle','暂无当前备用线路的三站复核结果，可在自动恢复中重新检查。',true);
+      if(!r.webFailedAt&&fresh(r.webAt))return s.mode==='rule'?
+        mark('系统代理 · 规则分流','idle','已按当前规则访问 Cloudflare，可能直连。请核对常用网站的实际线路。'):
+        mark('已连接 · 系统代理','ok','当前全局线路已通过 Cloudflare HTTPS 检查。其他网站仍需单独确认。');
     }
     const previous=current&&previousHttps(s,now);
     if(previous)return mark('系统代理已开启','idle',previous+'通过了 HTTPS 检查。结果已过期，可重新验证。',true,previous);
@@ -114,7 +128,11 @@ window.PrismDiagnostics=(()=>{
     const fresh=(at,window)=>count(now)&&count(at)&&at>0&&now>=at&&now-at<window&&
       (!live||!count(s.startedAt)||at>=s.startedAt);
     const vpn=t.active===true||['starting','closing','stopping','on','attention'].includes(t.phase);
-    const moving=['start','stop','restore','recover','takeover','retireLocal','archiveProxy','trialStart','trialKeep',
+    // Replacing the affected route never changes Windows proxy ownership,
+    // the port or the listener. Keep their independent observations visible.
+    const guard=valid&&live&&standbyEvidence(s,now);
+    const leafOnly=s?.operation==='standby'&&guard?.tone==='info';
+    const moving=!leafOnly&&['start','stop','restore','recover','takeover','retireLocal','archiveProxy','trialStart','trialKeep',
       'trialEnd','applyProfile','network','mode','pick','policy','standby','tun','backupApply'].includes(s?.operation);
     const sampled=q&&valid&&!q.stale&&!q.desktopOnly&&fresh(q.checkedAt,localWindow)&&!moving&&!s.uncertain&&
       q.running===live&&q.port===(live?s.port:0)&&(!live||port(q.port))&&q.tun===vpn&&
@@ -232,7 +250,7 @@ window.PrismDiagnostics=(()=>{
         if(busy)return info((n.reason==='resume'?'唤醒后':n.reason==='network'?'网络变化后':'')+
           (n.phase==='waiting'?'正在等待默认出口稳定。':'正在复核本机端口和线路。'));
         if(paused)return info('电脑进入过睡眠，等待唤醒后的出口检查。','readiness');
-        if(attention){
+        if(attention&&!guard){
           if(n.detail==='未能确认稳定的默认出口。请检查本地网络或稍后重试。')
             return warn('尚未确认默认出口稳定，请检查网卡和网关。','readiness');
           return warn('最近的网络恢复检查未通过，请核对端口和线路。','readiness');
@@ -264,17 +282,23 @@ window.PrismDiagnostics=(()=>{
           return warn('试运行中有 '+trial.failures+' 次连续检查未通过，请核对线路。','readiness');
         const scoped=clean&&!r.webExpired&&(rule&&r.webMode==='rule'&&r.ruleReady===true||global&&r.webMode==='global');
         const retry=canCompare?'lineCheck':'readiness';
-        if(scoped&&r.webFailedAt>=linkChangedAt&&fresh(r.webFailedAt,routeWindow))return warn(rule?'Cloudflare 目标未通过，请核对分流规则或稍后重试。':'当前线路未通过目标检查，请复核线路。',rule?'connections':retry);
-        if(clean&&global&&recentIssue&&n.detail==='当前线路未通过 HTTPS 检查。可重新检查或选择备用节点。'&&
-          !(scoped&&fresh(r.webAt,routeWindow)&&r.webAt>n.updatedAt))
-          return warn('当前线路未通过 HTTPS 复核，可对比其他线路。',retry);
         if(w.available===true&&w.phase==='attention')
           return warn('部分转发组件或节点地址需核对，请查看代理页。','profiles');
         if(listenerIssue||checked&&r.listener===false||local?.listenerKnown===true&&local.listener===false)
           return unknown('本机端口状态异常，请先核对监听再验证线路。','readiness');
-        if(attention&&(!recentIssue||!fresh(r.webAt,routeWindow)||n.updatedAt>=r.webAt))
+        const standby=clean&&guard;
+        if(standby&&standby.tone!=='good')
+          return action(standby.tone,standby.detail,standby.tone==='info'?'':rule?'connections':retry);
+        if(scoped&&r.webFailedAt>=linkChangedAt&&fresh(r.webFailedAt,routeWindow)&&!superseded(s,standby))return warn(rule?'Cloudflare 目标未通过，请核对分流规则或稍后重试。':'当前线路未通过目标检查，请复核线路。',rule?'connections':retry);
+        if(!standby&&clean&&global&&recentIssue&&n.detail==='当前线路未通过 HTTPS 检查。可重新检查或选择备用节点。'&&
+          !(scoped&&fresh(r.webAt,routeWindow)&&r.webAt>n.updatedAt))
+          return warn('当前线路未通过 HTTPS 复核，可对比其他线路。',retry);
+        if(!standby&&attention&&(!recentIssue||!fresh(r.webAt,routeWindow)||n.updatedAt>=r.webAt))
           return unknown('网络恢复尚未确认，请重新验证目标。','readiness');
-        if(scoped&&r.webAt>=linkChangedAt&&fresh(r.webAt,routeWindow))return good(rule?'Cloudflare 目标可达，按规则可能直连。':'当前线路通过了 Cloudflare 目标检查。');
+        if(standby)return good(standby.detail,'connections');
+        if(borrowed(s))return unknown('暂无当前备用线路的三站复核结果。可在自动恢复中重新检查。','connections');
+        if(scoped&&r.webAt>=linkChangedAt&&fresh(r.webAt,routeWindow))
+          return rule?info(ruleObservation,'connections'):good('当前线路通过了 Cloudflare 目标检查。');
         const previous=clean&&previousHttps(s,now);
         if(previous)return unknown(previous+'通过了 HTTPS 检查。结果已过期，可重新验证。','readiness');
         if(r.webExpired||r.webAt||r.webFailedAt)return unknown('网络、配置或检测时间已变化，请重新验证。','readiness');
@@ -358,6 +382,7 @@ window.PrismDiagnostics=(()=>{
     return result;
   }
   inspect.previousHttps=previousHttps;
+  inspect.ruleObservation=ruleObservation;
   inspect.connection=connection;
   inspect.fallbackKind=fallbackKind;
   inspect.linkChanged=at=>{if(count(at))linkChangedAt=at};
@@ -400,6 +425,10 @@ window.PrismHandoffSummary=(()=>{
     const trial=s.trial||{};
     const mode=new Map([['rule','规则分流'],['global','全局代理'],['direct','直连']]).get(s.mode);
     const caution=key=>['warn','bad'].includes(get(key));
+    const guard=own&&window.PrismHealthModel?.standbyEvidence?.(s,now);
+    const https=list.find(x=>x?.id==='https');
+    const checkedSites=guard&&guard.tone===get('https')&&https?.detail===guard.detail;
+    const ruleTarget=live&&s.mode==='rule'&&get('https')==='info'&&https?.detail===window.PrismDiagnostics.ruleObservation;
     const details=new Map();
     const issue=trial.phase==='review'||s.lease==='recoverable'||s.lease==='conflict'||trial.phase==='conflict';
     let conclusion='等待本机确认',reason='重新检查系统代理和星轨端口，再核对需要的应用。',tone='info';
@@ -425,10 +454,12 @@ window.PrismHandoffSummary=(()=>{
       else if(previous&&local.previousCount>0)reason='原代理端口仍有本机 TCP 连接。请在独立运行检查中核对关联应用。';
       else if(s.tun?.active)reason='TUN 需单独检查。请核对依赖虚拟网卡的应用。';
       else if(s.mode==='direct')reason='直连模式未使用代理线路，请按实际用途验证。';
+      else if(checkedSites)reason=guard.tone==='good'?'受检线路的三个测试目标可达，其他应用需分别核对。':
+        guard.tone==='info'?'线路复核中，请稍后查看。':'线路复核未完全通过，请查看网络健康。';
+      else if(ruleTarget||s.mode==='rule'&&get('https')==='good')reason='检测目标可达，规则可能选择直连。请分别核对常用应用的实际出口。';
       else if(get('https')!=='good')reason='当前线路尚无可用的 HTTPS 验证结果。可打开接管检查单独验证。';
-      else if(s.mode==='rule')reason='检测目标可达，规则可能选择直连。请分别核对常用应用的实际出口。';
       else reason='检测目标可达。应用内代理、UDP 与虚拟网卡仍需按需核对。';
-      tone=testing?'info':'good';
+      tone=testing?'info':caution('https')?'warn':get('https')==='good'&&(s.mode!=='rule'||checkedSites)?'good':'info';
     }
     if(own)details.set('proxy',trial.active?'试运行中':'指向星轨');
     else if(off)details.set('proxy','手动代理已关闭');
@@ -438,12 +469,13 @@ window.PrismHandoffSummary=(()=>{
     else if(!s.running)details.set('listener','未启动');
     if(!caution('legacy'))details.set('legacy',previous?(local.previousCount>0?'仍有本机 TCP 连接':'未见本机 TCP 连接'):'没有可核实的对照');
     if(!caution('route'))details.set('route',live&&s.running&&['rule','global','direct'].includes(s.mode)&&!s.pending&&!s.changedProfile?mode:'待核实');
-    if(get('https')==='good')details.set('https',!live?'待核实':s.mode==='rule'?'目标可达，可能直连':'目标可达');
+    if(checkedSites)details.set('https',guard.text);
+    else if(get('https')==='good')details.set('https',!live?'待核实':s.mode==='rule'?'目标可达，可能直连':'目标可达');
     if(get('dns')==='info')details.set('dns','本次未实测');
     if(get('network')==='info')details.set('network',s.networkRecovery?.phase==='checking'?'复核中':'仅本机信息');
     if(get('udp')==='info')details.set('udp',s.udpCheck?.running?'检测中':s.mode!=='global'?'需全局固定线路':'未完成实测');
     if(get('rescue')==='info')details.set('rescue',!own?'当前不适用':trial.active?'试运行期间停用':'未开启');
-    if(get('https')==='info')details.set('https',s.mode==='direct'?'直连模式':s.tun?.active?'请核对 TUN':'待完成');
+    if(get('https')==='info'&&!checkedSites)details.set('https',ruleTarget?'目标可达，可能直连':s.mode==='direct'?'直连模式':s.tun?.active?'请核对 TUN':'待完成');
     if(get('profile')==='info'&&s.libraryClosed)details.set('profile','未打开代理库');
     if(get('login')==='info'&&live)details.set('login',local.login==='disabled'?'已禁用':'未开启');
     if(get('tun')==='info'&&s.tun?.phase==='off'&&!s.tun.active)details.set('tun','未启用');
@@ -454,7 +486,7 @@ window.PrismHandoffSummary=(()=>{
       const text=!live&&style==='good'?'待核实':details.get(id)||tones.get(style);
       return {id,title,text,tone:style};
     });
-    const text=['星轨 7.4.9 · 诊断摘要',conclusion,reason,'',...items.map(x=>x.title+'　'+x.text),'',
+    const text=['星轨 7.6.9 · 诊断摘要',conclusion,reason,'',...items.map(x=>x.title+'　'+x.text),'',
       '仅反映检查时的状态，未验证所有应用的实际出口。'].join('\n');
     return {title:conclusion,reason,items,tone,text,live};
   };

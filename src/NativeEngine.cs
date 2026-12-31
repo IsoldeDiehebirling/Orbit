@@ -21,7 +21,7 @@ namespace Orbit
         {
             internal string Name, Type, Current, Strategy;
             internal string[] Members;
-            internal int Ticket, Tolerance;
+            internal int Ticket, Tolerance, Selector76;
             internal ulong[] Weights;
             internal bool DisableUdp;
             internal long TcpChange,UdpChange;
@@ -36,6 +36,9 @@ namespace Orbit
             internal bool Unknown73;
 #endif
             internal long DialCompleted;
+#if ORBIT_NATIVE && ORBIT_TUN_NATIVE
+            internal RecoveryRoute76 Recovery;
+#endif
             internal string[] Chain;
             internal bool Udp;
 #if ORBIT_COMPAT && ORBIT_MIHOMO
@@ -109,6 +112,7 @@ namespace Orbit
                     Strategy=item.TryGetValue("strategy",out strategy)?(string)strategy:"consistent-hashing",
                     Tolerance=item.TryGetValue("tolerance",out tolerance)?Convert.ToInt32(tolerance):0,
                     DisableUdp=item.TryGetValue("disable-udp",out disable)&&Object.Equals(disable,true)};
+                g.Selector76=groups.Count+1;
                 groups.Add(g.Name,g);
             }
             foreach(var g in groups.Values) {
@@ -523,6 +527,10 @@ namespace Orbit
                 // must send exactly the original authenticated destination IP.
                 result.Host=host;
 #endif
+                #if ORBIT_NATIVE && ORBIT_TUN_NATIVE
+                if(probe!=null&&network=="tcp"&&recoveryWatch76!=null)
+                    ObserveRoute76(result,probe);
+#endif
                 if(probe!=null){
                     probe.Protocol=result.Node==null?"direct":(string)result.Node["type"];
                     // Eligibility for a default-exit health trigger. Store no
@@ -560,10 +568,21 @@ namespace Orbit
         }
         // Policy (including PROCESS-NAME rules) is already final at this point.
         // Only the extra attribution lookup for statistics can overlap the TCP dial.
-        private async Task<Stream> TimedConnect(Outlet to,int destination,CancellationToken ct)
+        private async Task<Stream> TimedConnect(Outlet to,int destination,CancellationToken ct,NativeTrace.Attempt probe)
         {
-            try{return await Connect(to,destination,ct).ConfigureAwait(false);}
-            finally{to.DialCompleted=Stopwatch.GetTimestamp();}
+            // Observe only the actual dial. The user's cancellation token,
+            // timeouts and request are unchanged, including during recovery.
+            Trace.BeginDial769(probe);
+            try{
+#if ORBIT_NATIVE && ORBIT_TUN_NATIVE
+                if(to.Recovery!=null)return await DialRecovery76(to,destination,ct).ConfigureAwait(false);
+#endif
+                return await Connect(to,destination,ct).ConfigureAwait(false);
+            }
+            finally{
+                to.DialCompleted=Stopwatch.GetTimestamp();
+                Trace.EndDial769(probe);
+            }
         }
         partial void CountAppDial(string app,long elapsedTicks,Exception error);
         internal async Task<Stream> Open(string host,int destination,string kind,IPEndPoint local,CancellationToken ct)
@@ -573,7 +592,12 @@ namespace Orbit
                 var flow=await OpenStream(host,destination,local,ct,probe).ConfigureAwait(false);
                 Trace.Record(false,probe,null);
                 return flow;
-            }catch(Exception e){if(Running)Trace.Record(false,probe,e);throw;}
+            }catch(Exception e){
+                // A caller abandoning an in-flight open is not a failed route.
+                if(ct.IsCancellationRequested){probe.Selector76=0;probe.Generation76=-1;}
+                if(Running)Trace.Record(false,probe,e);
+                throw;
+            }
         }
         private async Task<Stream> OpenStream(string host,int destination,IPEndPoint local,CancellationToken ct,NativeTrace.Attempt probe)
         {
@@ -589,7 +613,7 @@ namespace Orbit
 #if ORBIT_PRIVACY_FLOW
             if(to.PrivacyPeer!=null)lock(gate)if(!AdmissionValid(to))throw PrivacyHold();
 #endif
-            var pending=TimedConnect(to,destination,ct);
+            var pending=TimedConnect(to,destination,ct,probe);
             if(local!=null && String.IsNullOrEmpty(to.Process)){
                 try{to.Process=NativeRules.ProcessOf("tcp",local,port);}catch{to.Process="";}
             }
@@ -601,11 +625,17 @@ namespace Orbit
             try {
                 ct.ThrowIfCancellationRequested();
                 var relay=new Flow(this,to,stream,"tcp");
+#if ORBIT_NATIVE && ORBIT_TUN_NATIVE
+                relay.Relay76=to.Recovery;
+#endif
                 lock(gate){
                     if(!Running)throw new IOException();
 #if ORBIT_PRIVACY_FLOW
                     if(!AdmissionValid(to))throw PrivacyHold();
                     relay.Guarded=to.Guarded;relay.PrivacyPeer=to.PrivacyPeer;
+#endif
+                    #if ORBIT_NATIVE && ORBIT_TUN_NATIVE
+                    if(to.Recovery!=null&&!RecoveryCurrent76(to.Recovery))throw new IOException("备用线路已变化，请重试。");
 #endif
                     if(!StillCurrent(to,false))throw new IOException("线路已切换，请重试。");
 #if ORBIT_TUN_NATIVE
@@ -696,6 +726,9 @@ namespace Orbit
             StopLan();
 #endif
             try {life.Cancel();} catch {}
+#if ORBIT_NATIVE && ORBIT_TUN_NATIVE
+            StopRecovery76(null);
+#endif
 #if ORBIT_COMPAT && ORBIT_TUN_NATIVE
             JoinCompat();
 #endif

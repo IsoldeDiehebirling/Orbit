@@ -22,7 +22,7 @@ window.PrismProfessional=function({client,art,icon,chart,map,read,openOverview,t
   const version=brand.querySelector('span').textContent.replace(/^星轨\s*/,'');
   const word=make('strong','pp-word'),edition=make('small','pp-edition'),heading=make('div','pp-caption');
   word.textContent='星轨';edition.textContent=version;heading.textContent='专业视图';
-  brand.append(word,edition);brand.title='星轨 '+version+' · 澄境 3.0';
+  brand.append(word,edition);brand.title='星轨 '+version+' · 澄境 4.0';
   brand.setAttribute('aria-label',brand.title);rail.id='ppRail';rail.setAttribute('aria-label','专业视图侧栏');
   nav.setAttribute('aria-label','专业视图导航');toggle.setAttribute('aria-controls','ppRail');toggle.innerHTML=icon('side',21);
   shade.hidden=true;shade.tabIndex=-1;

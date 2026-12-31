@@ -33,7 +33,7 @@ namespace Orbit
         // The checksum identifies the empty local policy. Never activate
         // server-supplied traffic shaping or emulate another client.
         private static readonly byte[] Hello=Encoding.ASCII.GetBytes(
-            "v=2\nclient=Orbit/7.4.9\npadding-md5=d41d8cd98f00b204e9800998ecf8427e");
+            "v=2\nclient=Orbit/7.6.9\npadding-md5=d41d8cd98f00b204e9800998ecf8427e");
 
         private sealed class Failure : IOException
         {

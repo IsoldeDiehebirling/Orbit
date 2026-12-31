@@ -40,18 +40,22 @@ namespace Orbit
         }
         internal static Choice[] Parse(Map m,Choice current)
         {
-            object type,action,continuous,smart;
+            object type,action,continuous,smart,recovery,remember;
             if(m==null||current==null||!current.Valid||
                !m.TryGetValue("type",out type)||!Object.Equals(type,"standby")||
                !m.TryGetValue("action",out action)||!Object.Equals(action,"arm")||
                Number(m,"epoch")<0)return null;
-            // Keep the original nine-field contract. A tenth field is
-            // permitted only for an explicit, native-confirmed opt-in.
+            // The optional eleventh field belongs to recovery alone. Never
+            // infer permission to persist from any of the older flags.
             bool repeat=m.TryGetValue("continuous",out continuous);
             bool guarded=m.TryGetValue("smart",out smart);
             // "session" is a distinct grant. Never combine the cross-profile
             // continuous flag with the single-profile smart selector path.
-            if(m.Count!=(repeat||guarded?10:9)||(repeat&&!Object.Equals(continuous,true))||
+            bool restore=m.TryGetValue("recovery",out recovery);
+            bool persistence=m.TryGetValue("remember",out remember);
+            if((persistence&&(!restore||!(remember is bool)))||
+                m.Count!=(repeat||guarded||restore?10:9)+(persistence?1:0)||(repeat&&!Object.Equals(continuous,true))||
+                (restore&&(guarded||repeat||!Object.Equals(recovery,true)))||
                 (guarded&&(repeat||(!Object.Equals(smart,true)&&!Object.Equals(smart,"session")))))return null;
             var choices=new List<Choice>();
             foreach(string prefix in new[]{"first","second"}){
@@ -194,7 +198,13 @@ namespace Orbit
             internal object Version;
             internal long Stamp,Network,Since,Next,Cooldown;
             internal int Attempts,Transfers,PreviousEpoch=-1;
-            internal bool Continuous,Smart,Retrying;
+            internal bool Continuous,Smart,Retrying,Recovery;
+            internal int Mask76=-1;
+            internal long At76;
+            internal NativeEngine.RecoveryWatch76 Watch76;
+            internal byte[] Receipt769;
+            internal PlanOptions Preferences769;
+            internal Dictionary<string,string> Groups769;
             internal string Mode;
             // Counts only, bound to this grant. No addresses, host names,
             // request history or measurements survive a network transition.
@@ -208,8 +218,9 @@ namespace Orbit
             internal long Started,Network,CandidateStamp;
             internal string Uplink;
             internal object CandidateVersion;
-            internal bool Manual,Committed,Verified,EvidenceLost;
-            internal int Swaps;
+            internal bool Manual,Committed,Verified,EvidenceLost,Early769;
+            internal NativeTrace.Attempt[] Pair769;
+            internal int Swaps,Selector76;
             internal int First=-1,Second=-1;
             internal CancellationTokenSource Source;
             internal CancellationToken Token;
@@ -234,6 +245,7 @@ namespace Orbit
                 standbyProtected=active;
                 standbySequence++;
                 if(active){
+                    ForgetRecovery769();
                     CancelStandby(null);
                     if(standbyRun!=null)standbyRun.Revoke();
                 }
@@ -245,6 +257,7 @@ namespace Orbit
         private long SmartRemaining(){return Math.Max(0L,Interlocked.Read(ref smartAfter)-StandbyClock());}
         private int standbyReads,standbySequence,standbyEpoch=-1;
         private string standbyPhase="off",standbyDetail="";
+        private bool recoveryFailed769;
         private static long StandbyClock(){return (long)(Stopwatch.GetTimestamp()*1000.0/Stopwatch.Frequency);}
 
 #if STANDBY_QA
@@ -312,9 +325,8 @@ namespace Orbit
 #endif
             if(s.Uncertain||NetworkPending(s,options))return "changed";
             if((options.Mode!="global"&&(!smart||options.Mode!="rule"))||s.Automatic||!StandbyPolicy.CanChoose(s.Nodes,s.Selected))return "mode";
-            // CheckSmartPair uses the running engine and the granted leaf
-            // exclusively. It can retain Windows DNS without changing it.
-            // Cross-profile handoff still needs a verified encrypted resolver.
+            // Smart and targeted recovery keep the running profile and
+            // its DNS. A full profile handoff requires encrypted DNS.
             if(s.Applied.Dns!="alidns"&&s.Applied.Dns!="cloudflare"&&!(smart&&s.Applied.Dns=="system"))return "dns";
             if(!((proxy=="owned"&&touchedProxy)||(proxy=="off"&&!touchedProxy)))return "proxy";
             var link=CurrentTun(s,false);
@@ -330,6 +342,7 @@ namespace Orbit
         private object StandbySnapshot(Session s)
         {
             string reason=StandbyReason(s);
+            string recoveryReason=RecoveryReason76(s);
             string smartReason=reason=="mode"||reason=="dns"?StandbyReason(s,true):reason;
             lock(standbySync){
                 if(standbyProtected)reason=smartReason="protected";
@@ -342,31 +355,51 @@ namespace Orbit
                 bool observing=smart&&standby.Review!=""&&standbyPhase=="armed";
                 // The observer can publish a new generation before the next
                 // heartbeat. Never show the previous network's evidence then.
-                bool stale=observing&&StandbyNetwork(s)!=standby.Network;
+                bool recovery=enabled&&standby.Recovery;
+                bool stale=(observing||recovery)&&StandbyNetwork(s)!=standby.Network;
+                if(standbyProtected)recoveryReason="protected";
+                var routed=recovery&&!stale?standby.Watch76.Current:null;
+                bool verifying=recovery&&!stale&&standbyPhase=="verifying"&&standbyRun!=null&&
+                    standbyRun.Committed&&!standbyRun.Verified;
+                var verified=verifying?standby.Watch76.Retained:routed;
+                bool remembered=HasRemembered769();
+                bool rememberActive=remembered&&recovery&&!stale&&standby.Receipt769!=null&&OwnRecovery769();
+                bool rememberAvailable=!remembered&&!enabled&&recoveryReason=="ready"&&OwnRecovery769()&&StandbyNetwork(s)>0;
                 var review=observing&&!stale?
                     new {kind=standby.Review,first=standby.First,second=standby.Second,
                         remainingMs=Math.Max(0L,standby.Next-StandbyClock())}:null;
                 return new{enabled,reason,smartReason,smart,smartRemainingMs=remaining,
+                    recoveryReason,recovery,recoverySlot=routed==null?0:routed.Slot,
+                    recoveryActiveSlot=verified==null?0:verified.Slot,
+                    recoveryCandidateSlot=verifying&&routed!=null?routed.Slot:0,
+                    recoveryFailed=current&&!stale&&recoveryFailed769,
+                    recoveryFailedAt=current&&!stale&&recoveryFailed769?standbyAt:0L,
+                    remembered,rememberAvailable,rememberActive,
+                    rememberDetail=RememberDetail769(remembered,rememberActive,rememberAvailable),
+                    recoveryMask=recovery&&!stale?standby.Mask76:-1,
                     phase=stale?"paused":current?standbyPhase:"off",
                     detail=stale?"网络变化中，已暂停备用检测。":current?standbyDetail:"",
                     smartReview=review,
-                    retryMs=smart&&standby.Retrying?Math.Max(0L,standby.Next-StandbyClock()):0L,
+                    retryMs=(smart||recovery)&&standby.Retrying?Math.Max(0L,standby.Next-StandbyClock()):0L,
                     continuous=enabled&&standby.Continuous,transfers=enabled?standby.Transfers:0,
                     cooling=enabled&&standby.Cooldown>0,
                     remainingMs=enabled&&standby.Cooldown>0?Math.Max(0L,standby.Cooldown-StandbyClock()):0L,
-                    choices=entries,checkedAt=current&&!stale?standbyAt:0L};
+                    choices=entries,checkedAt=current&&!stale?(recovery?standby.At76:standbyAt):0L};
             }
         }
-        private void StandbyNote(int generation,string phase,string detail,long time=0)
+        private void StandbyNote(int generation,string phase,string detail,long time=0,bool recoveryFailed=false)
         {
-            standbyEpoch=generation;standbyPhase=phase;standbyDetail=detail;standbyAt=time;
+            standbyEpoch=generation;standbyPhase=phase;standbyDetail=detail;standbyAt=time;recoveryFailed769=recoveryFailed;
         }
         private void CancelStandby(Session owner)
         {
             lock(standbySync){
                 if(standby==null||(owner!=null&&standby.Owner!=owner))return;
                 if(standbyRun!=null)standbyRun.Revoke();
-                if(standby.Smart&&standbyRun!=null&&standbyRun.Committed)
+                if(standby.Recovery){
+                    standby.Owner.Native.StopRecovery76(standby.Watch76);
+                    StandbyNote(standby.Owner.Epoch,"off","自动恢复已停止，继续使用原来的分流设置。");
+                }else if(standby.Smart&&standbyRun!=null&&standbyRun.Committed)
                     StandbyNote(standby.Owner.Epoch,"switched","已停止切换后的复核，请核对当前线路。",Now());
                 else StandbyNote(standby.Owner.Epoch,"off",standby.Smart?"智能守护已停止。":"备用线路已关闭。");
                 standby=null;
@@ -390,6 +423,7 @@ namespace Orbit
                 if(s==null||generation<0)return;
                 if(s.Epoch!=generation&&(standby==null||standby.Owner!=s||
                     standby.PreviousEpoch!=generation||standby.Cooldown==0))return;
+                ForgetRecovery769();
                 if(standby==null)CancelPendingStandby();
                 else CancelStandby(null);
             }
@@ -398,10 +432,17 @@ namespace Orbit
         {
             CancelPendingStandby();
             switch(action){
+                // Startup and the normal lease acquisition may precede a
+                // remembered grant. Neither operation grants consent itself.
+                case "start":case "takeover":
+                    if(proxy!="off"||touchedProxy)ForgetRecovery769();
+                    CancelStandby(null);break;
                 case "stop":case "mode":case "pick":case "policy":case "applyProfile":
-                case "start":case "network":case "tun":case "restore":case "recover":
-                case "takeover":case "retireLocal":case "remove":case "commitChanges":
+                case "network":case "tun":case "restore":case "recover":
+                case "retireLocal":case "remove":case "commitChanges":case "engineChoice":
+                case "trialStart":case "archiveProxy":
                 case "edit":case "rename":case "schedule":case "revokeSources":case "backupApply":
+                    ForgetRecovery769();
                     CancelStandby(null);break;
             }
         }
@@ -417,14 +458,18 @@ namespace Orbit
         private bool StandbyCurrent(StandbyPlan plan,bool verifyLease=true)
         {
             var s=plan.Owner;
-            return StandbyReason(s,plan.Smart)=="ready"&&options.Mode==plan.Mode&&s.Epoch==Volatile.Read(ref epoch)&&
+            return (plan.Recovery?RecoveryReason76(s):StandbyReason(s,plan.Smart))=="ready"&&options.Mode==plan.Mode&&s.Epoch==Volatile.Read(ref epoch)&&
                 s.Native.StandbyStamp(s.Selected,plan.Mode)==plan.Stamp&&s.Native.UdpVersion==plan.Version&&
-                StandbyProfilesCurrent(plan)&&(!verifyLease||plan.Lease());
+                StandbyProfilesCurrent(plan)&&(!verifyLease||plan.Lease())&&
+                (plan.Receipt769==null||(OwnRecovery769()&&PreferencesCurrent769(plan)&&
+                    (plan.Watch76==null||ReceiptCurrent769())));
         }
         private StandbyPlan PrepareStandbyGrant(Session s,Map msg)
         {
-            bool smart=msg.ContainsKey("smart");
-            if(StandbyReason(s,smart)!="ready"||(smart&&SmartRemaining()>0)||Volatile.Read(ref busy)!=0||!StandbyUnbound()||
+            bool smart=msg.ContainsKey("smart"),recovery=msg.ContainsKey("recovery");
+            bool remember=Get(msg,"remember",false);
+            if(remember&&(!recovery||!OwnRecovery769()))return null;
+            if((recovery?RecoveryReason76(s):StandbyReason(s,smart))!="ready"||((smart||recovery)&&SmartRemaining()>0)||Volatile.Read(ref busy)!=0||!StandbyUnbound()||
                !s.Monitor.CanFreeze)return null; // Includes any older monitor failover.
             var primary=Need(s.ProfileId);
             var identity=new StandbyPolicy.Choice(primary.Id,s.Selected,primary.Revision);
@@ -433,15 +478,18 @@ namespace Orbit
             if(choices==null||proof==null||!StandbyPolicy.Text(primary.Name,80)||
                 ContentDigest(primary.Content)!=s.StartupDigest)return null;
             var plan=new StandbyPlan{Owner=s,Primary=identity,Choices=choices,Lease=proof,
-                Continuous=msg.ContainsKey("continuous")||(smart&&Object.Equals(msg["smart"],"session")),Smart=smart,Mode=options.Mode,
+                Recovery=recovery,Continuous=recovery||msg.ContainsKey("continuous")||(smart&&Object.Equals(msg["smart"],"session")),Smart=smart,Mode=options.Mode,
                 Stamp=s.Native.StandbyStamp(s.Selected,options.Mode),Version=s.Native.UdpVersion,Network=StandbyNetwork(s)};
             if(plan.Stamp<0||plan.Network<=0)return null;
             string names="主线路  "+primary.Name+"  /  "+s.Selected+"  ["+primary.Id.Substring(0,8)+"]";
             int n=0;
+            var positions=remember?new List<int>():null;
             foreach(var entry in choices){
                 var p=Need(entry.Id);
-                if(p.Revision!=entry.Revision||!StandbyPolicy.Text(p.Name,80)||
-                    !StandbyPolicy.CanChoose(p.Id==s.ProfileId?s.Nodes:new NodeList(p),entry.Node))return null;
+                if(p.Revision!=entry.Revision||!StandbyPolicy.Text(p.Name,80))return null;
+                var list=p.Id==s.ProfileId?s.Nodes:new NodeList(p);
+                if(!StandbyPolicy.CanChoose(list,entry.Node))return null;
+                if(remember)positions.Add(Array.IndexOf(list.Names,entry.Node));
                 names+="\n备用 "+(++n)+"  "+p.Name+"  /  "+entry.Node+"  ["+p.Id.Substring(0,8)+"]";
             }
             plan.Prompt=(plan.Continuous?"仅在本次会话中持续守护以下线路？":"仅授权本次会话按以下顺序切换一次？")+
@@ -468,7 +516,18 @@ namespace Orbit
                 "\n可能解析本配置其他 Hysteria 2 服务器域名。备线双站通过才切换并复核。复核全失败，原线双站恢复才回退。保留原 TCP 连接，相关 UDP 需重建。"+
                 (plan.Continuous?"\n原主线排末尾。复核通过才继续，连续三次无可用备线时停止。":"")+
                 "\n不改下次启动选择。冷却 2 分钟。停止、手动换线、改配置或退出即撤销。停止复核不会切回。";
+            if(recovery)plan.Prompt=(remember?"记住备用线路并自动恢复连接？":"本次联网时允许星轨自动恢复连接？")+"\n\n"+names+
+                "\n\n连接连续失败、多次长时间无回应或手动检查时，"+
+                "经受检线路访问 Google、Cloudflare 和 GitHub。网站可见出口。"+
+                (s.Applied.Dns=="system"?"沿用系统 DNS。":"")+
+                "\n同两站连续两轮不通才试备线。三站全通才切换，复核失败就撤回。"+
+                "\n只接替一个故障分组的新 TCP 连接，可能消耗其他订阅流量。直连、拒绝和 UDP 不变。"+
+                (remember?
+                 "\n仅为本机当前 Windows 账户加密保存线路标识和配置摘要。重启、换网后，星轨已接管且设置一致时自动恢复守护。"+
+                 "手动改线、开启应用保护、停止或忘记即撤销。":
+                 "\n换网、手动改线、开启应用保护、停止或退出即撤销授权，断开借用的连接。");
             if(plan.Prompt.Length>1000)return null;
+            if(remember)plan.Receipt769=MakeReceipt769(plan,positions);
             return plan;
         }
 
@@ -482,7 +541,7 @@ namespace Orbit
             string error="配置状态已变化，请重新选择。";
             int count=Interlocked.Increment(ref standbyReads);
             try{
-                if(count<=2&&StandbyReason(s)=="ready"){
+                if(count<=2&&(StandbyReason(s)=="ready"||RecoveryReason76(s)=="ready")){
                     var found=await Task.Run(delegate{
                         var p=Need(id);
                         if(p.Revision!=revision)return null;
@@ -502,6 +561,9 @@ namespace Orbit
             int generation=Get(msg,"epoch",-1);
             if(msg==null||S(msg,"type")!="standby"||present==null||!present()||exiting||ended)return;
             string op=S(msg,"action");
+            if(op=="forget"&&msg.Count==3){
+                ForgetFromWindow769(generation);State();return;
+            }
             if(op=="stop"&&msg.Count==3){
                 StopStandbyFromWindow(generation);State();return;
             }
@@ -510,10 +572,10 @@ namespace Orbit
             if(op=="list"){await ListStandbyNodes(msg,s,generation,present);return;}
             try{
                 if(op=="try"&&msg.Count==3){BeginStandby(s,true);return;}
-                if(op!="arm"||(msg.Count!=9&&msg.Count!=10)||confirm==null)return;
+                if(op!="arm"||(msg.Count!=9&&msg.Count!=10&&msg.Count!=11)||confirm==null)return;
                 int sequence;
                 lock(standbySync){
-                    if(standbyProtected||standby!=null||standbyRun!=null)return;
+                    if(standbyProtected||standby!=null||standbyRun!=null||HasRemembered769())return;
                     sequence=++standbySequence;
                 }
                 var plan=await Task.Run(()=>PrepareStandbyGrant(s,msg));
@@ -531,10 +593,11 @@ namespace Orbit
                    !StandbyCurrent(plan)||StandbyNetwork(s)!=plan.Network||!StandbyUnbound())
                     throw new InvalidOperationException();
                 lock(standbySync){
-                    if(standbyProtected||sequence!=standbySequence||standby!=null||standbyRun!=null||!Live(s))return;
-                    plan.Since=Now();
-                    standby=plan;
-                    StandbyNote(generation,"armed",plan.Smart&&plan.Continuous?
+                    if(standbyProtected||sequence!=standbySequence||standby!=null||standbyRun!=null||!Live(s)||HasRemembered769())return;
+                    ActivateStandby769(plan,false);
+                    StandbyNote(generation,"armed",plan.Receipt769!=null?
+                        "已记住备用线路。重启或换网后，连接稳定且设置一致时自动恢复守护。":plan.Recovery?
+                        "自动恢复已开启。连续失败或多次长时间无回应时检查，换网或退出后停止。":plan.Smart&&plan.Continuous?
                         "持续守护已开启。本次会话最多切换 "+StandbyPolicy.SmartTransferLimit+" 次。":plan.Continuous?
                         "本次会话持续守护中。仅在接连失败或手动检查时验证线路。":
                         plan.Smart&&plan.Choices.Length==2?"两条备用已按顺序就绪。本次会话仅切换一次。":
@@ -551,11 +614,21 @@ namespace Orbit
         // launch a worker or send a request until a fresh outage qualifies.
         private void CheckSmartPulse(Session s)
         {
-            if(s==null||Volatile.Read(ref standby)==null||ended||exiting||Volatile.Read(ref busy)!=0)return;
+            if(s==null||ended||exiting||Volatile.Read(ref busy)!=0)return;
+            CheckRemembered769(s);
+            if(Volatile.Read(ref standby)==null)return;
             lock(standbySync){
                 var plan=standby;
-                if(plan==null||!plan.Smart||plan.Owner!=s||standbyRun!=null||plan.Network<=0||
-                    plan.Cooldown>0||plan.Retrying||plan.Review!=""||StandbyClock()<plan.Next||
+                if(plan==null||(!plan.Smart&&!plan.Recovery)||plan.Owner!=s||standbyRun!=null||plan.Network<=0)return;
+                bool due=StandbyClock()>=plan.Next;
+                if(plan.Recovery){
+                    // A cooldown suppresses probes, never revocation. Expiry
+                    // also needs one state refresh for the disabled button.
+                    bool revoke=StandbyNetwork(s)!=plan.Network||RelayStopped76(plan)||
+                        !((proxy=="owned"&&touchedProxy)||(proxy=="off"&&!touchedProxy));
+                    if(!revoke&&(!due||(!plan.Retrying&&plan.Cooldown==0&&
+                        s.Native.Trace.RecoverySelector769(plan.Since,Now(),plan.Watch76.Generation)==0)))return;
+                }else if(!due||plan.Cooldown>0||plan.Retrying||plan.Review!=""||
                     StandbyNetwork(s)!=plan.Network||!s.Native.Trace.StandbyFailures(plan.Since,Now(),plan.Stamp))return;
             }
             // Recheck the live session and all revocable evidence using the
@@ -566,6 +639,7 @@ namespace Orbit
         private void CheckStandby(Session s)
         {
             if(s==null||exiting||ended)return;
+            CheckRemembered769(s);
             long until=Interlocked.Read(ref smartAfter);
             if(until>0&&until<=StandbyClock()&&Interlocked.CompareExchange(ref smartAfter,0,until)==until)
                 State(); // Restore the button even if no other state changes while idle.
@@ -579,7 +653,7 @@ namespace Orbit
             // Worker replacement can temporarily make the native stamp
             // unavailable. Never probe in that interval. On the next heartbeat
             // revalidate the same session, lease, revision and selector.
-            if(plan.Continuous&&s.Native.WorkerRecoveryPending){
+            if(!plan.Recovery&&plan.Continuous&&s.Native.WorkerRecoveryPending){
                 lock(standbySync){
                     if(standby!=plan||standbyRun!=null||plan.Network==-1&&standbyPhase=="paused")return;
                     plan.Network=-1;
@@ -590,10 +664,15 @@ namespace Orbit
 #endif
             // The same heartbeat has already refreshed the local proxy
             // status. Re-open its full proof only on demand, before probes.
-            if(!StandbyCurrent(plan,false)){
-                CancelStandby(s);State();return;
-            }
             long current=StandbyNetwork(s);
+            if(!StandbyCurrent(plan,false)||(plan.Recovery&&(current<=0||current!=plan.Network))){
+                InvalidateStandby769(plan);
+                State();return;
+            }
+            if(plan.Recovery&&RelayStopped76(plan)){
+                RevokeStoppedRelay76(plan);
+                return;
+            }
             bool changed=false;
             lock(standbySync){
                 if(standby!=plan||standbyRun!=null)return;
@@ -643,37 +722,49 @@ namespace Orbit
                 // retry window, or spend a fourth transfer on this grant.
                 bool smartSession=plan.Smart&&plan.Continuous;
                 if(smartSession&&plan.Transfers>=StandbyPolicy.SmartTransferLimit)return;
-                if((!manual||smartSession)&&StandbyClock()<plan.Next)return;
-                if(!manual&&!s.Native.Trace.StandbyFailures(plan.Since,Now(),plan.Smart?plan.Stamp:-1))return;
+                if((!manual||smartSession||plan.Recovery)&&StandbyClock()<plan.Next)return;
+                int selector=0;
+                NativeTrace.Attempt[] pair=null;
+                if(plan.Recovery){
+                    var watch=plan.Watch76;
+                    if(!manual)pair=new NativeTrace.Attempt[2];
+                    selector=s.Native.Trace.RecoverySelector769(plan.Since,Now(),watch.Generation,pair);
+                    if(selector==0&&manual)selector=watch.Selector!=0?watch.Selector:s.Native.DefaultSelector76();
+                    if(selector==0)return;
+                }else if(!manual&&!s.Native.Trace.StandbyFailures(plan.Since,Now(),plan.Smart?plan.Stamp:-1))return;
                 plan.Retrying=false;
                 var source=CancellationTokenSource.CreateLinkedTokenSource(life,s.Token);
                 source.CancelAfter(60000);
-                run=new StandbyRun{Plan=plan,Manual=manual,Started=Now(),Network=network,
+                run=new StandbyRun{Plan=plan,Manual=manual,Started=Now(),Network=network,Selector76=selector,
                     Source=source,Token=source.Token};
+                run.Early769=pair!=null&&pair[0]!=null;
+                if(run.Early769)run.Pair769=pair;
                 standbyRun=run;
                 plan.Next=StandbyClock()+StandbyPolicy.RetryMs;
-                StandbyNote(s.Epoch,"checking","正在通过主线路检查两个 HTTPS 目标。");
+                StandbyNote(s.Epoch,"checking",plan.Recovery?"正在核对这条线路能否打开三个网站。":"正在通过主线路检查两个 HTTPS 目标。");
             }
-            Task.Run(()=>ExecuteStandby(run));
+            Task.Run(()=>run.Plan.Recovery?ExecuteRecovery76(run):ExecuteStandby(run));
         }
 
         private void RequireStandbyRun(StandbyRun run,bool switching)
         {
             run.Token.ThrowIfCancellationRequested();
             var s=run.Plan.Owner;
-            if(run.Cancelled||(run.Committed&&!run.Plan.Smart)||StandbyNetwork(s)!=run.Network||
+            if(run.Cancelled||(run.Committed&&!run.Plan.Smart&&!run.Plan.Recovery)||StandbyNetwork(s)!=run.Network||
                (switching?Volatile.Read(ref busy)==0||work!="standby":Volatile.Read(ref busy)!=0))throw new OperationCanceledException();
             if(!StandbyCurrent(run.Plan)){
 #if ORBIT_COMPAT
                 if(run.Plan.Continuous&&s.Native.WorkerRecoveryPending)throw new OperationCanceledException();
 #endif
-                CancelStandby(s);
+                InvalidateStandby769(run.Plan);
                 throw new OperationCanceledException();
             }
             lock(standbySync){
                 if(run!=standbyRun||run.Plan!=standby||run.Cancelled)throw new OperationCanceledException();
             }
-            if(!run.Committed&&s.Native.Trace.StandbyRecovered(run.Started,run.Plan.Smart?run.Plan.Stamp:-1)){
+            if(!run.Committed&&(run.Plan.Recovery?
+                s.Native.Trace.Recovered76(run.Started,run.Plan.Watch76.Generation,run.Selector76):
+                s.Native.Trace.StandbyRecovered(run.Started,run.Plan.Smart?run.Plan.Stamp:-1))){
                 // This journal also fails closed when overwritten. A stale
                 // failure signal alone is never proof of a healthy connection.
                 run.EvidenceLost=true;
@@ -689,7 +780,12 @@ namespace Orbit
         }
         private void RequireUplink(StandbyRun run)
         {
-            if(String.IsNullOrEmpty(run.Uplink)||!StandbyUnbound()||StandbyUplink()!=run.Uplink)
+            if(!StandbyUnbound()){
+                if(run.Plan.Receipt769!=null)lock(standbySync)if(standby==run.Plan)
+                    ForgetRecovery769("检测到其他虚拟网卡或无法确认网络，已停止守护。");
+                throw new OperationCanceledException();
+            }
+            if(String.IsNullOrEmpty(run.Uplink)||StandbyUplink()!=run.Uplink)
                 throw new OperationCanceledException();
         }
         private async Task<int> SmartPair(StandbyRun run,string leaf,bool switching)

@@ -88,12 +88,12 @@ namespace Orbit
             Assert(ShellBridge.Parse(json, null) == null && ShellBridge.Parse(json, "{bad") == null);
             foreach(string tag in new[]{"localDashboard","lanShare","udpCheck","standby","client",null})
                 foreach(string op in new[]{"open","show","close","allowOnce","showOnce","run","cancel",
-                                            "list","arm","try","stop","invalid",null}){
+                                            "list","arm","try","stop","forget","remember","invalid",null}){
                     bool shared=op=="open"||op=="show"||op=="close";
                     Assert(ShellBridge.LocalAction(tag,op)==
                         (tag=="localDashboard"&&(shared||op=="allowOnce"||op=="showOnce")||
                          tag=="lanShare"&&shared||tag=="udpCheck"&&(op=="run"||op=="cancel")||
-                         tag=="standby"&&(op=="list"||op=="arm"||op=="try"||op=="stop")));
+                         tag=="standby"&&(op=="list"||op=="arm"||op=="try"||op=="stop"||op=="forget")));
                 }
             foreach(var op in new[]{"trialStart","trialEnd","trialKeep"}){
                 Assert(ShellBridge.IsTrialAction(op));
@@ -507,7 +507,7 @@ namespace Orbit
             string data=new JavaScriptSerializer().Serialize(ShellBridge.ParallelState(9));
             Assert(data.Contains("\"parallel\":true") && data.Contains("\"sequence\":9") &&
                 data.Contains("\"profiles\":[]") && data.Contains("\"lease\":\"parallel\""));
-            Assert(data.Contains("\"version\":\"7.4.9\"") && data.Contains("\"running\":false") &&
+            Assert(data.Contains("\"version\":\"7.6.9\"") && data.Contains("\"running\":false") &&
                 data.Contains("\"canImportOrbit4\":false") && data.Contains("\"port\":0"));
         }
 
@@ -564,10 +564,12 @@ namespace Orbit
             ToolTipIcon icon;
             Assert(!alerts.TryGet(null,0,out message,out icon));
             Assert(!alerts.TryGet("arbitrary caller text",0,out message,out icon) && message==null);
+            foreach(var nativeOnly in new[]{"recoveryOk76","recoveryRollback76","recoveryMissing76","recoveryPartial76","recoveryOriginal76"})
+                Assert(!alerts.TryGet(nativeOnly,0,out message,out icon) && message==null);
             Assert(alerts.TryGet("offline",0,out message,out icon) && icon==ToolTipIcon.Warning);
             Assert(alerts.TryGet("changed",0,out message,out icon) && message.Contains("故障转移成功"));
             Assert(alerts.TryGet("failed",0,out message,out icon) && message.Contains("未确认") && icon==ToolTipIcon.Warning);
-            Assert(alerts.TryGet("recovered",0,out message,out icon) && icon==ToolTipIcon.Info);
+            Assert(alerts.TryGet("recovered",0,out message,out icon) && message.Contains("检测网站") && icon==ToolTipIcon.Info);
             foreach (var kind in new[] {"offline","recovered","changed","failed"})
             {
                 Assert(!alerts.TryGet(kind,1,out message,out icon) && message==null);

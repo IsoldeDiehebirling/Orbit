@@ -1,0 +1,99 @@
+/* 澄境 4.0 · 设置、订阅、接管与诊断。Scope to the active pane and existing dialog. */
+#o5prism.prism5 {
+ & :is(.pm-window:is([data-page=settings],[data-page=subs]) .pm-screen,dialog#pmCenter.pm-center) {
+   --cs-glass:var(--c4-glass,light-dark(#ffffffc9,#1e2f46df));
+   --cs-hair:var(--c4-hair,light-dark(#43679220,#c4e3ff22));
+   --cs-rim:light-dark(#fff,#ecf9ff14);
+   --cs-blue:light-dark(#0665cc,#9cd2ff);
+   --cs-shadow:var(--c4-shadow,0 6px 17px -9px light-dark(#34558d29,#01091a62));
+   --cs-lift:inset 0 1px var(--cs-rim),0 0 0 1px var(--cs-hair),var(--cs-shadow);
+   --cs-sheen:linear-gradient(135deg,light-dark(#ffffff91,#cce5ff09),transparent 52%,light-dark(#bddbff17,#537eb70b));
+   --cs-ease:var(--c4-ease,var(--pm-ease));
+   & :is(.pa-scopes,.xc-switch) {
+     background:light-dark(#365e960e,#b2d4ff12);
+     box-shadow:inset 0 1px 3px #0b25420c,inset 0 0 0 1px light-dark(#264c7a09,#fff1),0 1px var(--cs-rim);
+   }
+   & :is(.pa-scope[aria-pressed=true],.xc-tab[aria-selected=true]) {color:var(--cs-blue)}
+   & :is(.pm-listrow,.xc-stat,.xc-tab,.pa-scheme,.pa-scope):focus-visible {
+     outline:2px solid var(--cs-blue);outline-offset:-3px;
+   }
+ }
+ & .pm-window:is([data-page=settings],[data-page=subs]) .pm-screen {
+   --pg-rule:light-dark(#325e9219,#c7ddff1a);
+   --pg-lift:var(--cs-lift);
+   & .pm-group {background:var(--cs-sheen),var(--cs-glass);box-shadow:var(--cs-lift)}
+   & .pm-group.pa-look {background:linear-gradient(128deg,light-dark(#ffffffac,#95c9ff0b),transparent 66%,light-dark(#a1caff28,#468ae318)),var(--cs-glass)}
+   & :is(.pm-section-title,.psb-title) {font-weight:650;letter-spacing:-.25px;color:var(--pm-text)}
+   & :is(.pa-edition,.psb-count) {
+     color:var(--cs-blue);background:light-dark(#2284f40e,#66baff1a);
+     border-radius:99px;box-shadow:inset 0 0 0 1px light-dark(#087ffe14,#a2dbff1c);
+     font-size:12px;font-weight:560;line-height:1.55;padding:1px 9px;white-space:nowrap;
+   }
+   & :is(.pa-find,.psb-find) {
+     background:light-dark(#ffffffb5,#18283caa);
+     box-shadow:inset 0 0 0 1px var(--cs-hair),inset 0 1px 3px #04284a08,0 1px var(--cs-rim);
+     &:focus-within {background:light-dark(#fff,#20344d);box-shadow:inset 0 0 0 1px var(--cs-blue),0 0 0 3px light-dark(#268aff21,#83c4ff29);color:var(--cs-blue)}
+   }
+   & :is(.pa-shortcut,.psb-shortcut) {background:light-dark(#5983be09,#ceeaff09);border-radius:6px}
+   & :is(.pm-preficon,.psb-icon) {box-shadow:inset 0 1px 1px #ffffff5a,inset 0 -1px 1px #00256d18,0 2px 4px #0b407419}
+   & .pm-listrow .pm-switch {box-shadow:inset 0 1px 3px #092a491f,0 1px var(--cs-rim)}
+   & .pm-group button.pm-listrow:enabled:hover {background:light-dark(#2787fc0e,#7ecaff12)}
+   & button.pm-listrow:enabled:is(:hover,:focus-visible) .pm-i-chevron {color:var(--cs-blue);opacity:1}
+   & .psb-card.pm-listrow {
+     --psb-surface:var(--cs-glass);
+     background:radial-gradient(ellipse 84% 106% at 97% -26%,var(--psb-glow),transparent),var(--cs-sheen),var(--psb-surface);
+     &[data-chosen="1"] {box-shadow:inset 0 1px var(--cs-rim),0 0 0 1px color-mix(in srgb,var(--psb-a) 51%,transparent),var(--cs-shadow)}
+     &:enabled:hover {box-shadow:inset 0 1px var(--cs-rim),0 0 0 1px var(--psb-a),0 6px 16px -5px light-dark(#0c62b425,#0003)}
+   }
+   & .psb-stats {
+     background:color-mix(in srgb,var(--psb-a) 5%,transparent);border-radius:13px;
+     box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--psb-a) 7%,transparent);
+     padding:10px 0;margin:16px 0;
+   }
+   & .psb-cell {justify-content:center}
+   & .psb-cell+.psb-cell {padding-left:0}
+   /* The home detail preference leads the six paired appearance controls.
+      Filtered lists keep their ordinary single-column row dividers. */
+   @container pa-block (min-width:460px) {
+     & .pm-info-scroll[data-search="0"] .pa-look:has(>button[data-pref=details]:nth-child(2)):has(>button:last-child:nth-child(even)) {
+       & >button[data-pref=details] {grid-column:1/-1}
+       & >button.pm-listrow:nth-child(odd)::after {content:none}
+       & >button.pm-listrow:nth-child(even):not([data-pref=details])::after {
+         content:"";position:absolute;left:0;top:25%;height:50%;width:1px;background:var(--pg-rule);pointer-events:none;
+       }
+     }
+   }
+   @container pm-content (max-width:595px) {
+     & :is(.pm-group,.psb-card.pm-listrow) {border-radius:16px}
+     & .psb-cell {align-items:center}
+     & .psb-stats {margin:12px 0;padding-block:7px}
+   }
+ }
+ & dialog#pmCenter.pm-center {
+   background:radial-gradient(ellipse 81% 60% at 97% 0,light-dark(#bedcff70,#367fc62e),transparent),linear-gradient(158deg,light-dark(#fafdff,#1f2c3f),light-dark(#eff5fd,#151e2e));
+   & .xc-head h2 {font-weight:660;letter-spacing:-.4px}
+   & :is(.xc-stats,.xc-card) {background:var(--cs-sheen),var(--cs-glass);box-shadow:var(--cs-lift)}
+   & .xc-hero {box-shadow:inset 0 1px var(--cs-rim),0 3px 10px #123f7806}
+   & .xc-stat {font-variant-numeric:tabular-nums}
+   & .xc-foot {background:light-dark(#ffffff83,#e8f5ff04);border-top-color:var(--cs-hair)}
+ }
+}
+@media (prefers-reduced-motion:no-preference) and (hover:hover) {
+ #o5prism.prism5[data-steady="0"] .pm-window:is([data-page=settings],[data-page=subs]) .pm-screen {
+   & :is(.pa-find,.psb-find) {transition:background-color .18s var(--cs-ease),box-shadow .18s var(--cs-ease)}
+   & button.pm-listrow:enabled {
+     & :is(.pm-i-chevron,.pm-preficon,.psb-icon) {transition:translate .19s var(--cs-ease),scale .18s var(--cs-ease),color .14s}
+     &:hover .pm-i-chevron {translate:2px 0}
+     &:hover :is(.pm-preficon,.psb-icon) {scale:1.045}
+     &:active :is(.pm-preficon,.psb-icon) {scale:.96}
+     & .pm-switch {transition:background-color .19s var(--cs-ease),scale .16s var(--cs-ease)}
+     &:active .pm-switch {scale:.955}
+   }
+ }
+}
+@media (forced-colors:active) {
+ #o5prism.prism5 :is(.pm-window:is([data-page=settings],[data-page=subs]) .pm-screen,dialog#pmCenter.pm-center) {
+   & :is(.pa-find,.psb-find,.pm-group,.xc-card,.xc-stats) {outline:1px solid CanvasText;outline-offset:-1px}
+   & :is(.pa-find,.psb-find):focus-within {outline:2px solid Highlight}
+ }
+}

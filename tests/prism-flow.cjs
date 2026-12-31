@@ -83,7 +83,10 @@ const out=[];
      await connectionOption(p,'.pm-engine');await wait(100);eq((await hub()).running,true);eq(await get('.pm-system .pm-switch','aria-checked'),'false');
      await connectionOption(p,'.pm-system .pm-switch');await check('#clientDialog[open]');ok((await txt('#clQuestion')).includes('127.0.0.1:17897'));eq((await calls()).includes('takeover'),false);
      await cancel();eq(await get('.pm-system .pm-switch','aria-checked'),'false');await connectionOption(p,'.pm-system .pm-switch');await confirm();await hidden('#clientDialog[open]');await wait(60);eq(await get('.pm-system .pm-switch','aria-checked'),'true');
-     await tap('[data-mode="0"]');await check('#clientDialog');eq((await hub()).mode,'global');await confirm();await wait(80);eq((await hub()).mode,'rule');
+     await tap('.c4-plan');await tap('.pl75-choice[data-plan="rule"]');eq((await hub()).mode,'global');
+     await tap('.pl75-apply');await check('#clientDialog');eq((await hub()).mode,'global');
+     await confirm();await hidden('#clientDialog[open]');await wait(80);eq((await hub()).mode,'rule');
+     await tap('.pl75-back');await check('.c4-plan');eq(await txt('.c4-plan'),'日常上网');
      await connectionOption(p,'.pm-system .pm-switch');await confirm();await wait(90);eq((await hub()).lease,'external');eq((await hub()).running,true);
      await connectionOption(p,'.pm-engine');await cancel();eq((await hub()).running,true);await connectionOption(p,'.pm-engine');await confirm();await wait(60);eq((await hub()).running,false);
      await connectionOption(p);eq(await txt('.pm-engine span'),'启动内核');await k('Escape');
@@ -104,8 +107,8 @@ const out=[];
      await c('quick');ok((await txt('.pm-keyempty')).includes('并行'));await k('Escape');await c('subs');eq(await calls(),[]);
     }
     if(test==='direct'){
-     eq(await txt('.pm-node strong'),'直连模式');eq(await show('.pm-place.pm-end'),false);await checkMissing(3);
-     await tap('.pm-favorite:nth-child(2)');await wait(60);eq((await hub()).mode,'direct');eq(await txt('.pm-node strong'),'直连模式');
+     eq(await txt('.pm-node strong'),'本地网络');eq(await show('.pm-place.pm-end'),false);await checkMissing(3);
+     await tap('.pm-favorite:nth-child(2)');await wait(60);eq((await hub()).mode,'direct');eq(await txt('.pm-node strong'),'本地网络');
     }
     if(test==='long'){
      await c('routes');ok(await p.locator('.pm-lineitem').count()<=30);

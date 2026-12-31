@@ -39,7 +39,7 @@ docs/开源选型7.3.md
 docs/星轨5.2使用指南.md
 docs/星轨5.3使用指南.md
 docs/星轨6.0使用指南.md
-docs/星轨7.4使用指南.md
+docs/星轨7.6使用指南.md
 docs/星轨版本说明.md
 docs/星轨使用指南.md
 docs/智能连接跨端约定.md
@@ -66,6 +66,9 @@ docs/screenshots/orbit739-inbox.png
 docs/screenshots/orbit749-apps.png
 docs/screenshots/orbit749-held.png
 docs/screenshots/orbit749-optimize.png
+docs/screenshots/orbit769-active.png
+docs/screenshots/orbit769-choose.png
+docs/screenshots/orbit769-plans.png
 docs/screenshots/overview-dark.png
 docs/screenshots/overview-light.png
 docs/screenshots/professional-view.png
@@ -198,6 +201,9 @@ src/ProxyTrialController.cs
 src/ProxyWatch.cs
 src/QualityIdentity.cs
 src/Readiness.cs
+src/RecoveryProbe76.cs
+src/RememberRecovery769.cs
+src/RouteRecovery76.cs
 src/RoutingRules.cs
 src/RuleLab.cs
 src/RuleMerge.cs
@@ -271,6 +277,7 @@ tests/DnsFilterTest.cs
 tests/DnsRoutingTest.cs
 tests/duet.test.cjs
 tests/EngineApiTest.cs
+tests/FastRecovery769.cs
 tests/flows31.test.cjs
 tests/geo.test.cjs
 tests/globe-memory70.test.cjs
@@ -319,6 +326,7 @@ tests/NativeRulesTest.cs
 tests/NativeSessionTest.cs
 tests/NativeSs2022Test.cs
 tests/NativeSsDatagramTest.cs
+tests/NativeTraceTest.cs
 tests/NativeTunGrantTest.cs
 tests/NativeTunLinkTest.cs
 tests/NativeVlessDatagramTest.cs
@@ -352,6 +360,7 @@ tests/prism-activity.test.cjs
 tests/prism-apptraffic.test.cjs
 tests/prism-catalog.test.cjs
 tests/prism-center.test.cjs
+tests/prism-clarity.test.cjs
 tests/prism-compare.test.cjs
 tests/prism-connect.test.cjs
 tests/prism-connectionlab.test.cjs
@@ -380,6 +389,7 @@ tests/prism-professional.test.cjs
 tests/prism-quick.test.cjs
 tests/prism-ranking.test.cjs
 tests/prism-recovery.test.cjs
+tests/prism-recovery769.test.cjs
 tests/prism-report.test.cjs
 tests/prism-routes.test.cjs
 tests/prism-ruleedit.test.cjs
@@ -427,6 +437,8 @@ tests/QualityIdentityTest.cs
 tests/QuicPinTest.cs
 tests/readiness.test.cjs
 tests/ReadinessTest.cs
+tests/RecoveryGrant76.cs
+tests/RecoveryProbe76Test.cs
 tests/refine.test.cjs
 tests/render-memory.test.cjs
 tests/routebook.test.cjs
@@ -656,6 +668,8 @@ web/prism-capsule.js
 web/prism-catalog.js
 web/prism-center.css
 web/prism-center.js
+web/prism-clarity.css
+web/prism-clarity.js
 web/prism-compare.css
 web/prism-compare.js
 web/prism-core.css
@@ -663,6 +677,8 @@ web/prism-crystal.css
 web/prism-diagnostics.js
 web/prism-engine.css
 web/prism-engine.js
+web/prism-finder75.css
+web/prism-finder75.js
 web/prism-globe.css
 web/prism-globe.js
 web/prism-health-model.js
@@ -682,6 +698,8 @@ web/prism-motion.js
 web/prism-network.js
 web/prism-overview.css
 web/prism-pages.css
+web/prism-plans.css
+web/prism-plans.js
 web/prism-privacy.css
 web/prism-privacy.js
 web/prism-pro-atlas.css
@@ -697,10 +715,12 @@ web/prism-ruleedit.js
 web/prism-rulelab.css
 web/prism-rulelab.js
 web/prism-score.js
+web/prism-settings75.css
 web/prism-smart.css
 web/prism-smart.js
 web/prism-storage.css
 web/prism-storage.js
+web/prism-studio75.css
 web/prism-tools.css
 web/prism-trend.css
 web/prism-trend.js

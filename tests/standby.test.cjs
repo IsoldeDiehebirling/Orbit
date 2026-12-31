@@ -233,6 +233,61 @@ async function run(browser,theme,width,height,full=false){
     assert.deepEqual((await queue()).at(-1),{type:'standby',action:'stop',epoch:4});
     await patch({...cold(),epoch:4});
     assert.ok(await id('sbArm').isDisabled());
+    // Recovery has a separate grant. Rule mode and system DNS must permit
+    // the local list, without unlocking classic or smart standby implicitly.
+    const recovery={...standby,recoveryReason:'ready',smartReason:'ready',reason:'mode',recoverySlot:0,recoveryMask:-1};
+    const sample=()=>patch({...cold(),mode:'rule',applied:{dns:'system'},standby:recovery});
+    await sample();
+    assert.match(await id('sbTitle').innerText(),/自动恢复/);
+    assert.equal(await id('sbContinuous').count(),0);
+    assert.ok(await id('sbSlot0').isEnabled()&&await id('sbArm').isDisabled());
+    await click('sbSlot0');await list(rows);await choices.nth(2).click();
+    await click('sbSlot1');await list(rows);await id('sbProfiles').selectOption('extra');
+    await list(b);await choices.first().click();
+    await fits();await shot('recovery-review');
+    await click('sbArm');
+    assert.deepEqual((await queue()).at(-1),{...arm,epoch:4,recovery:true});
+    assert.ok(await id('sbArm').isDisabled());
+    const active={...recovery,...armed,continuous:true,recovery:true,phase:'verifying',recoverySlot:2,recoveryMask:5,
+      detail:'正在复核备用线路。'};
+    await update(active);
+    assert.ok(await id('sbTry').isDisabled()&&await id('sbStop').isEnabled());
+    assert.deepEqual(await page.locator('.sb-site').evaluateAll(items=>items.map(n=>n.getAttribute('aria-label'))),
+      ['Google 通过','Cloudflare 未通过','GitHub 通过']);
+    assert.match(await page.locator('.sb-line[data-active]').innerText(),/Vision/);
+    assert.doesNotMatch(await id('standbyDialog').innerText(),/保留新线路|双站|切到全局/);
+    await fits();
+    await update({...active,phase:'armed',recoveryMask:7,detail:'复核通过，已切换到备用线路。'});
+    assert.equal(await page.locator('.sb-site[data-ok=true]').count(),3);
+    assert.match(await page.locator('.sb-active').innerText(),/使用中/);
+    await fits();await shot('recovery-result');
+    await click('sbTry');
+    assert.deepEqual((await queue()).at(-1),{type:'standby',action:'try',epoch:4});
+    await update({...active,phase:'armed',retryMs:87000,recoverySlot:0,recoveryMask:0});
+    assert.match(await id('sbTry').innerText(),/等待 1:/);
+    assert.ok(await id('sbTry').isDisabled()&&await id('sbStop').isEnabled());
+    assert.equal(await page.locator('.sb-line[data-active]').count(),0);
+    assert.equal(await page.locator('.sb-site[data-ok=false]').count(),3);
+    await update({...active,phase:'armed',recoveryMask:-1});
+    assert.ok(await id('sbTry').isEnabled());
+    assert.equal(await page.locator('.sb-site').count(),0);
+    await click('sbStop');
+    assert.deepEqual((await queue()).at(-1),{type:'standby',action:'stop',epoch:4});
+    await sample();
+    const after=(await queue()).length;
+    for(const delta of [{lease:'external'},{mode:'direct'},{automatic:true},{standby:{...recovery,recoveryReason:'protected'}},
+      {standby:{...recovery,recoveryReason:'unknown'}},{tun:{active:true}},{pending:true}]){
+      await patch({...cold(),standby:recovery,mode:'rule',applied:{dns:'system'},...delta});
+      assert.ok(await id('sbSlot0').isDisabled()&&await id('sbArm').isDisabled());
+    }
+    assert.equal((await queue()).length,after);
+    await patch({...cold(),standby:{...recovery,reason:'ready'}});
+    assert.equal(await id('sbRecovery').getAttribute('aria-pressed'),'true');
+    await click('sbOnce');assert.equal(await id('sbOnce').getAttribute('aria-pressed'),'true');
+    await click('sbContinuous');assert.equal(await id('sbContinuous').getAttribute('aria-pressed'),'true');
+    await click('sbRecovery');assert.equal(await id('sbRecovery').getAttribute('aria-pressed'),'true');
+    await fits();
+    await patch({...cold(),epoch:4});
     if(full){
       await click('sbContinuous');
       await click('sbSlot0');await list(rows);await choices.nth(2).click();

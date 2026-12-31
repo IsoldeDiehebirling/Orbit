@@ -304,7 +304,7 @@ namespace Orbit
                 applied=(object)null,route=new string[0],choices=new object[0],pinsSupported=false,
                 qualityScoped=false,runtimeMissing=true,testing=false,libraryClosed=false,busy=false,
                 operation="",profileId="",preferred="",selected="",port=0,pending=false,uncertain=false,
-                automatic=false,changedProfile=false,balanced=false,version="7.4.9",canImportOrbit4=false,
+                automatic=false,changedProfile=false,balanced=false,version="7.6.9",canImportOrbit4=false,
                 fault="另一版本的星轨正在运行。当前窗口仅供查看。要使用配置或连接，请先从托盘退出另一版本，再重新打开星轨 7。"
             }};
         }
@@ -330,7 +330,7 @@ namespace Orbit
                 case "ruleLab":
                 case "lineCheck":
                 case "udpCheck":return action=="run"||action=="cancel";
-                case "standby":return action=="arm"||action=="list"||action=="try"||action=="stop";
+                case "standby":return action=="arm"||action=="list"||action=="try"||action=="stop"||action=="forget";
                 case "localDashboard":
                     if(action=="allowOnce"||action=="showOnce")return true;
                     goto case "lanShare";
@@ -717,8 +717,8 @@ namespace Orbit
             if (string.IsNullOrEmpty(kind) || (nextKind.TryGetValue(kind, out next) && ms < next)) return false;
             switch (kind)
             {
-                case "offline": message = "代理连接异常，请检查当前线路。"; icon = ToolTipIcon.Warning; break;
-                case "recovered": message = "代理连接已恢复。"; break;
+                case "offline": message = "线路检测连续失败，请检查当前线路。"; icon = ToolTipIcon.Warning; break;
+                case "recovered": message = "已有一个检测网站可以打开。"; break;
                 case "changed": message = "故障转移成功，已切换到备用节点。"; break;
                 case "failed": message = "故障转移未确认，请检查当前节点和连接状态。"; icon = ToolTipIcon.Warning; break;
                 default: return false;
@@ -730,7 +730,7 @@ namespace Orbit
 
     internal sealed partial class OrbitWindow : Form
     {
-        internal const string Caption = "ORBIT 7 · 星轨 7.4.9 · 澄境";
+        internal const string Caption = "ORBIT 7 · 星轨 7.6.9 · 澄境";
         private const string Host = "orbit.local";
         // A fresh entry point per release, with the same origin for stored preferences.
         private static readonly string Page = "https://orbit.local/index.html?v=" +
@@ -911,7 +911,7 @@ namespace Orbit
                 // The viewer never offers engine, clipboard or proxy actions.
                 foreach (ToolStripItem item in menu.Items)
                     if (item!=trayStatus && item.Text!="显示星轨" && item.Text!="退出") item.Available=false;
-                trayStatus.Text="星轨 7.4.9 · 并行只读";
+                trayStatus.Text="星轨 7.6.9 · 并行只读";
             }
             menu.Opening += delegate { RefreshTray(); };
             // Native menus can outlive a parked WebView. Release expanded
@@ -1018,7 +1018,7 @@ namespace Orbit
         private void RefreshTray()
         {
             if (parallel) {
-                trayStatus.Text=parked ? "星轨 7.4.9 · 休眠中" : "星轨 7.4.9 · 并行只读";
+                trayStatus.Text=parked ? "星轨 7.6.9 · 休眠中" : "星轨 7.6.9 · 并行只读";
                 return;
             }
             bool ready = (isReady || parked) && !closing && controller != null;
@@ -2005,14 +2005,16 @@ namespace Orbit
             if(kind=="standby"){
                 object expected;
                 string action=ShellBridge.Text(data,"action");
-                if((data.Count<=9||(action=="arm"&&data.Count==10))&&data.TryGetValue("epoch",out expected)&&expected is int&&ShellBridge.LocalAction(kind,action)){
+                if((data.Count<=9||(action=="arm"&&data.Count<=11))&&data.TryGetValue("epoch",out expected)&&expected is int&&ShellBridge.LocalAction(kind,action)){
                     OnUI(async delegate{
                         Func<bool> present=()=>!test&&!parallel&&isReady&&Visible&&WindowState!=FormWindowState.Minimized&&
                             !exitPending&&!closing&&!fullscreen&&controller!=null&&ActiveForm==this;
-                        if((choosing&&action!="stop")||!present())return;
+                        if((choosing&&action!="stop"&&action!="forget")||!present())return;
                         if(action=="arm")choosing=true;
+                        object remember;
+                        bool saving=action=="arm"&&data.TryGetValue("remember",out remember)&&remember is bool&&(bool)remember;
                         try{await controller.StandbyWindowRequest(data,present,text=>
-                            MessageBox.Show(this,text,"星轨 · 本次备用线路",MessageBoxButtons.YesNo,
+                            MessageBox.Show(this,text,saving?"星轨 · 记住自动恢复设置":"星轨 · 本次备用线路",MessageBoxButtons.YesNo,
                                 MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes);}
                         catch{ /* A closing or unloaded window cannot issue a grant. */ }
                         finally{if(action=="arm")choosing=false;}
@@ -2247,6 +2249,15 @@ namespace Orbit
 
         private void Publish(object item)
         {
+#if ORBIT_PRIVACY_HOST && ORBIT_NATIVE && ORBIT_TUN_NATIVE
+            // This type comes only from the native controller. Never accept a
+            // page-supplied event name or send these notices through WebView.
+            var recovery=item as RecoveryNotice76;
+            if(recovery!=null){
+                OnUI(delegate{Notify73(recovery.Key,false);});
+                return;
+            }
+#endif
             PublishForPage(item,null);
         }
 

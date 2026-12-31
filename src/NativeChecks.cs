@@ -17,6 +17,8 @@ namespace Orbit
     {
         private const string BaseTarget="https://www.gstatic.com/generate_204";
         private const string AutoTarget="https://cp.cloudflare.com/generate_204";
+        private const string RecoveryGithub76="https://github.com/robots.txt";
+        private const int RecoveryHandshakeMs769=2200;
         private static readonly HashSet<string> Targets=new HashSet<string>(new[]{
             BaseTarget,AutoTarget,"https://www.google.com/generate_204","https://github.com/favicon.ico",
             "https://chatgpt.com/favicon.ico","https://www.youtube.com/generate_204"
@@ -52,16 +54,24 @@ namespace Orbit
         {
             return ProbeHttps(name,cloudflare?AutoTarget:BaseTarget,false,false,ct);
         }
-        private async Task<ProbeReading> ProbeHttps(string name,string target,bool policy,bool recordSample,CancellationToken ct)
+        private async Task<ProbeReading> ProbeHttps(string name,string target,bool policy,bool recordSample,
+                                                    CancellationToken ct,bool stalled769=false)
         {
-            if(!Targets.Contains(target))throw new FormatException("不支持此检测目标。");
+            // This extra target is private to the fixed-leaf recovery probe.
+            // It must not broaden the delay API or automatic policy checks.
+            if(!Targets.Contains(target)&&(policy||recordSample||target!=RecoveryGithub76))
+                throw new FormatException("不支持此检测目标。");
+            if(stalled769&&(policy||recordSample||
+               (target!=BaseTarget&&target!=AutoTarget&&target!=RecoveryGithub76)))
+                throw new ArgumentException("stalled769");
             using(var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct,stop)){
                 var token=deadline.Token;
                 await probes.WaitAsync(token).ConfigureAwait(false);
                 int delay=0,observedStatus=0;
                 string phase="connect";
                 try {
-                    deadline.CancelAfter(target==BaseTarget?4000:5000);
+                    int fullMs=target==BaseTarget?4000:5000;
+                    deadline.CancelAfter(fullMs);
                     var url=new Uri(target);
                     Outlet outlet;
                     lock(gate){
@@ -74,6 +84,12 @@ namespace Orbit
                     phase="worker";
                     await RequireCompat(outlet.Name,false,token).ConfigureAwait(false);
 #endif
+                    // Only for the two primary-site rounds backed by live,
+                    // stalled TCP opens. Queue and worker time never vote
+                    // against the route. All normal probes and actual user
+                    // connections retain their existing timeout budgets.
+                    token.ThrowIfCancellationRequested();
+                    if(stalled769)deadline.CancelAfter(RecoveryHandshakeMs769);
                     phase="connect";
                     var watch=Stopwatch.StartNew();
                     // Verification is kept at the system default. Provider URLs
@@ -84,6 +100,10 @@ namespace Orbit
                         phase="tls";
                         await tls.AuthenticateAsClientAsync(url.Host,new X509CertificateCollection(),AllowedTls(),true).ConfigureAwait(false);
                         if(!tls.IsAuthenticated||!tls.IsEncrypted)throw new IOException();
+                        if(stalled769){
+                            token.ThrowIfCancellationRequested();
+                            deadline.CancelAfter((int)Math.Max(1L,fullMs-watch.ElapsedMilliseconds));
+                        }
                         phase="send";
                         byte[] request=Encoding.ASCII.GetBytes("GET "+url.PathAndQuery+" HTTP/1.1\r\nHost: "+url.Host+
                             "\r\nConnection: close\r\nUser-Agent: Orbit/6.0\r\nAccept: */*\r\n\r\n");

@@ -62,7 +62,9 @@ window.PrismHealth=({make,link,glyph,content,footerInfo,cta,inspect,go,canUse,ch
     text.append(headline,part('p','message',loading?'正在读取系统代理、监听端口与网络接口。':error?'上次结果已失效，可重新检查。':h.detail));
     if(!pending&&h.stage){
       const track=part('div','stages');track.setAttribute('role','group');track.setAttribute('aria-label','网络恢复进度');
-      for(const [key,title] of [['gateway','网络出口'],['port','本机端口'],['route','线路复核']]){
+      const steps=h.leadId==='https'?[['checking','检查线路'],['switching','尝试切换'],['verifying','三站复核']]:
+        [['gateway','网络出口'],['port','本机端口'],['route','线路复核']];
+      for(const [key,title] of steps){
         const item=part('span','stage',title);
         if(key===h.stage)item.setAttribute('aria-current','step');
         track.append(item);
@@ -107,7 +109,7 @@ window.PrismHealth=({make,link,glyph,content,footerInfo,cta,inspect,go,canUse,ch
       const copy=part('span','copy');copy.append(part('strong','label','应用体检'),part('small','description','查看实际路径、连接质量和失败原因，按应用复测'));
       open.append(glyph('appgraph',22),copy,glyph('chevron',16));content.append(open);
     }
-    footerInfo('本机检查不联网，在线检测与修复需确认。');
+    footerInfo(h.stage&&h.leadId==='https'?'自动恢复仅使用已授权的线路。':'本机检查不联网，在线检测与修复需确认。');
     if(dnsJob)cta('取消检测',cancel,true,false,'healthCancel');
     else{
       cta('网络恢复',()=>go('recovery'),false,hold,'healthRepair','repair');

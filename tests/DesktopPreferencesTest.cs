@@ -99,7 +99,7 @@ namespace Orbit
             Check(System.Text.Encoding.ASCII.GetString((byte[])typeof(WindowsDesktop).GetField("Salt",flags).GetValue(null))=="Orbit5.Desktop.v1",
                 "desktop settings isolated from version 4");
             Check(WindowsDesktop.ValidExe(@"C:\Program Files\星轨 5\Orbit5.exe"),"local path");
-            Check(WindowsDesktop.ValidExe(@"C:\Users\Test\AppData\Local\Programs\Orbit5-7.4.9\Orbit5.exe"),"per-user installer path");
+            Check(WindowsDesktop.ValidExe(@"C:\Users\Test\AppData\Local\Programs\Orbit5-7.6.9\Orbit5.exe"),"per-user installer path");
             foreach(var name in new[]{"",null,@"\\host\share\Orbit5.exe",@"\\?\C:\Orbit5.exe",@"C:Orbit5.exe",
                 @"C:\test\Orbit3.exe",@"C:\Program Files\星轨 4\Orbit4.exe",@"C:\portable\Orbit4.exe",
                 @"C:\Orbit5.exe:Other",@"C:\portable\..\Orbit5.exe",
@@ -691,6 +691,37 @@ namespace Orbit
             }
         }
         private static void LoginNetworkChecks(){
+            foreach(string state in new[]{"ready","last","generation","revoked","external","edited","tunnel","suspended","manual"}){
+                int reads=0;
+                bool grant=true;
+                var c=new StandaloneController();
+                c.LoginUplink=()=>{
+                    Check(c.busy==0&&c.active.Route.CurrentCount==1&&!c.touchedProxy&&c.probes==0&&c.active.Requests==0,
+                        "delayed cold boot stays local and interruptible");
+                    if(++reads<(state=="last"?47:35))return "";
+                    if(state=="revoked")grant=false;
+                    if(state=="external")c.lease.Status="external";
+                    if(state=="edited")c.lease.changes++;
+                    if(state=="tunnel")return null;
+                    if(state=="generation")c.networkGeneration++;
+                    if(state=="suspended")c.suspended=true;
+                    if(state=="manual")c.waitingForLogin=null;
+                    return "wifi";
+                };
+                bool ready=state=="ready"||state=="last";
+                if(state=="manual")c.ResumeIndependent(true,true,()=>grant).GetAwaiter().GetResult();
+                else c.ResumeProxy(ready,true,()=>grant);
+                int n=ready?1:0;
+                Check(c.probes==2*n&&c.active.Requests==n&&c.lease.acquisitions==n&&c.waitingForLogin==null&&
+                    (!ready||reads==(state=="last"?48:36))&&c.loginWaitMs<90000,"late local address "+state);
+            }
+            {
+                var c=new StandaloneController();
+                int reads=0;
+                c.LoginUplink=()=>++reads==1?"temporary":"";
+                c.ResumeProxy(false,true);
+                Check(reads==21&&c.probes==0&&c.lease.acquisitions==0,"an unstable uplink cannot extend the cold boot window");
+            }
             {
                 int reads=0;
                 var c=new StandaloneController();
@@ -796,8 +827,8 @@ namespace Orbit
                         return "";
                     };
                     c.ResumeProxy(false,true,()=>grant);
-                    if(why=="offline")Check(c.loginWaitMs==34000,"bounded login wait despite absent address");
-                    Check(reads==(why=="offline"||why=="unstable"?21:1)&&c.probes==0&&c.active.Requests==0&&
+                    if(why=="offline")Check(c.loginWaitMs==86000,"bounded login wait despite absent address");
+                    Check(reads==(why=="offline"?47:why=="unstable"?21:1)&&c.probes==0&&c.active.Requests==0&&
                         c.lease.acquisitions==0&&c.waitingForLogin==null,"abort before network check "+why);
                 }
             }

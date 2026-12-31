@@ -288,12 +288,16 @@ namespace Orbit
         private async Task<long> WaitForLoginNetwork(Session s,string review,Func<bool> allowed)
         {
             using(var limit=CancellationTokenSource.CreateLinkedTokenSource(life,s.Token)){
-                limit.CancelAfter(36000);
+                // A cold boot can precede Wi-Fi authentication by over a
+                // minute. Only a consistently absent local uplink earns the
+                // extra wait. The original confirmation and grant checks
+                // remain mandatory and no remote request is sent while idle.
+                limit.CancelAfter(90000);
                 var ct=limit.Token;
                 string last="";
                 long sequence=-1;
                 try{
-                    const int lastRead=20;
+                    int lastRead=20;
                     int offline=0;
                     bool outage=false;
                     bool deferredRefresh=false;
@@ -316,6 +320,7 @@ namespace Orbit
                         // finish within this same window, then check again.
                         bool stable=key!=""&&key==last&&sequence==before;
                         if(stable&&Volatile.Read(ref busy)==0)return before;
+                        if(read==20&&offline==21)lastRead=46;
                         if(read>=lastRead){
                             // DHCP may first succeed on the final scheduled
                             // read, or replace a provisional address.

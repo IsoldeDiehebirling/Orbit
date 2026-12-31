@@ -8,7 +8,8 @@ window.PrismCenter=({root,client,post,make,btn,icon,label,model,action,notify,sc
   let selection=10,issuesOnly=false,brief=false,trialTick=0,trialStamp='',trackedTrial='',error='',feedback='',feedbackTone='',bodyKey='',lastFrame='',lastSession='';
   const mom=()=>Date.now(),mono=()=>performance.now(),status=()=>client.state||{},next=()=>serial=serial<999999999?serial+1:530000001;
   const scope=s=>[s.epoch,s.profileId,s.running,s.port,s.lease,s.tun?.active,s.tun?.phase,s.networkRecovery?.generation].join('/');
-  const route=s=>[scope(s),s.selected,s.mode,s.applied?.dns,s.applied?.ipv6,s.readiness?.revision].join('/');
+  const route=s=>[scope(s),s.selected,s.mode,s.applied?.dns,s.applied?.ipv6,s.readiness?.revision,
+    s.standby?.recovery?s.standby.recoverySlot:0,s.standby?.recovery?s.standby.transfers:0].join('/');
   const alive=(time,ttl=60000)=>Number.isSafeInteger(time)&&time>0&&time<=mom()&&mom()-time<ttl;
   const formatTime=x=>x?new Date(x).toLocaleTimeString('zh-CN',{hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'}):'';
   const duration=ms=>{const n=Math.max(0,Math.ceil(ms/1000));return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')};
@@ -186,6 +187,7 @@ window.PrismCenter=({root,client,post,make,btn,icon,label,model,action,notify,sc
       }
       const evidence=[!!fresh(s),alive(s.readiness?.checkedAt),alive(s.readiness?.webAt,600000),
         alive(s.readiness?.webFailedAt,600000),alive(s.trial?.checkedAt,600000),alive(s.networkRecovery?.updatedAt,600000),
+        alive(s.standby?.checkedAt,s.standby?.smart?90000:600000),alive(s.standby?.recoveryFailedAt,600000),
         alive(s.udpCheck?.checkedAt,600000),alive(s.tun?.lastCheckedAt,600000),alive(dnsOutcome?.checkedAt)].join('.');
       if(section==='migration')migration.tick(mono(),working()&&!hold()&&!requested);
       if(lastFrame!==evidence||['health','migration'].includes(section)&&mono()-lastHealthTick>=2500){lastFrame=evidence;draw()}

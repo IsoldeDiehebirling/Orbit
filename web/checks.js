@@ -170,18 +170,25 @@ class OrbitChecks {
     if(this.prefs.inAppNotify)this.notify(message);
     if(this.prefs.desktopNotify)this.post({type:'window',action:'alert',kind});
   }
-  onProbe(probe,failoverCount){
+  onProbe(probe,failoverCount,state){
     if(probe.Status==='Down'){
       if(this.armed&&Number.isInteger(failoverCount)&&failoverCount>=0)this.tally=failoverCount;
       else this.tally++;
       if(!this.sentWarning&&this.tally>=this.prefs.failThreshold){
         this.sentWarning=true;
-        const message='主代理连续 '+this.tally+' 次检测失败'+(this.armed?'，正在核对备用节点':'，可在节点页检查其他线路');
+        const message='线路检测连续 '+this.tally+' 次失败'+(this.armed?'，正在核对备用节点':'，可在节点页检查其他线路');
         this.record(message);this.alert('offline',message);
       }
     }else {
       this.tally=0;
-      if(this.sentWarning&&probe.Status==='Up'){this.sentWarning=false;this.alert('recovered','主代理连接已恢复')}
+      if(this.sentWarning&&probe.Status==='Up'){
+        this.sentWarning=false;
+        // A single successful observer request must not contradict an
+        // in-flight verification, a partial outage or a failed recovery.
+        const local=state?.running&&state.lease==='owned'&&state.port===probe.Port&&state.mode===this.snapshot?.Mode;
+        const current=local&&window.PrismDiagnostics?.connection(state,Date.now(),navigator.onLine);
+        if(!['warn','wait'].includes(current?.tone))this.alert('recovered','已有一个检测网站可以打开');
+      }
       else if(probe.Status==='Idle')this.sentWarning=false;
     }
   }

@@ -1,0 +1,154 @@
+/* 澄境 4.0 · 专业工作区。Keep map geometry and measured row heights intact. */
+@media (forced-colors:none) {
+  body.prism-ready[data-pro-ui="1"][data-prism-theme] {
+    --st75-ease:var(--c4-ease,cubic-bezier(.19,.79,.24,1));
+    --st75-edge:light-dark(#284e7f1a,#a5cbff22);
+    --st75-light:light-dark(#ffffffed,#d9eeff0f);
+    --st75-blue:light-dark(#0063ca,#81c7ff);
+    --st75-tint:light-dark(#007aff10,#68bbff16);
+    --st75-active:light-dark(#0075fa19,#389df931);
+    --st75-frost:light-dark(#ffffffc7,#14263dd9);
+    --st75-field:light-dark(#3567a20f,#b6dbff11);
+    --st75-sheet:linear-gradient(145deg,light-dark(#ffffffa8,#9ecbff09),transparent 62%),var(--st75-frost);
+    --st75-lift:inset 0 1px var(--st75-light),0 3px 12px -6px light-dark(#245c952b,#0005);
+    --st75-hair:light-dark(#31588718,#a2caff19);
+    --st75-ring:inset 0 0 0 1px color-mix(in srgb,var(--st75-blue) 18%,transparent);
+    &:not(.fullscreen) #shell:not([data-monitor]) {
+      background:
+        radial-gradient(ellipse 50% 64% at 30% 0%,light-dark(#cbe5ff8f,#16448061),transparent),
+        radial-gradient(ellipse 55% 60% at 100% 98%,light-dark(#c1deff80,#1a497456),transparent),
+        linear-gradient(142deg,light-dark(#edf6ff,#0d1d34),light-dark(#f2f6fc,#091322) 72%) !important;
+    }
+    & #shell :is(#overviewBody,#profilesPage,#analyticsPage,#connectionsPage,#atlasPage,#drawer) {
+      --pp-panel:var(--st75-frost);
+      --pp-card:light-dark(#ffffffe6,#223855ee);
+      --pp-stroke:var(--st75-edge);
+      --pp-line:var(--st75-hair);
+      --pp-edge:var(--st75-edge);
+      --pp-blue:var(--st75-blue);
+      --pp-sub:light-dark(#52647b,#aec4da);
+      --pp-ink:light-dark(#102540,#edf6ff);
+      --pp-field:var(--st75-field);
+      --pp-selected:var(--st75-active);
+      --pp-hover:var(--st75-tint);
+      --pp-shadow:inset 0 1px var(--st75-light),0 6px 22px -13px light-dark(#2759892e,#0007);
+      --pp-lift:var(--st75-lift);
+      --pp-round:clamp(18px,1.65vw,25px);
+      font-variant-numeric:tabular-nums;
+    }
+    & #shell #overviewBody {
+      --pp-sky:light-dark(#fafdff,#11233b);
+      --pp-gel:light-dark(#fcfeffce,#132a45e0);
+      & #hero #sky::after {
+        background:
+          linear-gradient(90deg,var(--pp-sky) var(--pp-view),
+            color-mix(in srgb,var(--pp-sky) 96%,transparent) 36%,
+            color-mix(in srgb,var(--pp-sky) 70%,transparent) 47%,transparent 68%),
+          linear-gradient(155deg,light-dark(#deeeff77,#2483cd25),transparent 53%);
+      }
+      & #hero :is(.map-actions,#routeBadge) {
+        border-color:var(--st75-edge);box-shadow:var(--st75-lift);
+        background:var(--pp-gel);backdrop-filter:saturate(145%) blur(18px);
+      }
+      & #hero :is(.hero-actions,.launch-actions) button:enabled {
+        border-radius:13px;box-shadow:inset 0 1px var(--st75-light);
+      }
+      & #hero :is(.hero-actions,.launch-actions) .primary:enabled {
+        background:linear-gradient(170deg,#0879ec,#0061d7);
+        box-shadow:inset 0 1px #ffffff40,0 3px 8px -3px #0059c747;
+      }
+      & #hero :is(.hero-actions,.launch-actions) .primary:enabled:hover { filter:brightness(1.07) }
+      & #dataPanels .panel { background:var(--st75-sheet) }
+      & #dataPanels .panel-title h2 { letter-spacing:-.015em;font-weight:640 }
+      & #dataPanels :is(.measure,.range) { border-radius:10px }
+      & #regionRows .region-row .track { background:var(--st75-field) }
+      & #regionRows .region-row .track i { background:linear-gradient(90deg,#51c1fb,#1679f8) }
+      & #regionRows .region-row.current { box-shadow:var(--st75-ring) }
+    }
+    & #shell #profilesPage {
+      --cl-hover:var(--st75-tint);
+      & .cl-library { background:light-dark(#f9fcff9e,#11213ace) }
+      & .cl-main { background:var(--st75-sheet) }
+      & .cl-library-item[aria-pressed=true],& #clNodeList .cl-node.cl-current {
+        background:linear-gradient(105deg,var(--st75-active),var(--st75-tint));
+        box-shadow:var(--st75-ring)
+      }
+      & #clNodeList .cl-node:not(.cl-current)+.cl-node:not(.cl-current)::before { background:var(--st75-hair) }
+      & #clNodeList .cl-node:is(:hover,:focus-within) .cl-use:enabled {
+        box-shadow:var(--st75-ring)
+      }
+      & .cl-nodes-head :is(input,select):not(:focus) { border-color:var(--st75-hair) }
+    }
+    & #shell :is(#connectionsPage,#analyticsPage) {
+      --pd-tile:var(--st75-sheet);
+      & :is(.cn-totals,.an-metrics) {
+        background:linear-gradient(115deg,light-dark(#edf8ffb3,#18559824),transparent 60%),var(--st75-sheet);
+      }
+      & .cn-tools :is(select:not(.cn-filtered),.cn-search:not(:focus-within)) { border-color:var(--st75-hair) }
+      & .cn-scroll th { background:light-dark(#f1f6fc,#172b44) }
+      & .cn-scroll th[aria-sort] {
+        background:light-dark(#e2f0ff,#1b3a60);color:var(--st75-blue);
+        box-shadow:inset 0 -2px light-dark(#2489f1,#6db8ff)
+      }
+      & .cn-scroll tbody tr:nth-child(even):not(:hover,:focus-within) td { background-color:light-dark(#3567a205,#99bfff05) }
+      & .cn-scroll tbody tr:is(:hover,:focus-within) td { background-color:var(--st75-tint) }
+      & .cn-scroll tbody tr:is(:hover,:focus-within) td:first-child { box-shadow:inset 2px 0 var(--st75-blue) }
+      /* A pinned app name must stay opaque while the other columns pan. */
+      @container pro-data (max-width:735px) {
+        & .cn-scroll tbody tr:nth-child(even):not(:hover,:focus-within) td.cn-col-app {
+          background-color:light-dark(#f7faff,#182a41);
+        }
+        & .cn-scroll tbody tr:is(:hover,:focus-within) td.cn-col-app {
+          background-color:light-dark(#eaf4ff,#213b59);
+          box-shadow:inset 2px 0 var(--st75-blue),inset -1px 0 var(--st75-edge)
+        }
+      }
+      & .cn-initial { border-radius:8px }
+      & .cn-why:enabled:hover { color:var(--st75-blue) }
+      & :is(.cn-detail,.an-dialog)[open] {
+        background:linear-gradient(145deg,light-dark(#fcfeff,#1c324e),light-dark(#f1f6ff,#102036));
+        box-shadow:inset 0 1px var(--st75-light),0 18px 54px -16px light-dark(#0b345653,#000a);
+        &::backdrop { background:light-dark(#102e501f,#030b1b70);backdrop-filter:blur(10px) saturate(110%) }
+      }
+    }
+    & :is(#drawer,#commandsDialog,#clientDialog,#desktopDialog,#confirmAction,#profileDialog,#insightsDialog,#iqFormula) {
+      --pd-frost:linear-gradient(150deg,light-dark(#fbfdfff5,#192f4af7),light-dark(#edf5fdeb,#0f1e33f5));
+      --pd-edge:var(--st75-edge);
+      --pd-surface:var(--st75-frost);
+    }
+    & #shell #drawer:not([data-link]),& :is(#commandsDialog,#clientDialog,#desktopDialog,#confirmAction,#profileDialog,#insightsDialog,#iqFormula)[open] {
+      border-color:var(--st75-edge);
+      box-shadow:inset 0 1px var(--st75-light),0 18px 54px -16px light-dark(#0b345653,#000a);
+      &::backdrop { background:light-dark(#102e501f,#030b1b70);backdrop-filter:blur(10px) saturate(110%) }
+    }
+    & #shell #drawer #nodePage {
+      & #nodeList { background:var(--st75-sheet) }
+      & #nodeList .node-line { border-color:var(--st75-hair) }
+      & #nodeList .node-line:not(:has(.node-row[aria-pressed=true])):is(:hover,:focus-within) { background:var(--st75-tint) }
+    }
+    & #shell :is(#profilesPage #modeSwitcher,#analyticsPage .an-range,#connectionsPage .cn-view,#drawer #nodeTabs,#drawer #settingsRail,#drawer #logPage .tr4-tabs) {
+      border-radius:13px;background:light-dark(#325a8c12,#030d213b);
+      box-shadow:inset 0 0 0 1px var(--st75-hair);
+      & button { border-radius:10px }
+      & button:is([aria-pressed=true],[aria-current],[aria-selected=true],.selected) {
+        background:light-dark(#fff,#304b6b);color:var(--st75-blue);border-color:transparent;
+        box-shadow:inset 0 1px var(--st75-light),0 1px 4px light-dark(#22416517,#030b1b45)
+      }
+    }
+  }
+}
+
+/* Use the existing motion controller's preference, including eco and suspension. */
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  html[data-motion=full]:not([data-suspended]) body.prism-ready[data-pro-ui="1"]:not([data-prism-still]) #shell {
+    & :is(#overviewBody .region-row,#profilesPage .cl-library-item,#profilesPage .cl-node,#drawer .node-line,#connectionsPage tbody td) {
+      transition:background-color 125ms var(--st75-ease),box-shadow 150ms var(--st75-ease);
+    }
+    & :is(#overviewBody .hero-actions,#profilesPage #modeSwitcher,#connectionsPage .cn-view,#analyticsPage .an-range,#drawer #nodeTabs,#drawer #settingsRail,#drawer .tr4-tabs) button {
+      transition:color 130ms var(--st75-ease),background-color 160ms var(--st75-ease),box-shadow 160ms var(--st75-ease),scale 140ms var(--st75-ease);
+      &:enabled:active { scale:.974 }
+    }
+    & #connectionsPage .cn-why::after { transition:translate 145ms var(--st75-ease) }
+    & #connectionsPage .cn-why:enabled:is(:hover,:focus-visible)::after { translate:2px 0 }
+  }
+}

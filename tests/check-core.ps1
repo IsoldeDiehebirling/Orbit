@@ -16,7 +16,7 @@ $isolatedNames=@(
     'ProxyLeaseTest','ProxyWatchTest','ProxyRescueTest','IndependenceProbeTest','NetworkRecoveryTest','SubscriptionRefreshTest','DnsFilterTest','DnsRoutingTest','DnsFilterImportTest','ProxyPortGuardTest',
     'SubscriptionRoutesTest','RuleSourceTest','VergeMigrationTest',
     'LibraryGateTest','SelectionIdTest','VergeMigrationGateTest','RouteBookTest','VaultSessionTest',
-    'RuleLinkTest','RuleMergeTest','StandbyTest','LineCheckTest','LiveEarthTest','PolicyIntegrationTest','ProfileChangesTest',
+    'RuleLinkTest','RuleMergeTest','StandbyTest','FastRecovery769','RecoveryProbe76Test','NativeTraceTest','LineCheckTest','LiveEarthTest','PolicyIntegrationTest','ProfileChangesTest',
     'ClashTest','VergeObserverTest','ObserverHttpTest','NativeGeoTest','NativeBalanceTest','NativeMrsTest'
 )
 $requested=@()
@@ -200,7 +200,10 @@ try {
     Invoke-OrbitTest 'RuleLabTest' $backend ($backendOptions+@('/main:Orbit.RuleLabTest'))
     Invoke-OrbitTest 'UdpCheckTest' $backend $backendOptions
     Invoke-OrbitTest 'NetworkRecoveryTest' $backend ($backendOptions+@('/main:Orbit.NetworkRecoveryTest',"$PSScriptRoot\ProxyLeaseTest.cs"))
-    Invoke-OrbitTest 'StandbyTest' $backend ($backendOptions+@('/define:STANDBY_QA,STANDBY_PRIVACY_QA,ORBIT_COMPAT,ORBIT_MIHOMO,ORBIT_PRIVACY','/main:Orbit.StandaloneController',"$PSScriptRoot\ProxyLeaseTest.cs"))
+    Invoke-OrbitTest 'NativeTraceTest' @('NativeTrace') @('/define:STANDBY_QA')
+    Invoke-OrbitTest 'RecoveryProbe76Test' $backend ($backendOptions+@('/define:ORBIT_COMPAT,ORBIT_MIHOMO','/main:Orbit.RecoveryProbe76Test'))
+    Invoke-OrbitTest 'FastRecovery769' $backend ($backendOptions+@("$PSScriptRoot\StandbyTest.cs","$PSScriptRoot\RecoveryGrant76.cs",'/define:STANDBY_QA,FAST_RECOVERY_QA,STANDBY_PRIVACY_QA,ORBIT_COMPAT,ORBIT_MIHOMO,ORBIT_PRIVACY','/main:Orbit.FastRecovery769',"$PSScriptRoot\ProxyLeaseTest.cs"))
+    Invoke-OrbitTest 'StandbyTest' $backend ($backendOptions+@("$PSScriptRoot\RecoveryGrant76.cs",'/define:STANDBY_QA,STANDBY_PRIVACY_QA,ORBIT_COMPAT,ORBIT_MIHOMO,ORBIT_PRIVACY','/main:Orbit.StandaloneController',"$PSScriptRoot\ProxyLeaseTest.cs"))
     Invoke-OrbitTest 'LineCheckTest' $backend ($backendOptions+@('/define:LINECHECK_QA'))
     Invoke-OrbitTest 'LiveEarthTest' $backend $backendOptions
     Invoke-OrbitTest 'ReadinessTest' $backend ($backendOptions+@('/main:Orbit.ReadinessTest',"$PSScriptRoot\ProxyLeaseTest.cs","$PSScriptRoot\UdpCheckTest.cs"))

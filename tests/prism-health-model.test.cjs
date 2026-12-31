@@ -14,7 +14,7 @@ const s={epoch:2,running:true,engine:'native',mode:'global',lease:'owned',starte
   selected:secret,profileId:'x',profiles:[{id:'x',name:secret,available:5,count:5}],
   tun:{active:false,phase:'off'},networkRecovery:{generation:4,phase:'watching',detail:secret},
   applied:{dns:'cloudflare',ipv6:false,useProvider:true},network:{dns:'cloudflare',ipv6:false},
-  readiness:{generation:4,current:true,checkedAt:at,listener:true,webAt:at,webMode:'global',carrier:'wlan',dnsCount:2},
+  readiness:{generation:4,revision:9,current:true,checkedAt:at,listener:true,webAt:at,webMode:'global',carrier:'wlan',dnsCount:2},
   udpCheck:{generation:4,reason:'ready',ntp:'pass',stun:'pass',checkedAt:at}};
 const local={running:true,lease:'owned',owner:'orbit',listenerKnown:true,listener:true,epoch:s.epoch,checkedAt:at,
   port:s.port,systemPort:s.port,tun:false,proxyOn:true,managed:false,pac:false,autoDetect:false};
@@ -115,6 +115,152 @@ assert.equal(run({mode:'direct'}).https.tone,'info');
 const rule={mode:'rule',...ready({webMode:'rule',ruleReady:true})};
 assert.equal(run(rule).https.tone,'info');assert.match(run(rule).https.detail,/可能直连/);
 assert.equal(run(rule).udp.text,'暂不适用');assert.equal(run(rule).route.action,'ruleLab');
+// Reproduce partial failure with the listener, DNS and Cloudflare check all
+// passing. A route ending in DIRECT can coexist with a broken policy group.
+const guard={enabled:true,smart:false,recovery:true,continuous:true,phase:'armed',checkedAt:at,
+  choices:[{profileId:secret,node:secret}],recoverySlot:0,recoveryMask:2,detail:secret};
+const observed=(change={})=>({standby:{...guard,...change}});
+const main=(change={},online=true)=>box.PrismDiagnostics.connection({...s,...ready({revision:9}),...observed(),...change},now,online);
+for(let mask=0;mask<8;mask++){
+  const sites=['Google','Cloudflare','GitHub'],hits=sites.filter((_,i)=>mask&(1<<i));
+  const v=observed({recoveryMask:mask}),report=run(v),banner=main(v);
+  assert.equal(report.https.text,hits.length+' / 3 可达');
+  assert.equal(report.https.tone,mask===7?'good':'warn');
+  assert.equal(banner.tone,mask===7?'ok':'warn');
+  assert.equal(banner.proof,report.https.detail);
+  if(mask!==7){
+    assert.equal(report.title,'当前线路需核对');
+    for(const site of sites)assert.equal(report.https.detail.includes(site),!hits.includes(site));
+  }
+}
+const split={...rule,defaultTarget:'DIRECT',...observed()};
+assert.equal(main(split).status,'部分网站未通过');
+assert.equal(run(split).https.action,'ruleLab');
+assert.equal(main({...split,...observed({recoveryMask:7,recoverySlot:1,phase:'cooldown'})}).status,'备用线路已验证');
+assert.equal(main({...split,...observed({recoveryMask:0})}).status,'三站均未通过');
+assert.equal(main({lease:'external'}).status,'其他代理生效');
+assert.equal(main({},false).status,'本机可能离线');
+assert.equal(main(ready({listener:false,revision:3})).status,'本机端口未响应');
+assert.equal(main({...ready({webFailedAt:now-1,revision:3}),...observed({recoveryMask:7})}).tone,'warn');
+assert.equal(main({operation:'standby'}).tone,'wait');
+const independent={...split,...observed({recoveryReason:'ready'})};
+assert.equal(main({...independent,...network({phase:'paused',reason:'network'})}).status,'部分网站未通过');
+assert.equal(main({...independent,...network({phase:'paused',reason:'suspend'})}).status,'等待网络唤醒');
+assert.notEqual(main({...independent,...network({phase:'paused',generation:7})}).status,'部分网站未通过');
+assert.equal(main(observed({phase:'checking',checkedAt:0})).tone,'wait');
+assert.equal(run(observed({phase:'checking'})).https.text,'检查中');
+// Simulate the native busy window. The swapped leaf is only a candidate
+// until it passes post-switch checks, even when the previous mask was 7.
+const choices=[guard.choices[0],{profileId:'other',node:secret}];
+const plan=(phase,active,candidate=0,patch={})=>observed({phase,choices,recoveryReason:'ready',
+  recoverySlot:phase==='verifying'?candidate:active,recoveryActiveSlot:active,recoveryCandidateSlot:candidate,
+  recoveryMask:7,...patch});
+const paused=network({phase:'paused',reason:'network'});
+const priorFailure={phase:'attention',updatedAt:at-1000,
+  detail:'当前线路未通过 HTTPS 检查。可重新检查或选择备用节点。'};
+const restored={...network(priorFailure),...ready({webAt:0,webFailedAt:at-1000}),...plan('cooldown',1)};
+assert.equal(main(restored).status,'备用线路已验证');
+assert.equal(run(restored).title,'备用线路已验证');
+assert.equal(main({...restored,...ready({webAt:0,webFailedAt:at})}).tone,'warn');
+assert.equal(run({...restored,...ready({webAt:0,webFailedAt:at+1})}).https.tone,'warn');
+for(const issue of [{updatedAt:at},{updatedAt:at+1},{detail:'本机混合端口未响应，请检查内核。'},
+  {detail:offline.detail},{detail:secret}]){
+  const state={...restored,...network({...priorFailure,...issue})};
+  assert.equal(main(state).tone,'warn');
+  assert.notEqual(run(state).https.tone,'good');
+}
+assert.equal(main({...split,...ready({webFailedAt:at-1,webMode:'rule',ruleReady:true}),...plan('armed',1)}).tone,'warn');
+for(const [phase,active,candidate,title,copy] of [
+  ['checking',0,0,'正在复核线路',/受检线路/],
+  ['checking',1,0,'正在复核线路',/备用 1/],
+  ['switching',0,0,'正在尝试备用',/按顺序/],
+  ['switching',2,0,'正在尝试备用',/备用 2/],
+  ['verifying',0,1,'正在验证备用',/试用备用 1/],
+  ['verifying',1,2,'正在验证备用',/试用备用 2/],
+  ['verifying',2,0,'正在验证原线路',/临时切回原线路/]
+]){
+  const v={...split,...paused,...plan(phase,active,candidate,{checkedAt:0}),
+    operation:phase==='checking'?'':'standby',busy:phase!=='checking'};
+  const banner=main(v),data=run(v);
+  assert.equal(banner.status,title);assert.equal(banner.tone,'wait');assert.match(banner.proof,copy);
+  assert.equal(data.title,title);assert.equal(data.stage,phase);assert.equal(data.tone,'info');
+  assert.equal(data.proxy.text,'星轨管理');assert.equal(data.listener.text,'握手通过');
+  assert.equal(data.https.detail,banner.proof);assert.equal(data.https.tone,'info');
+  assert.doesNotMatch(JSON.stringify(banner),/secret|已验证|3 \/ 3/);
+  assert.equal(main(v,false).status,'本机可能离线');
+  assert.equal(main({...v,lease:'external'}).status,'其他代理生效');
+  assert.equal(main({...v,...network({phase:'paused',reason:'suspend'})}).status,'等待网络唤醒');
+  assert.equal(main({...v,...ready({listener:false})}).status,'本机端口未响应');
+  assert.equal(run({...v,...network({phase:'waiting'})}).stage,'');
+}
+for(const mode of ['rule','global']){
+  const base={mode,...ready({webMode:mode,ruleReady:true})};
+  for(const active of [0,1,2]){
+    const v={...base,...plan('cooldown',active)};
+    assert.equal(main(v).status,active?'备用线路已验证':'原线路已恢复');
+    assert.equal(run(v).https.tone,'good');assert.match(main(v).proof,/冷却/);
+    if(active)assert.ok(main(v).proof.includes('备用 '+active));
+    const failed={...base,...plan('error',active,0,{recoveryFailed:true,recoveryFailedAt:at,checkedAt:0,recoveryMask:-1})};
+    assert.equal(main(failed).status,'自动恢复未完成');assert.equal(run(failed).tone,'warn');
+    assert.ok(main(failed).proof.includes(active?'备用 '+active:'原线路'));
+    assert.match(run(failed).guide.impact,/未能确认/);
+    for(let mask=0;mask<7;mask++){
+      const partial={...base,...plan('partial',active,0,{recoveryMask:mask})};
+      assert.equal(main(partial).tone,'warn');
+      assert.equal(run(partial).https.detail,main(partial).proof);
+      if(active)assert.ok(main(partial).proof.includes('备用 '+active));
+    }
+  }
+}
+const halted=(params={})=>observed({phase:'error',enabled:false,recovery:false,continuous:false,choices:[],
+  recoveryFailed:true,recoveryFailedAt:at,recoveryReason:'ready',...params});
+assert.equal(main({...split,...paused,...halted()}).status,'自动恢复未完成');
+assert.match(run(halted()).https.detail,/自动恢复已停止/);
+assert.match(run(plan('error',1,0,{recoveryMask:2,recoveryFailedAt:at})).https.detail,/备用 1.*Google、GitHub/);
+for(const params of [{recoveryFailedAt:now+1},{recoveryFailedAt:now-600000},{recoveryFailedAt:0},{recoveryFailedAt:secret},
+  {recoveryFailed:false},{phase:'off'}])assert.notEqual(main(halted(params)).status,'自动恢复未完成');
+for(const v of [plan('verifying',1,2,{recoveryCandidateSlot:0}),plan('armed',2,0,{recoveryActiveSlot:0}),plan('armed',1,2),
+  plan('cooldown',1,0,{recoveryActiveSlot:secret}),plan('partial',1),plan('armed',1,0,{checkedAt:now-600000})]){
+  assert.equal(main(v).status,'备用线路待检查');
+  assert.equal(run(v).https.tone,'unknown');
+  assert.doesNotMatch(JSON.stringify(main(v)),/secret|已验证/);
+}
+const brief=v=>{
+  const state={...s,...v},rows=box.PrismDiagnostics({state,now,local});
+  return box.PrismHandoffSummary(state,rows,local,now);
+};
+const ruleSummary=brief(rule);
+assert.equal(ruleSummary.tone,'info');assert.match(ruleSummary.reason,/可能选择直连/);
+assert.match(ruleSummary.text,/目标可达，可能直连/);
+assert.equal(brief({...split,...plan('cooldown',2)}).tone,'good');
+assert.equal(brief({...split,...plan('partial',2,0,{recoveryMask:4})}).tone,'warn');
+assert.match(brief({...split,...plan('checking',2)}).text,/检查中/);
+assert.doesNotMatch(brief({...split,...plan('cooldown',2)}).text,/Google|GitHub|Cloudflare|secret/);
+for(const v of [{enabled:false},{smart:true},{continuous:false},{reason:'protected'},{smartReason:'protected'},
+  {choices:[]},{choices:null},{recoverySlot:2},
+  {recoveryReason:'protected'},{phase:'checking'},{phase:'paused'},{phase:'verifying'},{phase:'switching'},
+  {checkedAt:now+1},{checkedAt:now-600000},{checkedAt:0},{recoverySlot:3},{recoverySlot:-1},
+  ...[-1,8,1.5,'2',secret,NaN,null,undefined].map(recoveryMask=>({recoveryMask}))]){
+  const x=observed(v);
+  assert.doesNotMatch(run(x).https.text,/可达/);
+  assert.notEqual(main(x).status,'部分网站未通过');
+}
+for(const v of [{operation:'policy'},{private:true},ready({revision:-1}),network({phase:'waiting'}),network({phase:'paused'}),
+  network({generation:5}),network({updatedAt:now-2}),{trial:{active:true}},{tun:{active:true}},{startedAt:now-1}])
+  assert.notEqual(main(v).status,'部分网站未通过');
+box.PrismDiagnostics.linkChanged(now-1);
+assert.notEqual(main().status,'部分网站未通过');
+assert.notEqual(run(observed()).https.text,'1 / 3 可达');
+box.PrismDiagnostics.linkChanged(0);
+const oldReview=smartReview=>observed({smart:true,recovery:false,smartReview});
+for(const [first,second] of [[1,-1],[0,1]]){
+  const v=oldReview({kind:'partial',first,second});
+  assert.equal(run(v).https.text,'1 / 2 可达');
+  assert.equal(main(v).tone,'warn');
+}
+assert.equal(run(oldReview({kind:'uncertain'})).https.text,'结果待复核');
+assert.equal(run(oldReview({kind:'partial',first:2,second:-1})).https.text,'87 ms');
+assert.equal(run(oldReview({kind:'healthy'})).https.text,'87 ms');
 assert.equal(run({},{},{dnsOutcome:null}).dns.tone,'unknown');
 assert.equal(run({},{},dnsResult({checkedAt:now-60000})).dns.tone,'unknown');
 assert.equal(run({},{},dnsResult({ok:false})).dns.action,'recovery');

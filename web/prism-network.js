@@ -83,12 +83,32 @@ window.PrismNetwork=function({chart,client,read,root,make,btn,icon,label,format,
   // Point inspection uses the exact bucket drawn in the miniature chart,
   // independent of the live value. A missing observation is never a zero.
   const canPeek=matchMedia('(min-width:990px) and (min-height:600px)');
+  let inspector=null;
+  function mirror(i,when){
+    if(i>1)return '';
+    const j=1-i,other=metrics[j],svg=other.spark,plot=other.plot;
+    let dot=svg.querySelector('.c4-peer');
+    const sample=when!=null&&plot?.id===stamp?plot.list.find(p=>p.time===when):null;
+    const value=sample?.values[j];
+    if(!Number.isFinite(value)||!svg.clientWidth){dot?.remove();return ''}
+    if(!dot){
+      dot=document.createElementNS('http://www.w3.org/2000/svg','g');dot.classList.add('c4-peer');
+      dot.innerHTML='<path d="M0 1V46" stroke="currentColor" stroke-opacity=".5" stroke-dasharray="2 2"/><circle r="3.25" fill="currentColor" stroke="var(--pm-surface)" stroke-width="1.2"/>';
+      svg.append(dot);
+    }
+    const x=round(106*(1-(plot.now-when)/(plot.seconds*1000)));
+    dot.setAttribute('transform','translate('+x+' 0)');
+    dot.lastChild.setAttribute('cy',round(43-Math.min(1,value/plot.peak)*38));
+    return (i===0?'↑ ':'↓ ')+fmt(value,j).join(' ');
+  }
   for(const [i,m] of metrics.entries()){
     const peek=make('span','pc-peek'),clock=make('span'),reading=make('strong');
     peek.hidden=true;peek.setAttribute('aria-hidden','true');
-    peek.append(clock,reading);m.b.append(peek);
+    const paired=make('span','c4-pair');paired.hidden=true;
+    peek.append(clock,reading,paired);m.b.append(peek);
     let at=null,pointer=null;
     const close=()=>{
+      if(inspector===m){inspector=null;mirror(i,null)}
       at=pointer=null;peek.hidden=true;
       m.spark.querySelector('.pc-cursor')?.remove();
       if(m.hint&&m.b.title!==m.hint)m.b.title=m.hint;
@@ -109,10 +129,13 @@ window.PrismNetwork=function({chart,client,read,root,make,btn,icon,label,format,
       const x=round(106*(1-(now-sample.time)/(seconds*1000)));
       const y=lone?31:round(43-Math.min(1,value/peak)*38);
       const stampText=time(sample.time),unit=fmt(value,i).join(' ');
-      label(clock,stampText);label(reading,unit);
+      if(inspector&&inspector!==m)inspector.dismiss();
+      inspector=m;
+      const peer=mirror(i,sample.time);
+      label(clock,stampText);label(reading,unit);label(paired,peer);paired.hidden=!peer;
       if(peek.hidden)peek.hidden=false;
       if(m.b.hasAttribute('title'))m.b.removeAttribute('title');
-      const desc=stampText+' · '+unit;
+      const desc=stampText+' · '+unit+(peer?' · '+titles[1-i]+' '+peer.slice(2):'');
       if(m.b.getAttribute('aria-description')!==desc)m.b.setAttribute('aria-description',desc);
       let cursor=m.spark.querySelector('.pc-cursor');
       if(!cursor){
@@ -139,7 +162,7 @@ window.PrismNetwork=function({chart,client,read,root,make,btn,icon,label,format,
       if(!list[index])return;
       e.stopPropagation();e.preventDefault();pointer=null;at=list[index].time;draw();
     });
-    m.refresh=()=>{if(!peek.hidden)draw()};m.clear=()=>{m.plot=null;m.last='';if(!peek.hidden)close()};
+    m.dismiss=close;m.refresh=()=>{if(!peek.hidden)draw()};m.clear=()=>{m.plot=null;m.last='';if(!peek.hidden)close()};
   }
   function sample(){
     const {snapshot:s,serial:seq,shellHidden}=read(),state=client.state;
@@ -225,6 +248,7 @@ window.PrismNetwork=function({chart,client,read,root,make,btn,icon,label,format,
       const sec=Math.floor((now-start)/1000);
       label(t,[Math.floor(sec/3600),Math.floor(sec/60)%60,sec%60].map(pad).join(':'));if(t.hidden)t.hidden=false;
     }else if(!t.hidden)t.hidden=true;
+    if(inspector&&view()!=='home')inspector.dismiss();
     if(view()==='activity')return plot(now);
     if(plotted||archive){archive=plotted=null;cursor=pinnedAt=null;signature=''}
     if(view()!=='home')return;
@@ -248,8 +272,9 @@ window.PrismNetwork=function({chart,client,read,root,make,btn,icon,label,format,
       }else{
         m.spark.innerHTML=lines(list,i,now,seconds,106,46,peak,i===2?ttl:3200,'currentColor','pmSP'+i,1.65)||guide;
       }
-      m.refresh();
     }
+    // Redraw after both charts so their cursors always refer to one sample.
+    inspector?.refresh();
   }
   function nearest(points,t){
     let lo=0,hi=points.length-1;

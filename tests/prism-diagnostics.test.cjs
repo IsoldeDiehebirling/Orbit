@@ -143,7 +143,7 @@ check('dns',sample({applied:{dns:'system'},...ready({dnsCount:0})}),'warn',/核�
 check('dns',sample({applied:{dns:'alidns'},...ready({current:false})}),'info',/阿里.*暂未核实/);
 check('dns',sample({pending:true}),'info',/仍使用.*Cloudflare.*尚未生效/,'profiles');
 check('dns',sample({applied:{dns:'constructor'}}),'unknown');
-check('https',sample(rule),'good',/可能直连/);
+check('https',sample(rule),'info',/可能直连.*尚未验证代理线路/,'connections');
 check('https',sample({mode:'rule'}),'unknown');
 check('https',sample({mode:'direct'}),'info');
 check('https',sample({...rule,...ready({webMode:'rule',ruleReady:true,webFailedAt:now-30})}),'warn',/规则/,'connections');

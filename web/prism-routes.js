@@ -148,7 +148,9 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
     const place=pt?.name&&!shown(r).startsWith(pt.name)?pt.name:'';
     const text=!r.available?r.reason||'暂不支持':large?pile(place,r.source,r.protocol,lane):quick?pile(r.source,r.protocol,lane,place):duplicate?pile(lane,r.source):
       pile(pt?.name&&pt.name!==shown(r)?pt.name:'',lane,variant==='fav'?'':r.source,r.protocol);
-    copy.append(name,make('small','pm-ell',text||r.source||'本地配置'));
+    const plain=variant==='fav'&&root.dataset.simple==='1'&&r.available;
+    const subtitle=plain?(duplicate?r.source:place||r.source):text;
+    copy.append(name,make('small','pm-ell',subtitle||r.source||'本地配置'));
     if(large){
       const place=pt?.name!==shown(r)?pt?.name:'';
       const detail=r.available?pile(place,lane):r.reason||'暂不支持';
@@ -256,7 +258,7 @@ window.PrismRoutes=function({root,cat,client,art,model,btn,make,icon,label,nice,
       const x=order.get(a.id),y=order.get(b.id);if(!x||!y)return 0;
       return x.group-y.group||x.pins.indexOf(a.name)-y.pins.indexOf(b.name);
     });
-    const hash=JSON.stringify([dark,loading,busy,model().dest,profile?.id,s?.canImportOrbit4,s?.testing,s?.parallel,s?.runtimeMissing,s?.libraryClosed,fav.map(r=>[r.key,current(r),r.pinned,r.ms,r.source])]);
+    const hash=JSON.stringify([dark,root.dataset.simple,loading,busy,model().dest,profile?.id,s?.canImportOrbit4,s?.testing,s?.parallel,s?.runtimeMissing,s?.libraryClosed,fav.map(r=>[r.key,current(r),r.pinned,r.ms,r.source])]);
     if(hash===previous)return;previous=hash;
     const focused=box.contains(document.activeElement)?document.activeElement.dataset.key:null,top=box.scrollTop;
     box.replaceChildren();

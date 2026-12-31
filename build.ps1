@@ -12,7 +12,7 @@ function Get-OrbitWebFiles([string]$Folder){
     [void]$names.Add('index.html')
     foreach($tag in [regex]::Matches($page,'<(?:script|link)\b[^>]*>','IgnoreCase')){
         $m=[regex]::Match($tag.Value,'(?:href|src)="([A-Za-z0-9_-]+\.(?:js|css))\?v=([^"]+)"')
-        if(!$m.Success -or $m.Groups[2].Value -cne '7.4.9'){throw "Invalid web asset reference: $($tag.Value)"}
+        if(!$m.Success -or $m.Groups[2].Value -cne '7.6.9'){throw "Invalid web asset reference: $($tag.Value)"}
         $name=$m.Groups[1].Value
         if(!$names.Add($name)){throw "Repeated web asset: $name"}
         $entry=Get-Item -LiteralPath (Join-Path $Folder $name) -Force
@@ -27,7 +27,7 @@ function Get-OrbitWebFiles([string]$Folder){
         'rule-merge.js','rule-merge.css','udp-check.js','udp-check.css',
         'live-earth.js','live-earth.css','overview43.js','overview43.css','readiness.js','readiness.css',
         'standby.js','standby.css','scores.js','scores.css','process-rules.js','process-rules.css',
-        'prism.css','prism-tools.css','prism-privacy.css','prism-privacy.js','prism-core.css','prism-globe.css','prism-update.css','prism-update.js','prism-independence.css','prism-independence.js','prism-linecheck.js','prism-linecheck.css',
+        'prism.css','prism-tools.css','prism-privacy.css','prism-privacy.js','prism-clarity.css','prism-clarity.js','prism-plans.css','prism-plans.js','prism-studio75.css','prism-settings75.css','prism-finder75.js','prism-finder75.css','prism-core.css','prism-globe.css','prism-update.css','prism-update.js','prism-independence.css','prism-independence.js','prism-linecheck.js','prism-linecheck.css',
         'prism-center.js','prism-center.css','prism-storage.js','prism-storage.css','prism-diagnostics.js',
         'prism-ruleedit.js','prism-ruleedit.css',
         'prism-rulelab.js','prism-rulelab.css',
@@ -44,7 +44,7 @@ Push-Location -LiteralPath $PSScriptRoot
 try {
     $webFiles=@(Get-OrbitWebFiles (Join-Path $PSScriptRoot 'web'))
     $identity=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'src\app.manifest'))
-    if($identity -cnotmatch '<assemblyIdentity\s+version="7\.4\.9\.0"[^>]*\bname="Orbit\.Five\.Client"' -or
+    if($identity -cnotmatch '<assemblyIdentity\s+version="7\.6\.9\.0"[^>]*\bname="Orbit\.Five\.Client"' -or
        $identity -cnotmatch '<requestedExecutionLevel\s+level="asInvoker"\s+uiAccess="false"'){
         throw 'Unexpected application manifest identity or privilege level'
     }
@@ -133,10 +133,10 @@ try {
     Copy-Item -LiteralPath "$PSScriptRoot\docs\cities-sources.md" -Destination "$output\licenses" -Force
     $solar=[IO.File]::ReadAllText("$PSScriptRoot\docs\solar-sources.md").Replace('(../assets/earth/SOURCES.md)','(../web/earth/SOURCES.md)')
     [IO.File]::WriteAllText("$output\licenses\solar-sources.md",$solar,$utf8)
-    $sources=[IO.File]::ReadAllText("$PSScriptRoot\docs\geo-data.md").Replace('# 星轨 4.3.2 数据与组件来源','# 星轨 7.4.9 数据与组件来源')
+    $sources=[IO.File]::ReadAllText("$PSScriptRoot\docs\geo-data.md").Replace('# 星轨 4.3.2 数据与组件来源','# 星轨 7.6.9 数据与组件来源')
     $sources=$sources.Replace('(../assets/earth/SOURCES.md)','(web/earth/SOURCES.md)').Replace('(cities-sources.md)','(licenses/cities-sources.md)').Replace('(solar-sources.md)','(licenses/solar-sources.md)')
     [IO.File]::WriteAllText("$output\geo-data.md",$sources,$utf8)
-    $guide=Get-Item -LiteralPath "$PSScriptRoot\docs\星轨7.4使用指南.md" -Force
+    $guide=Get-Item -LiteralPath "$PSScriptRoot\docs\星轨7.6使用指南.md" -Force
     if($guide.PSIsContainer -or $guide.Length -le 0 -or ($guide.Attributes -band [IO.FileAttributes]::ReparsePoint)){
         throw 'Missing Orbit 7 desktop guide'
     }
@@ -175,7 +175,7 @@ try {
     $source+=Join-Path $PSScriptRoot 'quic\NativeQuicBridge.cs'
     & $csc @opt @source
     if($LASTEXITCODE -ne 0){throw 'Application build failed.'}
-    if([Diagnostics.FileVersionInfo]::GetVersionInfo("$output\Orbit5.exe").FileVersion -ne '7.4.9.0'){
+    if([Diagnostics.FileVersionInfo]::GetVersionInfo("$output\Orbit5.exe").FileVersion -ne '7.6.9.0'){
         throw 'Unexpected application file version'
     }
     Write-Output "$output\Orbit5.exe"

@@ -98,10 +98,11 @@ window.PrismCapsule=function({root,icon,action,available}){
     const display=flash||current,style=display.kind;
     const symbol=style==='wait'?'repair':style==='ok'?'shield':style==='warn'?'info':style==='idle'?'power':'pulse';
     if(toneKey!==symbol){glyph(sign,symbol,19);toneKey=symbol}
-    const changed=label.textContent!==display.status;
+    const summary=root.dataset.simple==='1'?({'内核运行中':'连接详情','内核已停止':'连接详情','正在启动内核':'正在连接','正在停止内核':'正在断开','正在切换模式':'正在换方案','正在检查系统代理':'正在连接'})[display.status]||display.status:display.status;
+    const changed=label.textContent!==summary;
     if(changed){
-      text(label,display.status);
-      control.setAttribute('aria-label','运行详情，'+display.status);
+      text(label,summary);
+      control.setAttribute('aria-label','运行详情，'+summary);
       if(!calm()&&last&&!held){
         label.getAnimations().forEach(a=>a.cancel());
         label.animate([{opacity:0,transform:'translateY(4px)'},{opacity:1,transform:'translateY(0)'}],

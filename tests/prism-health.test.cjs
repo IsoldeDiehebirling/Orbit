@@ -30,17 +30,18 @@ const {launch,open,click,assert,path,fs}=require('./prism-host.cjs');
     qa.s.proxyReview={local:true,port:7897,ready:true};qa.s.tun={active:false,phase:'off'};qa.update();
     qa.send({type:'windowState',center:true,localDns:true,lineCheck:true,appTraffic:true,localCheck:true,ruleLab:true,hidden:false,fullscreen:false,compact:false});
   });
-  const ready=async()=>{
+  const ready=async(owned=false)=>{
     await p.waitForFunction(()=>document.querySelector('#pmCenter[aria-busy]')&&qa.calls.some(x=>x.type==='independence'));
-    await p.evaluate(()=>{
+    await p.evaluate(owned=>{
       const s=qa.s,ticket=qa.calls.filter(x=>x.type==='independence').at(-1).ticket;
       const state={epoch:s.epoch,running:true,port:s.port,listener:true,listenerKnown:true,checkedAt:Date.now(),lease:s.lease,
         desktopOnly:false,proxyOn:true,managed:false,pac:false,autoDetect:false,owner:'verge',systemPort:7897,tun:false,stale:false,
         previousOwner:'verge',previousPort:7897,previousSource:'current',previousNew:0,previousCount:2};
+      if(owned)Object.assign(state,{owner:'orbit',systemPort:s.port,previousSource:'lease',previousCount:0});
       qa.send({type:'independenceResult',ticket:ticket-1,state:{...state,owner:'missing'}});
       if(!document.querySelector('#pmCenter[aria-busy]'))throw Error('wrong ticket accepted');
       qa.send({type:'independenceResult',ticket,state});
-    });
+    },owned);
     await q('#pmCenter[aria-busy]').waitFor({state:'hidden'});
   };
   await signals();await click(p,'health');await ready();
@@ -98,6 +99,100 @@ const {launch,open,click,assert,path,fs}=require('./prism-host.cjs');
   await p.keyboard.press('Escape');await click(p,'health');await ready();
   await p.evaluate(()=>qa.send({type:'windowState',center:true,hidden:true}));
   assert.equal(await q('#pmCenter[open]').count(),0);
+  // The legacy global watcher can be paused in rule mode. A separate
+  // three-site recovery run must still surface each native phase.
+  await p.evaluate(()=>{
+    qa.restore();qa.s.lease='owned';qa.s.standby={enabled:true,recovery:true,recoveryReason:'ready',
+      continuous:true,smart:false,recoverySlot:0,recoveryActiveSlot:0,recoveryCandidateSlot:0,phase:'armed',
+      choices:[{profileId:'qa1',node:'PRIVATE_ALIAS'}],checkedAt:Date.now(),recoveryMask:2};
+    qa.update();
+  });
+  await signals();await click(p,'health');await ready(true);
+  await p.waitForFunction(()=>document.querySelector('.xh-intro p')?.textContent.includes('Google、GitHub'));
+  await fits();await shot('769-partial');
+  const change=(phase,fields={})=>p.evaluate(({phase,fields})=>{
+    qa.s.busy=['switching','verifying'].includes(phase);qa.s.operation=qa.s.busy?'standby':'';
+    Object.assign(qa.s.networkRecovery,{phase:'paused',reason:'network'});
+    Object.assign(qa.s.standby,{phase},fields);qa.update();
+  },{phase,fields});
+  for(const [phase,title] of [['checking','检查线路'],['switching','尝试切换'],['verifying','三站复核']]){
+    await change(phase,phase==='verifying'?{recoverySlot:1,recoveryCandidateSlot:1,checkedAt:0,recoveryMask:-1}:{});
+    await p.waitForFunction(title=>document.querySelector('.xh-stage[aria-current=step]')?.textContent===title,title);
+    assert.equal(await q('.xh-intro').getAttribute('data-tone'),'info');
+    assert.match(await key('health-proxy').innerText(),/星轨管理/);
+    assert.doesNotMatch(await q('.xh-intro').innerText(),/PRIVATE_ALIAS|已验证/);
+    await fits();
+    if(phase==='verifying'){
+      await shot('769-verifying');
+      await p.setViewportSize({width:360,height:640});await fits();await shot('769-verifying-narrow');
+      await p.setViewportSize({width:1280,height:800});
+    }
+  }
+  const at=await p.evaluate(()=>Date.now());
+  await change('cooldown',{recoveryActiveSlot:1,recoveryCandidateSlot:0,recoveryMask:7,checkedAt:at});
+  await p.waitForFunction(()=>document.querySelector('.xh-title')?.textContent==='备用线路已验证');
+  assert.equal(await q('.xh-stages').count(),0);await fits();await shot('769-backup');
+  await change('error',{recoveryFailed:true,recoveryFailedAt:at,checkedAt:0,recoveryMask:-1});
+  await p.waitForFunction(()=>document.querySelector('.xh-title')?.textContent==='自动恢复未完成');
+  assert.equal(await q('.xh-intro').getAttribute('data-tone'),'warn');
+  assert.match(await q('.xh-intro p').innerText(),/仍在使用备用 1/);
+  await fits();await shot('769-error');
+  await tab('diagnostics').click();
+  assert.equal(await q('[data-check="https"]').getAttribute('data-tone'),'warn');
+  await p.evaluate(()=>qa.tick(600000));
+  await p.waitForFunction(()=>document.querySelector('[data-check="https"]')?.dataset.tone==='unknown');
+  await p.keyboard.press('Escape');
+  const home=await open(b,{width:1160,height:720,lease:'owned',mode:'rule',freeze:true});
+  try{
+    await home.evaluate(()=>{
+      const now=Date.now();
+      Object.assign(qa.s,{defaultTarget:'DIRECT',defaultPath:[],
+        networkRecovery:{generation:4,phase:'watching',updatedAt:now-70000},
+        readiness:{generation:4,revision:3,checkedAt:now,current:true,listener:true,webMode:'rule',ruleReady:true,webAt:now},
+        standby:{enabled:true,recovery:true,continuous:true,smart:false,recoverySlot:0,phase:'armed',
+          choices:[{profileId:'qa1',node:'TEST-NAME'}],checkedAt:now,recoveryMask:2}});
+      qa.update();
+    });
+    const expect=async (title,kind,proof)=>{
+      await home.waitForFunction(t=>document.querySelector('.pm-status')?.textContent===t,title);
+      assert.equal(await home.locator('.pm-indicator').getAttribute('data-kind'),kind);
+      assert.match(await home.locator('.pm-status').getAttribute('title'),proof);
+      assert.doesNotMatch(await home.locator('.pm-status').getAttribute('title'),/TEST-NAME/);
+    };
+    const singleProbe=()=>home.evaluate(()=>{
+      const sent=[],observer=Object.create(OrbitChecks.prototype);
+      Object.assign(observer,{sentWarning:true,snapshot:{Mode:qa.s.mode},alert:kind=>sent.push(kind)});
+      observer.onProbe({Port:qa.s.port,Status:'Up'},0,qa.s);
+      return sent;
+    });
+    await expect('部分不通','warn',/Google、GitHub/);
+    assert.deepEqual(await singleProbe(),[]);
+    await home.evaluate(()=>{Object.assign(qa.s.standby,{recoveryMask:0});qa.update()});
+    await expect('三站未通过','warn',/Google、Cloudflare、GitHub/);
+    const phase=(phase,slot=0,active=0)=>home.evaluate(({phase,slot,active})=>{
+      const busy=['switching','verifying'].includes(phase);
+      Object.assign(qa.s,{busy,operation:busy?'standby':''});
+      Object.assign(qa.s.standby,{phase,recoverySlot:slot,recoveryActiveSlot:active,recoveryMask:7,
+        recoveryCandidateSlot:phase==='verifying'?slot:0});qa.update();
+    },{phase,slot,active});
+    await phase('switching');await expect('正在找备线','wait',/按顺序检查/);
+    await phase('verifying',1);await expect('备线复核中','wait',/试用备用 1/);
+    assert.deepEqual(await singleProbe(),[]);
+    await phase('cooldown',1,1);await expect('已用备用线路','verified',/备用线路通过.*备用 1/);
+    assert.deepEqual(await singleProbe(),['recovered']);
+    await phase('verifying',0,1);await expect('原线路复核中','wait',/临时切回/);
+    await phase('cooldown');await expect('已用原线路','verified',/已切回/);
+    await phase('error');await expect('未能恢复','warn',/仍在使用原线路/);
+    assert.deepEqual(await singleProbe(),[]);
+    await phase('cooldown',1,1);
+    await home.evaluate(()=>{qa.s.lease='external';qa.update()});
+    await expect('其他代理生效','warn',/其他代理/);
+    await home.evaluate(()=>{qa.s.lease='owned';qa.tick(600000);qa.update()});
+    await expect('按需用线路','idle',/默认直连/);
+    assert.deepEqual(await home.evaluate(()=>qa.calls.filter(c=>c.type==='standby'||c.type==='client'&&
+      !['nodes','state'].includes(c.action))),[]);
+    assert.deepEqual(home.errors,[]);
+  }finally{await home.close()}
   assert.deepEqual(p.errors,[]);console.log('PASS health, local ownership, stale measurements, review, DNS, recovery, quality, small screens, hide');
  }finally{await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

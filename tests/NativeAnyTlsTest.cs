@@ -90,7 +90,7 @@ namespace Orbit
         private static byte[] First(byte[] address)
         {
             return Join(Hex(Digest+"0000"),Frame(4,0,Bytes(
-                "v=2\nclient=Orbit/7.4.9\npadding-md5=d41d8cd98f00b204e9800998ecf8427e")),Frame(1,1),Frame(2,1,address));
+                "v=2\nclient=Orbit/7.6.9\npadding-md5=d41d8cd98f00b204e9800998ecf8427e")),Frame(1,1),Frame(2,1,address));
         }
 
         private static Map Node()
