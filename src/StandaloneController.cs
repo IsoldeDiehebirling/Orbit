@@ -87,6 +87,9 @@ namespace Orbit
 #if ORBIT_TUN_NATIVE
             internal volatile bool AcquiredProxy;
             internal int RecoveryWake769;
+#if ORBIT_PRIVACY_HOST && ORBIT_NATIVE && ORBIT_TUN_NATIVE
+            internal bool DialTrouble7815;
+#endif
 #endif
             internal bool Automatic;
             internal volatile Dictionary<string,string> Choices, Observed;
@@ -167,6 +170,86 @@ namespace Orbit
         private readonly SemaphoreSlim nodeReader = new SemaphoreSlim(1,1);
         private int latestNodeRead;
         private int busy, tick, samples, readers, epoch, deferredUpdates;
+        // Sequencing ported from clash-verge-rev, src/services/mutate.ts
+        // a5f58a7f5a95eb59cba5e6b7bbe3bb858185c8fd (GPL-3.0-only).
+        // One route key per controller. Keep the existing atomic busy flag
+        // authoritative for legacy workers (standby, recovery, shutdown).
+        // Only an explicitly revalidated manual peer choice can follow a
+        // successful local mutation. Never keep arbitrary callbacks or grants.
+        private readonly object mutationGate=new object();
+        private TaskCompletionSource<bool> mutationTail;
+        private Task<bool> pendingChoice;
+        private int stoppedChoices;
+        private const int ChoiceBudgetMs=600;
+
+        private bool TryMutation(bool allowChoice)
+        {
+            Task<bool> ignored;
+            return TryMutation(allowChoice,out ignored);
+        }
+        private bool TryMutation(bool allowChoice,out Task<bool> previous)
+        {
+            lock(mutationGate){
+                previous=null;
+                if(Interlocked.CompareExchange(ref busy,1,0)!=0){
+                    if(mutationTail!=null)previous=mutationTail.Task;
+                    return false;
+                }
+                pendingChoice=null;
+                mutationTail=allowChoice?new TaskCompletionSource<bool>(
+                    TaskCreationOptions.RunContinuationsAsynchronously):null;
+                return true;
+            }
+        }
+
+        private void FinishMutation(bool successful)
+        {
+            TaskCompletionSource<bool> tail;
+            lock(mutationGate){
+                tail=mutationTail;
+                mutationTail=null;
+                work="";
+                Interlocked.Exchange(ref busy,0);
+            }
+            if(tail!=null)tail.TrySetResult(successful);
+        }
+
+        private void CancelWaitingChoice(Map msg)
+        {
+            TaskCompletionSource<bool> tail;
+            lock(mutationGate){
+                if(msg.ContainsKey("epoch")&&Get(msg,"epoch",-1)!=Volatile.Read(ref epoch))return;
+                Interlocked.Increment(ref stoppedChoices);
+                pendingChoice=null;
+                tail=mutationTail;
+                mutationTail=null;
+            }
+            if(tail!=null)tail.TrySetResult(false);
+        }
+
+        private async Task<bool> WaitForChoice(Task<bool> previous,CancellationToken token)
+        {
+            var elapsed=System.Diagnostics.Stopwatch.StartNew();
+            lock(mutationGate){
+                if(mutationTail==null||mutationTail.Task!=previous||pendingChoice!=null||
+                   ended||exiting||token.IsCancellationRequested)return false;
+                pendingChoice=previous;
+            }
+            try{
+                await Task.WhenAny(previous,Task.Delay(ChoiceBudgetMs,token)).ConfigureAwait(false);
+                lock(mutationGate){
+                    // Never await, call a grant, read the lease, or touch the
+                    // store under this lock. A newer operation wins this race.
+                    if(pendingChoice!=previous||previous.Status!=TaskStatus.RanToCompletion||
+                       !previous.Result||elapsed.ElapsedMilliseconds>=ChoiceBudgetMs||
+                       token.IsCancellationRequested||ended||exiting)return false;
+                    return TryMutation(false);
+                }
+            }finally{
+                lock(mutationGate){if(pendingChoice==previous)pendingChoice=null;}
+            }
+        }
+
         private HandoffAttempt handoff;
         private long lastChecked;
         private long stateSerial;
@@ -193,6 +276,9 @@ namespace Orbit
             root = Path.GetFullPath(dataRoot);
             life = stop.Token;
             core = new NativeRuntime();
+#if ORBIT_APPS_7829
+            if(!test) apps29=new AppRouter29(this,root);
+#endif
             runtimeMissing = false;
             try {
                 Directory.CreateDirectory(root);
@@ -365,6 +451,32 @@ namespace Orbit
         }
         private bool Live(Session s) { return s!=null && !ended && active==s && s.Native!=null && s.Native.Running && Object.ReferenceEquals(s.Native,core.Current); }
         private void Post(object o) { lock(events) { if (!ended) publish(o); } }
+#if ORBIT_PRIVACY_HOST && ORBIT_NATIVE && ORBIT_TUN_NATIVE
+        // Passive only. No extra probe and no new authority to take over.
+        private long connectionSerial7815=-1;
+        private string observedLease7815;
+        private void Connection7815(string key)
+        {
+            if(!test&&!ended&&!exiting)Post(new RecoveryNotice76(key));
+        }
+        private void Lease7815(long sequence,string status,bool manualOff)
+        {
+            if(test||lease==null||ended||exiting)return;
+            lock(events){
+                if(sequence<=connectionSerial7815)return;
+                connectionSerial7815=sequence;
+                if(observedLease7815==status)return;
+                observedLease7815=status;
+                switch(status){
+                    case "owned":Connection7815("cmOwned");break;
+                    case "external":Connection7815("cmExternal");break;
+                    case "off":Connection7815("cmOff");break;
+                    case "recoverable":Connection7815("cmRecoverable");break;
+                    case "conflict":Connection7815(manualOff?"cmLostOff":"cmConflict");break;
+                }
+            }
+        }
+#endif
         private void Message(string text) { Post(new {type="warning",text}); }
         private void Result(string action, bool ok, string message, string id, int requestId=0, string[] reasons=null,
                             long linkRevision=0)
@@ -461,7 +573,7 @@ namespace Orbit
                     engineHint=running?(s.Native.EngineNote??""):ForwardingPolicy.EnvironmentIssue(p),
 #endif
 #if ORBIT_NATIVE && ORBIT_TUN_NATIVE
-                    proxyReview=review,nativeProxyPrompt=!test,
+                    proxyReview=review,nativeProxyPrompt=!test,exitReview=ExitReview7821(s,reviewKey,review),
 #endif
                     localRetired=retired,localExitTicket=running&&!retired&&CanRestore&&lease!=null&&touchedProxy&&!s.Uncertain
 #if ORBIT_NATIVE && ORBIT_TUN_NATIVE
@@ -474,6 +586,7 @@ namespace Orbit
 #if ORBIT_PROXY_WATCH && ORBIT_TUN_NATIVE
                     proxyWatch=ProxyWatchState(s),
 #if ORBIT_NATIVE && ORBIT_TUN_NATIVE
+                    canWatchClashExit=CanOfferClashGuard(s),
                     proxyRescue=ProxyRescueState(s),
 #endif
 #endif
@@ -497,10 +610,13 @@ namespace Orbit
                     defaultPath=running&&p.Mode=="rule"&&s.Applied.UseProvider(s.ProfileId)?
                         s.Nodes.Route(s.Nodes.Routes.Fallback,s.Choices,s.Automatic,s.Observed):new string[0],
                     defaultTarget=running&&p.Mode=="rule"&&s.Applied.UseProvider(s.ProfileId)?s.Nodes.Routes.Fallback:"",
-                    pending,uncertain=running && s.Uncertain,changedProfile=running && s.Updated,version="7.7.9",engine="native",tun=TunSnapshot(s),startedAt=running?s.Usage.Started:0L,
+                    pending,uncertain=running && s.Uncertain,changedProfile=running && s.Updated,version="7.8.31",engine="native",tun=TunSnapshot(s),startedAt=running?s.Usage.Started:0L,
                     network=new {port=p.Port,dns=p.Dns,dnsFilter=p.DnsFilter,ipv6=p.IPv6,closeOld=p.CloseOld,rules=p.Rules},
                     applied=running?new {dns=s.Applied.Dns,ipv6=s.Applied.IPv6,useProvider=s.Applied.UseProvider(s.ProfileId)}:null};
                 Post(new {type="clientState",state});
+#if ORBIT_PRIVACY_HOST && ORBIT_NATIVE && ORBIT_TUN_NATIVE
+                Lease7815(sequence,state.lease,state.manualOff);
+#endif
             } catch { if (!ended) Message("配置列表暂时无法读取。"); }
         }
 
@@ -533,16 +649,7 @@ namespace Orbit
                             Post(OrbitController.ManualReply(sentEpoch,id,S(map,"target"),"内核状态已变化，请重新选择。"));
                         return;
                     }
-#if ORBIT_TUN_NATIVE
-                    // The monitor uses this legacy entry point rather than
-                    // the client command queue for a manual map selection.
-                    StandbyBeforeCommand("pick");
-#if ORBIT_NATIVE
-                    CancelLineCheck();
-                    CancelLocalDnsCheck();
-#endif
-#endif
-                    if (s.Uncertain || (id>0 && Volatile.Read(ref busy)!=0)) {
+                    if (s.Uncertain || Volatile.Read(ref busy)!=0) {
                         Post(OrbitController.ManualReply(s.Epoch,id,S(map,"target"),
                             s.Uncertain?"正在核对线路，请稍后再试。":"正在处理代理操作，请稍后再选择。"));
                         return;
@@ -557,17 +664,79 @@ namespace Orbit
                 if (Live(s) && (type=="ready" || type=="settings" || Get(map,"epoch",-1)==s.Epoch)) {
 #if ORBIT_TUN_NATIVE
                     if(type=="failover"&&Get(map,"enabled",false)){
-                        StandbyBeforeCommand("pick");
-#if ORBIT_NATIVE
-                        CancelLineCheck();
-                        CancelLocalDnsCheck();
-#endif
-                        State();
+                        bool reserved=false;
+                        try {
+                            // The legacy three-field enable is a handoff of
+                            // authority only. It has no target to switch to.
+                            // Complete plans also need the monitor generation.
+                            Func<bool> claim=()=>reserved=active==s&&!s.Uncertain&&!exiting&&!ended&&TryMutation(false);
+                            if(map.Count==3){
+                                if(claim())s.Monitor.Handle(raw);
+                            }else s.Monitor.Handle(raw,claim);
+                            if(reserved)BeforeMapChoice();
+                        } finally {
+                            if(reserved){FinishMutation(false);State();}
+                        }
+                        return;
                     }
 #endif
                     s.Monitor.Handle(raw);
                 }
             } catch { Message("无法处理请求，请重试。"); }
+        }
+
+        private void BeforeMapChoice()
+        {
+#if ORBIT_TUN_NATIVE
+            StandbyBeforeCommand("pick");
+#if ORBIT_NATIVE
+            CancelLineCheck();
+            CancelLocalDnsCheck();
+#endif
+#endif
+        }
+        private Action BeginMapChoice(Session s,string previous,CancellationToken token)
+        {
+            if(!TryMutation(false))return null;
+            bool accepted=false;
+            try {
+                if(!Live(s)||s.Uncertain||s.Selected!=previous||token.IsCancellationRequested||
+                   exiting||s.Token.IsCancellationRequested)return null;
+                work="pick";
+                BeforeMapChoice();
+                accepted=true;
+                return delegate { FinishMutation(false);State(); };
+            } finally { if(!accepted)FinishMutation(false); }
+        }
+
+        // Reject stale UI work before disturbing a recovery, probe or guard.
+        // The individual commands keep their own checks at the commit point.
+        private bool CurrentMutation(Map msg,string action)
+        {
+            if(ended||exiting)return false;
+            bool tray=Get(msg,"tray",false),confirmed=Get(msg,"confirmed",false);
+            bool needsEpoch=action=="pick"||action=="mode"||action=="policy"||action=="start"||
+                action=="stop"||action=="takeover"||action=="recover"||action=="restore"||
+                action=="archiveProxy"||action=="retireLocal"||action=="applyProfile";
+            if((msg.ContainsKey("epoch")||needsEpoch&&!tray)&&
+                Get(msg,"epoch",-1)!=Volatile.Read(ref epoch))return false;
+            if(!confirmed&&(action=="takeover"||action=="stop"||action=="recover"||action=="restore"||
+               action=="archiveProxy"||action=="retireLocal"||action=="policy"||action=="applyProfile"))return false;
+            var s=active;
+            if(s!=null&&s.Uncertain&&(action=="mode"||action=="pick"||action=="policy"||
+               action=="takeover"||action=="network"||action=="applyProfile"))return false;
+            if(tray&&(action=="pick"||action=="mode")&&(!Live(s)||s.Epoch!=Get(msg,"epoch",-1)||
+                s.Selected!=S(msg,"previous")||S(msg,"modeAtOpen")!=CurrentMode||TrialPending))return false;
+            if(action=="applyProfile"&&(!Live(s)||S(msg,"previousId")!=s.ProfileId||S(msg,"previous")!=s.Selected))return false;
+            if(action=="mode"&&!PlanOptions.ValidMode(S(msg,"mode")))return false;
+            if(action=="takeover"&&(S(msg,"takeoverKey").Length!=32||s==null||msg.ContainsKey("minutes")||
+                msg.ContainsKey("trial")||msg.ContainsKey("nativeTrialApproval")))return false;
+            if(action=="pick"&&s!=null&&(tray||S(msg,"id")==s.ProfileId)){
+                if(!Live(s)||s.Selected!=S(msg,"previous")||msg.ContainsKey("measuredPick"))return false;
+                int index=Array.IndexOf(s.Nodes.Names,S(msg,"node"));
+                if(index<0||!String.IsNullOrEmpty(s.Nodes.Unavailable[index]))return false;
+            }
+            return true;
         }
 
         internal void HandleMap(Map msg)
@@ -586,13 +755,6 @@ namespace Orbit
             if(TimedHandoff&&TrialBlocks(action,msg)){
                 Result(action,false,FinishTrialFirst,S(msg,"id"),Get(msg,"requestId",0));return;
             }
-#endif
-#if ORBIT_PROXY_WATCH && ORBIT_TUN_NATIVE
-            // A request to release the proxy or replace its record wins over
-            // a pending guard check, even before the command takes the lock.
-            if(Get(msg,"confirmed",false) && (Get(msg,"tray",false)||Get(msg,"epoch",-1)==Volatile.Read(ref epoch)) &&
-                (action=="restore" || action=="recover" ||
-                action=="retireLocal" || action=="stop"))CancelProxyWatch();
 #endif
             if (action=="discard") {
                 DiscardMigration(S(msg,"ticket"));
@@ -614,16 +776,17 @@ namespace Orbit
                 return;
             }
             if (action=="") return;
-#if ORBIT_TUN_NATIVE
-            // Manual action wins over any in-flight standby probe.
-            StandbyBeforeCommand(action);
-#if ORBIT_NATIVE
-            CancelLineCheck();
-            CancelLocalDnsCheck();
+            if(!CurrentMutation(msg,action)){
+                Result(action,false,"内核或线路状态已变化，请重新确认。",S(msg,"id"),Get(msg,"requestId",0));
+                return;
+            }
+#if ORBIT_PROXY_WATCH && ORBIT_TUN_NATIVE
+            // Honored even during other work, but only after generation and consent checks.
+            if(action=="restore"||action=="recover"||action=="retireLocal"||action=="stop")CancelProxyWatch();
 #endif
-#endif
-            if (Interlocked.CompareExchange(ref busy,1,0)!=0) {
-                if (action=="restore" && work!="tun" && !test && Get(msg,"confirmed",false) && lease!=null) {
+            if(!TryMutation(action=="pick"||action=="mode"||action=="refreshProfile")) {
+                if(action=="restore"||action=="stop"||action=="recover")CancelWaitingChoice(msg);
+                if (action=="restore" && work!="tun" && !test && lease!=null && CurrentMutation(msg,action)) {
                     Task.Run(delegate {
                         try {
                             bool retired;
@@ -636,6 +799,9 @@ namespace Orbit
                                 retired=lease.LocalRetired;
                                 RestoreActiveLease(msg); touchedProxy=false;
                             }
+#if ORBIT_TUN_NATIVE
+                            StandbyBeforeCommand(action);
+#endif
                             Result(action,true,retired?"已关闭 Windows 手动代理，旧地址和例外仍保留。":"已恢复之前的系统代理设置。","");
                         } catch(Exception e) { Result(action,false,Safe(e),""); }
                         finally { proxy=lease.Status; State(); }
@@ -645,15 +811,34 @@ namespace Orbit
                 Result(action,false,"正在处理上一个操作，请稍后再试。",S(msg,"id"),Get(msg,"requestId",0));
                 return;
             }
-            if(action=="scanVerge" || action=="previewVerge" || action=="saveVerge" || action=="repairRules" ||
-               (action=="importOrbit4" && msg.Count==4)) StampMigration(msg);
-            work=action;
-            // Register synchronously before the worker is queued, so an
-            // immediate Escape cannot race ahead of the request.
-            if((action=="takeover"||action=="trialStart")&&Get(msg,"requestId",0)>0)
-                Volatile.Write(ref handoff,new HandoffAttempt(Get(msg,"epoch",-1),Get(msg,"requestId",0)));
-            InterruptNetworkRecovery();
-            Task.Run(()=>Command(msg, action, false));
+            bool queued=false;
+            try {
+                if(!CurrentMutation(msg,action)){
+                    Result(action,false,"内核或线路状态已变化，请重新确认。",S(msg,"id"),Get(msg,"requestId",0));
+                    return;
+                }
+                work=action;
+#if ORBIT_TUN_NATIVE
+                // Only admitted work may interrupt the existing recovery grant.
+                // A pick also has an in-lock check of the actual selector.
+                if(action!="pick")StandbyBeforeCommand(action);
+#if ORBIT_NATIVE
+                CancelLineCheck();
+                CancelLocalDnsCheck();
+#endif
+#endif
+                if(action=="scanVerge" || action=="previewVerge" || action=="saveVerge" || action=="repairRules" ||
+                   (action=="importOrbit4" && msg.Count==4)) StampMigration(msg);
+                // Register synchronously before the worker is queued so an
+                // immediate Escape cannot race ahead of the request.
+                if((action=="takeover"||action=="trialStart")&&Get(msg,"requestId",0)>0)
+                    Volatile.Write(ref handoff,new HandoffAttempt(Get(msg,"epoch",-1),Get(msg,"requestId",0)));
+                InterruptNetworkRecovery();
+                Task.Run(()=>Command(msg,action,false));
+                queued=true;
+            } finally {
+                if(!queued)FinishMutation(false);
+            }
         }
 
         private OrbitProfile Need(string id)
@@ -844,6 +1029,9 @@ namespace Orbit
                         s==null || !Live(s) || s.Uncertain || s.ProfileId!=id || s.Epoch!=expected ||
                         proxy!="owned" || !touchedProxy || S(msg,"ticket").Length!=32)
                         throw new FormatException("请在当前星轨窗口重新确认退出方式。");
+#if ORBIT_NATIVE && ORBIT_TUN_NATIVE
+                    var renewRecovery=PrepareRetirement7824(s);
+#endif
                     lock(changes) {
                         life.ThrowIfCancellationRequested();
                         if(exiting || ended || !Live(s) || s.Uncertain || s.Epoch!=epoch || !touchedProxy ||
@@ -852,6 +1040,15 @@ namespace Orbit
                         GuardTunForProxy();
                         if(TunAdapters.Inspect(null,false).Conflict)
                             throw new FormatException("请先核对当前活动的虚拟网卡。");
+#if ORBIT_NATIVE && ORBIT_TUN_NATIVE && ORBIT_PROXY_WATCH
+                        int guardRevision=Volatile.Read(ref watchCancelled);
+                        Func<int> witness=null;
+                        if(msg.ContainsKey("watchClashExit")){
+                            witness=ConsumeProxyApproval(msg,"retireLocal").ExitWitness;
+                            if(witness==null||witness()!=0||!CanOfferClashGuard(s))
+                                throw new FormatException("请先保持原来的 Clash Verge 运行，再确认退出保护。");
+                        }
+#endif
                         lease.RetireLocal(S(msg,"ticket"),true);
                         proxy=lease.Status;
                         if(!lease.LocalRetired || proxy!="owned")
@@ -860,8 +1057,14 @@ namespace Orbit
                         proxyTrial=null;
 #endif
                         result="星轨继续转发。本次接管结束时将关闭 Windows 手动代理，保留旧地址和例外。";
+#if ORBIT_NATIVE && ORBIT_TUN_NATIVE && ORBIT_PROXY_WATCH
+                        if(witness!=null)result=GuardClashExit(s,witness,guardRevision)?
+                            "退出保护已开启，请在 3 分钟内正常退出 Clash Verge。":
+                            "已保存退出设置，未开启退出保护。请暂时保留 Clash Verge。";
+#endif
                     }
 #if ORBIT_NATIVE && ORBIT_TUN_NATIVE
+                    if(renewRecovery!=null)renewRecovery();
                 } else if (TrialOp(action)) {
                     result=await TrialCommand(s,msg,action,auto,tray).ConfigureAwait(false);
 #endif
@@ -875,8 +1078,17 @@ namespace Orbit
 #if ORBIT_NATIVE && ORBIT_TUN_NATIVE
                     if(!touchedProxy)proxyTrial=null;
 #endif
-                    await TakeoverChecked(s,S(msg,"lease"),expected,S(msg,"mode"),
-                        S(msg,"previous"),false,false,null,Volatile.Read(ref handoff),reviewed,null,msg).ConfigureAwait(false);
+                    try{
+                        await TakeoverChecked(s,S(msg,"lease"),expected,S(msg,"mode"),
+                            S(msg,"previous"),false,false,null,Volatile.Read(ref handoff),reviewed,null,msg).ConfigureAwait(false);
+                    }finally{
+#if ORBIT_NATIVE && ORBIT_TUN_NATIVE
+                        FinishExit7821(msg);
+#endif
+                    }
+#if ORBIT_TUN_NATIVE
+                    ConfirmRecoveryOwnership7820(s);
+#endif
                     result="已接管当前 Windows 用户的 HTTP 和 HTTPS 系统代理。";
                 } else if (action=="restore" || action=="recover") {
                     if (test || lease==null || !confirmed) throw new FormatException("请在正式窗口确认系统代理操作。");
@@ -1083,7 +1295,7 @@ namespace Orbit
                             if(measured&&(tray||auto||s!=null||Get(msg,"requestId",0)<1||
                                 Revision(msg)!=Need(id).Revision||!(msg["measuredPick"] is bool)||!(bool)msg["measuredPick"]))
                                 throw new FormatException("配置已变化，请重新选择启动线路。");
-                            result=await Pick(s,id,S(msg,"previous"),S(msg,"node")).ConfigureAwait(false);
+                            result=await Pick(s,id,S(msg,"previous"),S(msg,"node"),true).ConfigureAwait(false);
                             if(measured)linkRevision=Need(id).Revision;
                             break;
                         case "policy":
@@ -1155,9 +1367,8 @@ namespace Orbit
                     var attempt=Interlocked.Exchange(ref handoff,null);
                     if(attempt!=null)attempt.Dispose();
                 }
-                if (lease!=null && !ended) proxy=lease.Status;
-                work="";
-                Interlocked.Exchange(ref busy,0);
+                try { if (lease!=null && !ended) proxy=lease.Status; }
+                finally { FinishMutation(ok); }
                 if (!ended) {
                     State();
                     if (!auto || !ok) Result(action,ok,result,id,Get(msg,"requestId",0),invalidItems,linkRevision);
@@ -1177,6 +1388,12 @@ namespace Orbit
 #endif
         {
             VerifyBinary();
+#if ORBIT_APPS_7829
+            // Refuse the candidate before it can replace a working session or own
+            // the proxy if a protected app policy cannot be authenticated.
+            if(apps29!=null&&apps29.Snapshot==null)
+                throw new FormatException("无法核对本机应用分流设置，已停止启动。请检查数据目录或恢复应用设置备份。");
+#endif
             var opening=life;
 #if ORBIT_TUN_NATIVE
             if(transfer!=null)opening=transfer.Token;
@@ -1219,6 +1436,9 @@ namespace Orbit
                     Selected=list.Initial,Recent=list.Groups.ContainsKey(list.Initial)?new string[0]:new[]{list.Initial},Port=cfg.Mixed,Applied=pref.Copy(),
                     Choices=p.Choices,Automatic=automatic,
                     Api=new EngineApi(cfg.Controller,cfg.Secret,engine.Channel(),list.GroupNames,engine.MapRouteKey)};
+#if ORBIT_APPS_7829
+                engine.Apps29=apps29;
+#endif
                 s.RuleLine=RoutingRules.IndexLines(s.Applied.Rules);
                 UpdatePinned(s);
                 s.Token=s.End.Token;
@@ -1233,6 +1453,7 @@ namespace Orbit
                 var source=new ClashService(cfg.Controller,cfg.Secret,()=>Live(s),s.Route,node=>Remember(s,node),()=>CheckActual(s),s.Native.Channel());
                 if (s.Automatic) source.TrackGroups(list.GroupNames,observed=>ObserveGroups(s,observed));
                 s.Monitor=new OrbitController(o=> { lock(events) { if (Live(s)) publish(o); } },source,test,s.Epoch);
+                s.Monitor.BeginManualChoice=(previousNode,token)=>BeginMapChoice(s,previousNode,token);
                 s.Usage=new NativeUsage(Now());
                 s.Monitor.Meter=(down,up,hidden)=>{
                     var volumes=s.Usage.Record(Now(),engine.Downloaded,engine.Uploaded,hidden);
@@ -1351,7 +1572,7 @@ namespace Orbit
             });
         }
 
-        private async Task<string> Pick(Session s,string id,string previous,string node)
+        private async Task<string> Pick(Session s,string id,string previous,string node,bool manual=false)
         {
             if (s==null || s.ProfileId!=id) {
                 lock(cards) {
@@ -1376,6 +1597,11 @@ namespace Orbit
                 string group=mode=="rule"?"ORBIT":"GLOBAL";
                 if (mode!="direct" && await s.Api.CurrentAsync(group,s.Token).ConfigureAwait(false)!=previous)
                     throw new FormatException("内核选择已变化，请刷新确认。");
+                if(!Live(s)||s.Uncertain||s.Selected!=previous||s.Token.IsCancellationRequested||exiting)
+                    throw new FormatException("当前节点已变化，请重新确认。");
+#if ORBIT_TUN_NATIVE
+                if(manual)StandbyBeforeCommand("pick");
+#endif
                 await s.Api.SelectAsync(group,node,s.Token).ConfigureAwait(false);
                 Remember(s,node);
                 s.Monitor.RouteChanged();
@@ -1548,7 +1774,7 @@ namespace Orbit
             return next>0 && now>=next;
         }
         // Keep the home screen and the manual recheck in step with a user
-        // switching clients. Never run the 15 s guard, restore settings or
+        // switching clients. Never run the guard, restore settings or
         // start a takeover from this path. A guard must observe drift first.
         private bool ObserveProxySwitch(bool heartbeat=true)
         {
@@ -1557,7 +1783,8 @@ namespace Orbit
             try {
                 if (ended || exiting || Volatile.Read(ref busy)!=0) return false;
 #if ORBIT_PROXY_WATCH && ORBIT_TUN_NATIVE
-                if (Volatile.Read(ref proxyGuard)!=null) return false;
+                var watching=Volatile.Read(ref proxyGuard);
+                if(watching!=null&&watching.Outcome==null)return false;
 #endif
 #if ORBIT_NATIVE && ORBIT_TUN_NATIVE
                 if (TimedHandoff) return false;
@@ -1602,6 +1829,9 @@ namespace Orbit
             try {
                 var s=active;
                 if (s!=null && !Live(s)) {
+#if ORBIT_PRIVACY_HOST && ORBIT_NATIVE && ORBIT_TUN_NATIVE
+                    if(s==active&&!s.Token.IsCancellationRequested)Connection7815("cmCore");
+#endif
                     ShutdownSession(s,true);
                     State();
                     Message("星轨内核意外退出，已停止本次会话。");
@@ -1612,6 +1842,15 @@ namespace Orbit
                 if (s!=null && s.Uncertain && !exiting) CheckActual(s);
                 if(s!=null && Live(s) && !exiting && !test)CheckWorkers(s);
                 long now=Now();
+#if ORBIT_PRIVACY_HOST && ORBIT_NATIVE && ORBIT_TUN_NATIVE
+                if(!test&&!exiting&&s!=null&&s==active&&Live(s)&&s.Native!=null){
+                    int signal=s.Native.Trace.RecentProxyDials7815(now);
+                    if(signal!=0&&s.DialTrouble7815!=(signal<0)&&s==active&&!s.Token.IsCancellationRequested){
+                        s.DialTrouble7815=signal<0;
+                        Connection7815(signal<0?"cmFailures":"cmOpened");
+                    }
+                }
+#endif
                 ExpireMigration(now);
                 lock(cards) {
                     if (draft!=null && now>=draftExpiry) { draft=null; draftInfo=null; }
@@ -1628,9 +1867,15 @@ namespace Orbit
                 lastChecked=now;
                 if (lease!=null) {
 #if ORBIT_PROXY_WATCH && ORBIT_TUN_NATIVE
-                    CheckProxyWatch(s);
-#endif
+                    if(!CheckProxyWatch(s))return;
+                    // The permit just examined the same live lease. A second
+                    // Status read could revoke it between the notification
+                    // and the worker checking the disabled switch.
+                    var guard=Volatile.Read(ref proxyGuard);
+                    var current=guard!=null&&guard.Owner==s&&guard.Outcome==null?proxy:lease.Status;
+#else
                     var current=lease.Status;
+#endif
                     if (proxy!=current || current=="conflict") {
                         lock(changes) {
                             if (ended || exiting) return;
@@ -1661,7 +1906,7 @@ namespace Orbit
                 }
                 if(Interlocked.Exchange(ref deferredUpdates,waiting)!=waiting)State();
                 if(pauseDownload)return;
-                if (due!=null && Interlocked.CompareExchange(ref busy,1,0)==0) {
+                if (due!=null && TryMutation(true)) {
                     bool queued=false;
                     try {
                         string id=due.Id;
@@ -1674,7 +1919,7 @@ namespace Orbit
                         Task.Run(()=>Command(new Map {{"id",id}},"refreshProfile",true));
                         queued=true;
                     } finally {
-                        if(!queued) { work="";Interlocked.Exchange(ref busy,0); }
+                        if(!queued) FinishMutation(false);
                     }
                 }
             } catch { }
@@ -1699,6 +1944,9 @@ namespace Orbit
                 try { ShutdownSession(active,true); }
                 finally {
                     core.Dispose();
+#if ORBIT_APPS_7829
+                    if(apps29!=null)apps29.Dispose();
+#endif
                     if (store!=null) store.Dispose();
                 }
             }

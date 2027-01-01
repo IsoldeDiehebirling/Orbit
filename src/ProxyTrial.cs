@@ -112,6 +112,13 @@ namespace Orbit
 
         internal static TrialListener Inspect(int port,int family,out string failure)
         {
+            bool vacant;
+            return Inspect(port,family,out failure,out vacant);
+        }
+
+        internal static TrialListener Inspect(int port,int family,out string failure,out bool vacant)
+        {
+            vacant=false;
             failure="原代理地址或端口无效，请检查 Windows 系统代理设置。";
             if(port<1||port>65535||(family!=4&&family!=6))return null;
             string changed="原代理端口 "+port+" 的监听进程已变化，请重新检查。";
@@ -119,7 +126,7 @@ namespace Orbit
                 failure="无法核实原代理端口 "+port+" 的唯一监听进程，请检查端口占用。";
                 int owner=Owner(port,family);
                 if(owner<0)return null;
-                if(owner==0){failure="原代理端口 "+port+" 没有程序监听，请先启动原代理。";return null;}
+                if(owner==0){vacant=true;failure="原代理端口 "+port+" 没有程序监听，请先启动原代理。";return null;}
                 using(var self=Process.GetCurrentProcess()){
                     if(self.Id==owner){failure="原代理端口 "+port+" 已由星轨使用，请检查系统代理。";return null;}
                 }
@@ -159,6 +166,271 @@ namespace Orbit
         internal const string AmbiguousLocal="原代理使用 localhost，无法唯一确定监听地址。请在原客户端明确使用 127.0.0.1 或 [::1] 后重新检查。";
         internal const string ReplacedListener="原代理的监听进程已变化，请重新检查并核对接管信息。";
 
+        // Waiting is a read-only operation, never an authorization to acquire.
+        // Only the reviewed loopback listener and a single desktop Verge in
+        // this login session qualify. A name alone is not a process identity.
+        private static TrialListener VergeWindowProcess()
+        {
+            int session;
+            using(var self=Process.GetCurrentProcess())session=self.SessionId;
+            TrialListener result=null;
+            foreach(string name in new[]{"clash-verge","clash-verge-rev"}){
+                var processes=Process.GetProcessesByName(name);
+                try{
+                    foreach(var process in processes){
+                        if(process.SessionId!=session)continue;
+                        if(result!=null)throw new InvalidOperationException();
+                        result=new TrialListener(process.Id,process.StartTime.ToFileTimeUtc());
+                        if(!result.Valid)throw new InvalidOperationException();
+                    }
+                }finally{foreach(var process in processes)process.Dispose();}
+            }
+            return result;
+        }
+
+        private static bool TcpPortVacant(int port)
+        {
+            // Includes wildcard bindings and the other address family. An
+            // unreadable process table must never be treated as an empty port.
+            var table=System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties();
+            foreach(var endpoint in table.GetActiveTcpListeners())
+                if(endpoint.Port==port)return false;
+            return true;
+        }
+
+        private static bool ProcessGone(int id)
+        {
+            try{using(var process=Process.GetProcessById(id))return false;}
+            catch(ArgumentException){return true;}
+        }
+
+        // -1 invalid, 0 listening, 1 exited, 2 vacant but still shutting down.
+        // Once gone, a returning endpoint or GUI cancels the whole attempt.
+        private static Func<int> WatchVerge(int port,int family,TrialListener original)
+        {
+            var desktop=VergeWindowProcess();
+            if(desktop==null)return null;
+            using(var process=Process.GetProcessById(original.ProcessId))
+                if(IndependenceProbe.Category(process.ProcessName)!="verge")return null;
+            if(!original.Same(TrialListener.Inspect(port,family)))return null;
+            bool desktopGone=false,vacant=false,ownerGone=false;
+            return delegate {
+                var current=VergeWindowProcess();
+                if(current==null)desktopGone=true;
+                else if(desktopGone||!desktop.Same(current))return -1;
+                if(!TcpPortVacant(port)){
+                    if(vacant||!original.Same(TrialListener.Inspect(port,family)))return -1;
+                    return 0;
+                }
+                vacant=true;
+                if(ProcessGone(original.ProcessId))ownerGone=true;
+                else if(ownerGone)return -1;
+                return desktopGone&&ownerGone?1:2;
+            };
+        }
+
+        internal bool CanWaitForClashExit(string key,int orbitPort)
+        {
+            return WaitForClashExit(key,orbitPort)!=null;
+        }
+
+        internal ClashExitWait WaitForClashExit(string key,int orbitPort)
+        {
+#if CLASH_EXIT_INTEGRATED
+            return BeginClashExit(key,orbitPort,ExitTestWitness);
+#else
+            return BeginClashExit(key,orbitPort,WatchVerge);
+#endif
+        }
+
+#if CLASH_EXIT_QA
+        internal
+#else
+        private
+#endif
+        ClashExitWait BeginClashExit(string key,int orbitPort,Func<int,int,TrialListener,Func<int>> watch)
+        {
+            lock(sync){
+                try{
+                    if(String.IsNullOrEmpty(key)||key!=reviewedKey||key!=handoffKey||
+                       reviewedListener==null||!reviewedListener.Valid||orbitPort<1024||orbitPort>65535||
+                       held!=null||owner!=null||lost)return null;
+                    var initial=host.Read();
+                    if(!initial.Matches(initial.Values)||initial.Flags!=initial.UiFlags||
+                       Raw.Flag(initial.Values[Enable])!=1||!SameBlob(handoffState,StateDigest(initial,null)))return null;
+                    int family;
+                    int port=IndependenceProbe.LocalPort(Raw.StringOf(initial.Values[Server]),out family);
+                    if(port<1||port==orbitPort||(family!=4&&family!=6))return null;
+                    var evidence=watch(port,family,reviewedListener);
+                    if(evidence==null||key!=TakeoverKey("external")||key!=reviewedKey)return null;
+                    return new ClashExitWait(this,initial,key,evidence);
+                }catch{return null;}
+            }
+        }
+
+        internal sealed class ClashExitWait
+        {
+            private readonly ProxyLease lease;
+            private readonly Raw[] before;
+            private readonly string originalKey;
+            private readonly Func<int> evidence;
+            private readonly long revision;
+            private long last,issued,stableFrom=-1,publishingFrom=-1;
+            private bool invalid,ready,exited;
+            private string disabledKey;
+            private byte[] disabledState;
+
+            internal ClashExitWait(ProxyLease target,State initial,string key,Func<int> observe)
+            {
+                lease=target;before=initial.Values;originalKey=key;evidence=observe;
+                revision=lease.handoffRevision;
+                issued=last=lease.milliseconds();
+            }
+
+            private bool Timely()
+            {
+                long now=lease.milliseconds();
+                if(now<last||now-issued>=(ready?120000:180000))invalid=true;
+                last=now;
+                return !invalid;
+            }
+
+            private static bool SameOrCleared(Raw original,Raw field)
+            {
+                return Raw.Same(original,field)||Raw.StringOf(field)=="";
+            }
+
+            private State Read(bool polling=false)
+            {
+                if(lease.held!=null||lease.owner!=null||lease.lost)return null;
+                using(lease.vault.Lock(false)){
+                    if(lease.vault.Read()!=null)return null;
+                    var state=lease.host.Read();
+                    if(polling&&state.Safe)return state;
+                    return state.Matches(state.Values)&&state.Flags==state.UiFlags?state:null;
+                }
+            }
+
+            private string Changed(){invalid=true;return "changed";}
+
+            // A display refresh can observe a released port while WinINet
+            // still says external. Preserve the original binding ONLY if
+            // the independent exit witness also sees the port as vacant.
+            internal bool SawVacancy7821(string key)
+            {
+                lock(lease.sync){
+                    if(invalid||ready||key!=originalKey||key!=lease.handoffKey)return false;
+                    try{
+                        if(!Timely())return false;
+                        int outcome=evidence();
+                        if(outcome==1){exited=true;return true;}
+                        if(outcome==2&&!exited)return true;
+                    }catch{}
+                    invalid=true;
+                    return false;
+                }
+            }
+
+            internal string Poll(out string offKey)
+            {
+                lock(lease.sync){
+                    offKey="";
+                    if(invalid||ready)return "changed";
+                    try{
+                        if(!Timely())return "expired";
+                        int outcome=evidence();
+                        if(outcome<0||outcome>2||exited&&outcome!=1)return Changed();
+                        exited=outcome==1;
+                        var state=Read(true);
+                        if(state==null)return Changed();
+                        var values=state.Values;
+                        // A fast registry wake can precede WinINet. Wait only
+                        // for the exact former settings with the switch off
+                        // and the former effective server still visible. No
+                        // off key is issued during this transition.
+                        if(!state.Matches(values)||state.Flags!=state.UiFlags){
+                            if(disabledKey!=null||lease.handoffKey!=originalKey||
+                               !Raw.Same(values[Enable],Raw.Dword(0))||
+                               state.EffectiveServer!=Raw.StringOf(before[Server]))return Changed();
+                            for(int i=0;i<values.Length;i++)
+                                if(i!=Enable&&!Raw.Same(values[i],before[i]))return Changed();
+                            if(publishingFrom<0)publishingFrom=last;
+                            return last-publishingFrom<1000?"waiting":Changed();
+                        }
+                        var digest=StateDigest(state,null);
+                        if(Raw.Flag(values[Enable])==1){
+                            if(publishingFrom>=0||disabledKey!=null||lease.handoffKey!=originalKey||
+                               !SameBlob(lease.handoffState,digest))return Changed();
+                            return "waiting";
+                        }
+                        // Require an explicit, stable disabled state. Only the
+                        // old address and bypass list may have been cleared.
+                        if(!Raw.Same(values[Enable],Raw.Dword(0))||
+                           !Raw.Same(values[Pac],before[Pac])||!Raw.Same(values[Auto],before[Auto])||
+                           !SameOrCleared(before[Server],values[Server])||
+                           !SameOrCleared(before[Bypass],values[Bypass])||
+                           (state.EffectiveServer!=""&&state.EffectiveServer!=Raw.StringOf(before[Server])))
+                            return Changed();
+                        if(disabledKey==null){
+                            disabledKey=lease.TakeoverKey("off");
+                            disabledState=digest;
+                        }
+                        if(String.IsNullOrEmpty(disabledKey)||disabledKey==originalKey||!lease.OnlyReviewChange(revision,digest)||
+                           disabledKey!=lease.handoffKey||!SameBlob(digest,disabledState)||
+                           !SameBlob(digest,lease.handoffState))return Changed();
+                        if(!exited)return "waiting";
+                        if(!Timely())return "expired";
+                        if(stableFrom<0){stableFrom=last;return "waiting";}
+                        if(last-stableFrom<500)return "waiting";
+                        ready=true;issued=last;
+                        if(!Current(disabledKey))return Changed();
+                        offKey=disabledKey;
+                        return "ready";
+                    }catch{return Changed();}
+                }
+            }
+
+            // This check also runs at the final write boundary. The existing
+            // checked acquisition has consumed the key and sealed its recovery
+            // journal there, so do not demand an empty vault or mint a new key.
+            internal bool ExitConfirmed()
+            {
+                lock(lease.sync){
+                    if(invalid||!ready)return false;
+                    try{if(Timely()&&evidence()==1&&Timely())return true;}catch{}
+                    invalid=true;
+                    return false;
+                }
+            }
+
+            // A display snapshot cannot extend this window. Never call Current
+            // while committing a request: that would expect an empty journal.
+            internal int RemainingForReview7821(string offKey)
+            {
+                lock(lease.sync){
+                    if(invalid||!ready||offKey!=disabledKey||offKey!=lease.handoffKey||
+                       !SameBlob(disabledState,lease.handoffState)||!Timely())return 0;
+                    return (int)(120000L-(last-issued));
+                }
+            }
+
+            internal bool Current(string offKey)
+            {
+                lock(lease.sync){
+                    if(invalid||!ready)return false;
+                    try{
+                        if(offKey==disabledKey&&offKey==lease.handoffKey&&
+                           SameBlob(disabledState,lease.handoffState)&&ExitConfirmed()){
+                            var state=Read();
+                            if(state!=null&&SameBlob(disabledState,StateDigest(state,null))&&Timely())return true;
+                        }
+                    }catch{}
+                    invalid=true;
+                    return false;
+                }
+            }
+        }
+
         internal bool BindDisplayedListener(ref string key,TrialListener observed,long sequence)
         {
             lock(sync){
@@ -167,8 +439,11 @@ namespace Orbit
                 if(sequence<=displayedSequence||String.IsNullOrEmpty(key)||key!=handoffKey||handoffState==null)return false;
                 displayedSequence=sequence;
                 if(observed!=null&&!observed.Valid)observed=null;
-                if(key==reviewedKey&&(reviewedListener==null?observed!=null:!reviewedListener.Same(observed)))
+                if(key==reviewedKey&&(reviewedListener==null?observed!=null:!reviewedListener.Same(observed))){
+                    ++handoffRevision;
+                    handoffSuccessor=null;
                     key=handoffKey=Guid.NewGuid().ToString("N");
+                }
                 reviewedKey=key;
                 reviewedListener=observed;
                 return true;

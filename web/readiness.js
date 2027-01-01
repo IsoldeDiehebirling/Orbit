@@ -220,7 +220,7 @@ window.OrbitReadiness=(()=>{
     if(pending&&r.requestId===pending){pending=0;error='';if(typeof OrbitMotion!=='undefined')OrbitMotion.change(ui.note)}
     if(pending&&(now>deadline||now<lastRead)){pending=0;error='本机状态有变化，请重新检查'}
     if(confirmKey&&(actionKey(s)!==confirmKey||!canRetry(s)))cancelConfirm();
-    const coherent=!s.uncertain&&!s.pending&&r.generation===n.generation&&Number.isSafeInteger(n.generation);
+    const coherent=!s.uncertain&&!s.pending&&!s.changedProfile&&r.generation===n.generation&&Number.isSafeInteger(n.generation);
     const local=coherent&&!pending&&!error&&r.current===true&&inWindow(r.checkedAt,now,60000);
     const rule=s.mode==='rule',ruleBusy=Number.isSafeInteger(r.ruleTicket)&&r.ruleTicket>0;
     const afterLink=at=>window.PrismDiagnostics?.afterLink?.(at)!==false;
@@ -228,7 +228,10 @@ window.OrbitReadiness=(()=>{
       !['waiting','checking'].includes(n.phase)&&!(n.phase==='paused'&&n.reason==='suspend')&&
       (rule?r.webMode==='rule'&&r.ruleReady===true:s.mode==='global'&&(!r.webMode||r.webMode==='global'));
     const webFailed=scope&&afterLink(r.webFailedAt)&&inWindow(r.webFailedAt,now,600000);
-    const web=scope&&!webFailed&&afterLink(r.webAt)&&inWindow(r.webAt,now,600000);
+    const legacy=!Object.hasOwn(r,'webScope')&&!Object.hasOwn(r,'proxyVerified');
+    const borrowed=window.PrismDiagnostics?.borrowed?.(s)===true;
+    const web=scope&&!r.webFailedAt&&afterLink(r.webAt)&&inWindow(r.webAt,now,600000)&&
+      (legacy||window.PrismDiagnostics?.webProof?.(r,s.mode,s.lease)===true);
     const udp=coherent&&s.mode==='global'&&!t.active&&u.reason==='ready'&&u.generation===n.generation&&inWindow(u.checkedAt,now,600000);
     const report=t.trial;
     const trial=coherent&&s.mode==='global'&&t.trialCurrent===true&&report?.epoch===s.epoch&&report?.requestId>0&&
@@ -238,8 +241,8 @@ window.OrbitReadiness=(()=>{
     const ok=local&&r.summary==='ok'&&web&&!hasIssue&&s.lease==='owned'&&r.listener===true&&r.dnsCount>0;
     const expired=!!r.checkedAt&&!local;
     ui.body.setAttribute('aria-busy',String(!!pending));
-    put(ui.badge,pending?'检查本机中':hasIssue?'有项目需核对':expired?'请重新检查':ok?(rule?'本机正常，目标可达':'本机与 HTTPS 正常'):local?'已检查本机':'等待检查',
-      hasIssue?'warn':ok?'ok':'');
+    put(ui.badge,pending?'检查本机中':hasIssue?'有项目需核对':expired?'请重新检查':ok&&!borrowed?(rule?'本机正常，目标可达':'本机与 HTTPS 正常'):local?'已检查本机':'等待检查',
+      hasIssue?'warn':ok&&!borrowed?'ok':'');
     const item=(key,text,tone)=>put(ui.items[key],text,tone);
     item('lease',name(leases,s.lease,'待核实'),s.lease==='owned'?'ok':s.lease==='off'?'':'warn');
     item('listener',local?(r.listener?'端口 '+s.port:'未响应'):'待核实',local?(r.listener?'ok':'warn'):'');
@@ -260,16 +263,17 @@ window.OrbitReadiness=(()=>{
     ui.refresh.setAttribute('aria-busy',String(!!pending));
     put(ui.refresh,pending?'正在检查…':'重新检查本机');
     ui.refresh.disabled=!usable(s)||!!pending||now>=lastRead&&now-lastRead<900;
-    item('watch',(rule||singleGlobal(s))&&!['attention','waiting'].includes(n.phase)?'仅监测出口':
+    item('watch',borrowed&&n.phase==='restored'?'查看自动恢复':(rule||singleGlobal(s))&&!['attention','waiting'].includes(n.phase)?'仅监测出口':
       n.phase==='restored'&&!web?'等待复核':name(phases,n.phase,'不可用'),n.phase==='attention'?'warn':!rule&&n.phase==='restored'&&web?'ok':'');
-    item('web',ruleBusy?'复核中':webFailed?'未通过 '+clock(r.webFailedAt):web?(rule?'目标可达 ':'通过 ')+clock(r.webAt):
-      r.webAt||r.webFailedAt||r.webExpired?'需复核':'尚未验证',web?'ok':webFailed?'warn':'');
+    item('web',ruleBusy?'复核中':webFailed?'未通过 '+clock(r.webFailedAt):web?(rule||borrowed?'目标可达 ':'通过 ')+clock(r.webAt):
+      r.webAt||r.webFailedAt||r.webExpired?'需复核':'尚未验证',web&&!borrowed?'ok':webFailed?'warn':'');
     function test(key,valid,outcome,busy,expired=false){
       const good=valid&&outcome==='pass',bad=valid&&!good&&Object.hasOwn(values,outcome)&&outcome!=='cancelled';
       item(key,busy?'检测中':valid?name(values,outcome,'未测'):expired?'需复测':'未测',good?'ok':bad?'warn':'');
     }
     for(const k of ['ntp','stun'])test(k,udp,u[k],u.running,u.expired===true);
-    put(ui.detail,rule?'仅检查星轨本机端口按当前规则访问 Cloudflare 的结果。可能直连，无法据此判断固定节点。':
+    put(ui.detail,borrowed?'单站结果无法确认备用线路。'+(rule?'按规则可能直连。':'')+'请在自动恢复中查看三站检查。':
+      rule?'仅检查星轨本机端口按当前规则访问 Cloudflare 的结果。可能直连，无法据此判断固定节点。':
       singleGlobal(s)?'当前线路可手动复核 HTTPS。检查只通过星轨的本机端口访问 Cloudflare，不会修改代理或 DNS。':
       n.phase==='restored'&&!web?'之前的 HTTPS 结果已过期，请重新复核。':n.detail||'UDP 仅检测 Cloudflare NTP 与 Twilio STUN，两个目标独立判定。');
     const why=[];

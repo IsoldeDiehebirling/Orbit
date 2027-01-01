@@ -342,6 +342,7 @@ const OrbitClient = (() => {
       function putOrigin(c){$('launchOrigin').querySelector('span').textContent='起点  ·  '+c.getOrigin()}
     }
     receive(m){
+      if(m.type==='clashExitResult'){this.exitResult(m);return true}
       if(this.standby?.receive(m)||this.processRules?.receive(m))return true;
       if(this.ruleMerge?.receive(m))return true;
       if(this.ruleLink?.receive(m))return true;
@@ -1647,6 +1648,16 @@ const OrbitClient = (() => {
         '停止内核、退出星轨或手动结束接管时，星轨将关闭 Windows 手动代理，保留旧地址和例外列表。\n\n'+
         '仅本次接管有效。Clash Verge 等其他客户端会保留。','保存本次设置','retireLocal',{id:intent.id,ticket:intent.ticket});
       this.callback.localExit=intent;
+      if(this.state.canWatchClashExit===true){
+        const fields=this.callback.fields,box=el('input'),label=el('label','cl-exit-watch');
+        box.type='checkbox';box.id='clWatchClashExit';
+        box.onchange=()=>{
+          if(box.checked)fields.watchClashExit=true;
+          else delete fields.watchClashExit;
+        };
+        label.append(box,el('span','','3 分钟内退出 Clash Verge 时，若代理开关被关闭，尝试恢复一次。期间可能短暂直连或离线。'));
+        $('clQuestion').append(label);
+      }
       OrbitMotion.change($('clConfirm'),7);
     }
     // The summary is display-only. Only the native process can grant a handoff.
@@ -1662,18 +1673,147 @@ const OrbitClient = (() => {
       recheck.onclick=()=>this.refreshHandoff();
       const controls=el('span','cl-handoff-controls');
       controls.append(status,recheck);card.append(route,controls,note);
-      question.replaceChildren(card,help);
-      this.handoff={route,status,note,help,recheck};
+      const waitButton=el('button','cl-wait-exit','准备退出 Clash Verge');
+      waitButton.type='button';waitButton.hidden=true;
+      waitButton.onclick=()=>this.prepareClashExit();
+      question.replaceChildren(card,help,waitButton);
+      this.handoff={route,status,note,help,recheck,waitButton};
       this.refreshHandoff();
+    }
+    prepareClashExit(){
+      const v=this.handoff,s=this.state;
+      if(!v||v.exitId||this.inFlight||s.proxyReview?.canWaitExit!==true||s.lease!=='external'||!this.drawHandoff())return;
+      const requestId=++this.serial;
+      v.exitId=requestId;v.exitPhase='testing';
+      v.exitRoute={port:s.port,profile:s.profileId,original:s.takeoverKey};
+      // If the shell was in the background, both the wake and the snapshot
+      // can be missed. Ask for a fresh snapshot on return, without submitting.
+      v.resume=()=>{
+        if(this.handoff!==v||this.inFlight||v.terminal||!this.dialog.open||
+           document.hidden||v.exitPhase==='testing'||performance.now()<(v.nextRead||0))return;
+        v.nextRead=performance.now()+500;this.send('state');
+      };
+      window.addEventListener('focus',v.resume);
+      document.addEventListener('visibilitychange',v.resume);
+      v.exitTimer=setTimeout(()=>this.exitResult({requestId,phase:'expired'}),240000);
+      this.drawHandoff();
+      this.post({type:'clashExit',action:'prepare',epoch:s.epoch,takeoverKey:s.takeoverKey,requestId});
+    }
+    stopExit(v,phase){
+      clearTimeout(v.exitTimer);clearTimeout(v.retry);
+      v.exitPhase=phase;v.terminal=true;
+    }
+    // Only refresh the displayed state. This path never sends a takeover.
+    refreshExit(v){
+      if(this.handoff!==v||v.terminal||this.inFlight||!this.dialog.open||v.exitPhase!=='syncing')return;
+      v.manual=false;
+      const delays=[350,800,1600,2600];
+      const step=()=>{
+        if(this.handoff!==v||v.terminal||this.inFlight||!this.dialog.open||v.exitPhase!=='syncing')return;
+        if(!delays.length){v.manual=true;this.drawHandoff();return}
+        v.retry=setTimeout(step,delays.shift());
+        this.send('state');
+      };
+      clearTimeout(v.retry);v.retry=setTimeout(step,0);
+    }
+    // Bind replies to one dialog, one off snapshot and one native deadline.
+    rememberExit(v,r){
+      const key=value=>typeof value==='string'&&/^[a-f0-9]{32}$/.test(value);
+      if(!key(r.offKey)||!key(r.exitTicket)||r.offKey===v.exitRoute.original||
+         (v.receipt&&(r.offKey!==v.receipt.offKey||r.exitTicket!==v.receipt.exitTicket))){
+        this.stopExit(v,'changed');return;
+      }
+      const ms=r.remainingMs===undefined?119000:r.remainingMs;
+      if(!Number.isSafeInteger(ms)||ms<=0||ms>120000){this.stopExit(v,'expired');return}
+      const deadline=performance.now()+ms;
+      if(!v.receipt||deadline<v.deadline){
+        clearTimeout(v.exitTimer);v.deadline=deadline;
+        v.exitTimer=setTimeout(()=>this.exitResult({requestId:v.exitId,phase:'expired'}),ms);
+      }
+      v.receipt={offKey:r.offKey,exitTicket:r.exitTicket};
+    }
+    exitResult(m){
+      const v=this.handoff;
+      if(!v||!v.exitId||m.requestId!==v.exitId||!this.dialog.open||this.inFlight||
+         this.callback?.action!=='takeover'||v.terminal)return;
+      if(m.phase==='waiting'){
+        if(v.exitPhase==='testing')v.exitPhase='waiting';
+      }else if(m.phase==='ready'){
+        this.rememberExit(v,m);
+      }else this.stopExit(v,['unavailable','expired','cancelled'].includes(m.phase)?m.phase:'changed');
+      this.drawHandoff();
+    }
+    syncExit(v,s,f){
+      if(v.terminal)return;
+      if(v.receipt&&performance.now()>=v.deadline)return this.stopExit(v,'expired');
+      const off=s.lease==='off',r=s.exitReview,route=v.exitRoute;
+      if(!s.running||s.uncertain||s.tun?.active||s.pending||s.changedProfile||v.failed||
+         s.epoch!==f.epoch||s.mode!==f.mode||s.selected!==f.previous||
+         route.port!==s.port||route.profile!==s.profileId||
+         (!off&&(v.sawOff||s.lease!=='external'||(s.takeoverKey&&s.takeoverKey!==route.original))))
+        return this.stopExit(v,'changed');
+      if(off){
+        v.sawOff=true;
+        if(r&&r.requestId===v.exitId){
+          if(!Number.isSafeInteger(r.remainingMs))return this.stopExit(v,'changed');
+          this.rememberExit(v,r);
+          if(v.terminal)return;
+        }
+        // A partially rendered transition may still contain the external
+        // marker. Only compare markers of successfully reviewed off states.
+        if(s.takeoverKey&&s.proxyReview?.ready===true){
+          if(v.observedKey&&v.observedKey!==s.takeoverKey)return this.stopExit(v,'changed');
+          v.observedKey=s.takeoverKey;
+        }
+      }
+      const receipt=v.receipt;
+      if(receipt&&v.observedKey&&receipt.offKey!==v.observedKey)return this.stopExit(v,'changed');
+      if(off&&receipt&&s.takeoverKey===receipt.offKey&&r?.requestId===v.exitId&&
+         !s.busy&&!s.operation&&s.proxyReview?.ready===true){
+        Object.assign(f,{lease:'off',takeoverKey:receipt.offKey,exitTicket:receipt.exitTicket});
+        clearTimeout(v.retry);v.exitPhase='ready';return;
+      }
+      if((receipt||off)&&v.exitPhase!=='syncing'){
+        v.exitPhase='syncing';this.refreshExit(v);
+      }
+    }
+    drawClashExit(v,ready){
+      const status={
+        testing:'请在星轨窗口确认线路检测。检测通过前，请保持 Clash Verge 运行。',
+        waiting:'星轨线路检测通过。请在 3 分钟内从 Clash Verge 的设置中退出，再回到这里。等待中不会修改系统代理。',
+        syncing:'正在核对 Windows 代理状态和星轨线路。核对完成前不会接管。',
+        ready:'Clash Verge 已退出，Windows 系统代理已关闭。请确认由星轨连接，接管前会复测线路。',
+        changed:'当前设置、线路或原代理状态已变化。星轨没有修改系统代理，请关闭后重新检查。',
+        expired:'等待已超时。请关闭后重新核对系统代理。',
+        unavailable:'星轨线路没有通过检测。请保留当前代理，换一条星轨线路后重试。',
+        cancelled:'已取消检测，星轨没有修改系统代理。关闭后可重新连接。'
+      };
+      const phase=v.exitPhase==='ready'&&!ready?'syncing':v.exitPhase;
+      v.waitButton.hidden=true;v.recheck.hidden=phase!=='syncing'||!v.manual;v.note.hidden=true;
+      v.recheck.onclick=()=>{this.refreshExit(v);this.drawHandoff()};
+      v.status.dataset.stage=phase==='ready'?'ready':['testing','waiting','syncing'].includes(phase)?'pending':'blocked';
+      v.status.textContent=({testing:'正在核对线路',waiting:'等待 Clash Verge 退出',syncing:'正在核对交接',ready:'可以连接星轨',expired:'等待已超时',cancelled:'已取消',unavailable:'线路未通过',changed:'需要重新检查'})[phase];
+      v.help.replaceChildren(el('span','',status[phase]));
+      if(v.terminal&&this.state.lease==='off')v.help.append(el('span','','系统代理已关闭。可从概览重新连接星轨，或打开原代理恢复联网。'));
+      if(phase==='waiting')v.help.append(el('span','','原代理退出到确认连接之间，应用可能短暂离线或直连。'));
+      $('clAccept').disabled=phase!=='ready'||!!this.inFlight;
+      if(!this.inFlight)put('clAccept',phase==='ready'?'连接星轨':'确认接管');
+      return phase==='ready'&&!this.inFlight;
     }
     clearHandoff(){
       if(!this.handoff)return;
+      clearTimeout(this.handoff.exitTimer);clearTimeout(this.handoff.retry);
+      if(this.handoff.resume){
+        window.removeEventListener('focus',this.handoff.resume);
+        document.removeEventListener('visibilitychange',this.handoff.resume);
+      }
+      if(this.handoff.exitId)this.post({type:'clashExit',action:'cancel',requestId:this.handoff.exitId});
       clearTimeout(this.handoff.timer);this.handoff=null;
       delete this.dialog.dataset.handoff;$('clQuestion').replaceChildren();
     }
     refreshHandoff(){
       const v=this.handoff;
-      if(!v||this.inFlight||v.waiting||!this.dialog.open)return;
+      if(!v||this.inFlight||v.waiting||v.exitId||!this.dialog.open)return;
       this.error('');
       v.waiting=true;v.failed=false;
       this.drawHandoff();
@@ -1693,6 +1833,7 @@ const OrbitClient = (() => {
       const source=external?review?.name||'其他代理':'系统代理关闭';
       const port=review?.local&&Number.isInteger(review.port)&&review.port>0&&review.port<=65535?review.port:0;
       const fields=this.callback.fields;
+      if(v.exitId)this.syncExit(v,s,fields);
       const changed=fields.mode!==s.mode||fields.previous!==s.selected||fields.epoch!==s.epoch||
         fields.lease!==s.lease||(!v.waiting&&fields.takeoverKey!==s.takeoverKey);
       if(newState&&v.waiting){
@@ -1712,7 +1853,7 @@ const OrbitClient = (() => {
       };
       const label=external&&port?'本机端口 '+port:external?'外部代理':'未启用手动代理';
       const mode=modes[s.mode]||'当前';
-      const routeKey=JSON.stringify([s.lease,source,label,s.port,mode]);
+      const routeKey=JSON.stringify([s.lease,source,label,s.port,mode,review?.canWaitExit]);
       if(v.routeKey!==routeKey){
         v.routeKey=routeKey;
         v.route.replaceChildren(endpoint('当前',external||s.lease==='off'?source:'设置已变化',external||s.lease==='off'?label:'请重新确认'),
@@ -1720,12 +1861,15 @@ const OrbitClient = (() => {
         const check=s.mode==='global'?'先通过当前线路检查 Cloudflare HTTPS。':
           s.mode==='rule'?'先按当前规则检查 Cloudflare HTTPS，此请求可能直连。':'接管前只检查本机端口。';
         v.help.replaceChildren(
-          el('span','',external?'切换当前用户的 HTTP 和 HTTPS 代理。请保持原代理运行，避免自动改回。':
+          el('span','',external?(review?.canWaitExit?'稍后要关闭 Clash Verge，请先选下方「准备退出」。直接接管时请保持原代理运行。':'切换当前用户的 HTTP 和 HTTPS 代理。请保持原代理运行，避免自动改回。'):
             '开启 Windows HTTP 和 HTTPS 代理，无需启动其他代理软件。'),
           el('span','',check+(external?'检查失败会保留原代理。':'检查失败会保留原设置。')),
           el('span','','接管后会再检查端口，失败时尝试恢复。正常停止或退出时，'+
             (external?'星轨会恢复原设置。':'系统代理会恢复为关闭。')));
       }
+      if(v.exitId)return this.drawClashExit(v,ready);
+      v.waitButton.hidden=!(external&&review?.canWaitExit===true);
+      v.waitButton.disabled=!ready||!!this.inFlight;
       const stage=v.waiting?'pending':v.failed?'failed':ready?'ready':'blocked';
       const message={pending:'正在核实本机设置…',failed:'需再次核验',ready:'本机检查通过',blocked:'暂时无法接管'}[stage];
       if(v.status.dataset.stage!==stage){

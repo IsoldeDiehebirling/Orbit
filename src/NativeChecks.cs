@@ -54,8 +54,39 @@ namespace Orbit
         {
             return ProbeHttps(name,cloudflare?AutoTarget:BaseTarget,false,false,ct);
         }
+        // Only recovery decisions require complete headers. A first line
+        // followed by a reset must never authorize a route change.
+        internal static bool RecoveryHeaders7822(byte[] bytes,int end,int code)
+        {
+            if(end<16||end>16384||end>bytes.Length)return false;
+            string headers=Encoding.ASCII.GetString(bytes,0,end);
+            if(!headers.EndsWith("\r\n\r\n",StringComparison.Ordinal))return false;
+            string[] lines=headers.Substring(0,end-4).Split(new[]{"\r\n"},StringSplitOptions.None);
+            if(lines[0].Length<12||lines[0].IndexOfAny(new[]{'\r','\n','\0'})>=0)return false;
+            bool length=false,chunked=false;
+            for(int i=1;i<lines.Length;i++){
+                var line=lines[i];int colon=line.IndexOf(':');
+                if(colon<=0||line.IndexOfAny(new[]{'\r','\n','\0'})>=0)return false;
+                for(int j=0;j<colon;j++){
+                    char c=line[j];
+                    if(!Char.IsLetterOrDigit(c)&&"!#$%&'*+-.^_~|".IndexOf(c)<0)return false;
+                }
+                string key=line.Substring(0,colon);
+                if(key.Equals("Content-Length",StringComparison.OrdinalIgnoreCase)){
+                    long size;
+                    if(length||chunked||!long.TryParse(line.Substring(colon+1).Trim(),NumberStyles.None,
+                       CultureInfo.InvariantCulture,out size)||(code==204&&size!=0))return false;
+                    length=true;
+                }
+                if(key.Equals("Transfer-Encoding",StringComparison.OrdinalIgnoreCase)){
+                    if(chunked||length||code==204)return false;
+                    chunked=true;
+                }
+            }
+            return true;
+        }
         private async Task<ProbeReading> ProbeHttps(string name,string target,bool policy,bool recordSample,
-                                                    CancellationToken ct,bool stalled769=false)
+                                                    CancellationToken ct,bool stalled769=false,bool recovery7822=false)
         {
             // This extra target is private to the fixed-leaf recovery probe.
             // It must not broaden the delay API or automatic policy checks.
@@ -109,11 +140,16 @@ namespace Orbit
                             "\r\nConnection: close\r\nUser-Agent: Orbit/6.0\r\nAccept: */*\r\n\r\n");
                         await tls.WriteAsync(request,0,request.Length,token).ConfigureAwait(false);
                         phase="response";
-                        byte[] buffer=new byte[1024];int used=0;
+                        byte[] buffer=new byte[recovery7822?16384:1024];int used=0,boundary=0;
                         while(used<buffer.Length) {
                             int n=await tls.ReadAsync(buffer,used,buffer.Length-used,token).ConfigureAwait(false);
                             if(n<1)break;
                             used+=n;
+                            if(recovery7822){
+                                for(int i=Math.Max(3,used-n);i<used;i++)
+                                    if(buffer[i]==10&&buffer[i-1]==13&&buffer[i-2]==10&&buffer[i-3]==13){boundary=i+1;break;}
+                                if(boundary==0)continue;
+                            }
                             int end=Array.IndexOf(buffer,(byte)10,0,used);
                             if(end<0)continue;
                             string status=Encoding.ASCII.GetString(buffer,0,end).TrimEnd('\r');
@@ -121,6 +157,7 @@ namespace Orbit
                             string[] fields=status.Split(' ');
                             int code;
                             if(fields.Length>=2&&fields[1].Length==3&&int.TryParse(fields[1],NumberStyles.None,CultureInfo.InvariantCulture,out code)&&code>=100&&code<600){
+                                if(recovery7822&&(!RecoveryHeaders7822(buffer,boundary,code)||code==204&&boundary!=used))break;
                                 observedStatus=code;
                                 phase="status";
                                 if(url.AbsolutePath=="/generate_204"?code==204:code>=200&&code<400)

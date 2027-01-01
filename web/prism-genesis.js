@@ -3,7 +3,7 @@
 // Only the native one-shot foreground ticket can start automatic playback.
 window.OrbitGenesis=(()=>{
   const styles={midnight:'静夜',dawn:'晨曦',aurora:'极光',off:'关闭'};
-  const key='orbit.genesis.style.1',version='7.7.9';
+  const key='orbit.genesis.style.1',version='7.8.31';
   const reduce=matchMedia('(prefers-reduced-motion: reduce)');
   const asset=(style,ext)=>'genesis/'+style+'.'+ext+'?v='+version;
   const get=k=>{try{return localStorage.getItem(k)}catch{return null}};

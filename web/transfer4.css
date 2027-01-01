@@ -207,3 +207,16 @@ body.prism-ready[data-prism-theme] #transferVergeDialog[open]{
   & .tv-review{scroll-margin-block-start:4px}
   @media(max-width:530px){& .tv-jump{min-height:44px}}
 }
+#transferVergeDialog[data-stage="0"] .tv-steps,#transferVergeDialog .tv-quick[hidden]{display:none}
+#transferVergeDialog .tv-daily{display:flex;align-items:flex-start;gap:13px;width:100%;cursor:pointer;border-top:1px solid var(--tv-line);padding-top:15px}
+#transferVergeDialog .tv-daily input{width:18px;height:18px;margin:3px 0 0;flex:none;accent-color:#087afa;cursor:pointer}
+#transferVergeDialog .tv-quick{padding-inline:18px;min-height:41px;border-radius:13px;color:white;background:linear-gradient(153deg,#1086ff,#0062da);font-weight:600;box-shadow:inset 0 1px #ffffff42,0 4px 12px -6px #0064e7af}
+#transferVergeDialog .tv-quick:enabled:hover{filter:brightness(1.08)}
+#transferVergeDialog .tv-quick:disabled{opacity:.53}
+body #transferVergeDialog[open][data-stage="0"] .tv-footer .tv-accept{background:var(--pt-control,var(--surface));box-shadow:none;border-color:var(--tv-line);color:var(--ink)}
+body #transferVergeDialog[open][data-stage="0"] .tv-footer .tv-accept:enabled:hover{background:var(--hover);color:var(--ink)}
+#transferVergeDialog[data-stage="0"] .tv-footer{flex-wrap:wrap;justify-content:flex-end}
+@media(max-width:530px){
+  #transferVergeDialog[data-stage="0"] .tv-footer button{padding-inline:10px;min-height:44px}
+  #transferVergeDialog[data-stage="0"] .tv-footer .tv-back{display:none}
+}

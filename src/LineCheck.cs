@@ -128,7 +128,7 @@ namespace Orbit
             internal EnginePlan Configuration;
             internal readonly List<string> Aliases=new List<string>();
         }
-        internal static Plan Prepare(Request request,Func<string,OrbitProfile> get,PlanOptions settings,CancellationToken ct)
+        internal static Plan Prepare(Request request,Func<string,OrbitProfile> get,PlanOptions settings,CancellationToken ct,int activePort=0)
         {
             // Read only the selected, saved revisions. Do not resolve providers
             // or carry any provider URL, rule target or custom test URL forward.
@@ -165,7 +165,13 @@ namespace Orbit
             clean.Graph=PolicyGraph.Compile(null,names,names,new Dictionary<string,string[]>());
             var listOnly=new NodeList(profile,clean);
             if(listOnly.ReadyCount!=names.Length||!names.SequenceEqual(listOnly.Names))throw new InvalidDataException();
-            plan.Configuration=new EnginePlan(profile,listOnly,plan.Options,true);
+            // A probe opens no listener. Its dial guard must exclude the
+            // running owner's actual port, never an assumed default or a
+            // pending preference. Do not persist or expose that port.
+            var guard=plan.Options.Copy();
+            if(activePort!=0&&(activePort<1024||activePort>65535))throw new InvalidDataException();
+            guard.Port=activePort;
+            plan.Configuration=new EnginePlan(profile,listOnly,guard,true);
             prompt+="\n\n目标站点可见对应的代理出口，连接会使用少量流量。"+
                 "\n\n使用"+(settings.Dns=="cloudflare"?" Cloudflare 加密 DNS":settings.Dns=="alidns"?"阿里加密 DNS":"系统 DNS")+
                 (settings.IPv6?"，允许 IPv6":"，仅使用 IPv4")+"。按需启动临时兼容组件。不会切换线路、接管系统代理或保存测速记录。";

@@ -205,7 +205,15 @@ namespace Orbit
             bool clear=action=="clear";
             if((!clear&&action!="probe")||!LocalDnsAllowed()||ended||exiting)return;
             LocalDnsJob run=null;
-            Action<string> report=code=>SendLocalDnsResult(action,expected,request,code,run);
+            Action<string> report=code=>{
+#if ORBIT_PRIVACY_HOST && ORBIT_NATIVE && ORBIT_TUN_NATIVE
+                if(!clear){
+                    if(code=="ok")Connection7815("cmResolved");
+                    else if(code=="unavailable"||code=="timeout")Connection7815("cmDns");
+                }
+#endif
+                SendLocalDnsResult(action,expected,request,code,run);
+            };
             if(msg.Count!=4){report("invalid");return;}
             if(present==null||confirm==null||!present()){report("window");return;}
             var s=active;

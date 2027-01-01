@@ -40,7 +40,8 @@ async function check(browser,width,height,theme,reducedMotion,full){
    const clock=new Date('2026-12-27T16:40:00+08:00');
    await p.clock.install({time:clock});await p.clock.pauseAt(new Date(clock.getTime()+500));
    const source=read('index.html');
-   const css=Array.from(source.matchAll(/<link rel="stylesheet" href="([\w.-]+\.css)/g),m=>read(m[1])).join('\n');
+   // Inlining CSS must not activate stylesheets disabled with media="not all".
+   const css=Array.from(source.matchAll(/<link\b(?![^>]*\bmedia\s*=\s*["']\s*not\s+all\s*["'])[^>]*\bhref="([\w.-]+\.css)(?:\?[^"]*)?"/gi),m=>read(m[1])).join('\n');
    const icons=source.match(/<svg[^>]+class="symbols"[\s\S]*?<\/svg>/)[0];
    const top=source.match(/<header id="top"[\s\S]*?<\/header>/)[0].replace('class="active"','')
      .replace('id="connectionsNav"','id="connectionsNav" class="active"');

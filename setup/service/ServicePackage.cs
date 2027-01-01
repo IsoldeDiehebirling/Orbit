@@ -15,16 +15,16 @@ using System.Text;
 
 internal static class ServicePackage
 {
-    private const string Version="7.7.9";
+    private const string Version="7.8.31";
     private const string Product="星轨 "+Version+" 按需 TUN 服务 (x64)";
-    private const string Service="Orbit5Tun779";
+    private const string Service="Orbit5Tun7830";
     private const string Folder="Orbit5 Tun Service "+Version;
     // Separate product families and directory names let users retain the
     // previous, hash-bound service when rolling back the desktop client.
-    private const string ShortFolder="ORBT779";
-    private const string ProductCode="{8960EDCC-C566-42EF-938B-59EC5FAF2605}";
-    private const string UpgradeCode="{8CCD6DEA-A64C-40E0-8748-F8AC406E7E67}";
-    private const string ComponentCode="{AAF310A1-5A2D-47D2-B622-95A41131CE90}";
+    private const string ShortFolder="ORBT7830";
+    private const string ProductCode="{0D025C31-FE88-432F-8209-CA47C3DDA0E3}";
+    private const string UpgradeCode="{360A3183-3EF8-4544-ACE3-E43E8181EB33}";
+    private const string ComponentCode="{E5C28C6F-D93C-4477-BAC0-45105BD32D93}";
     private const string Cabinet="orbit.cab";
     private const string FileAcl="O:SYG:SYD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)";
     private const string FolderAcl="O:SYG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)";

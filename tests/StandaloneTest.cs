@@ -471,7 +471,7 @@ namespace Orbit
                     return Get(data,"Mode")==mode && Get(data,"Node")==(mode=="global" ? selected : "");
                 }, "monitor snapshot of selected node", immediate ? 3500 : 22000);
                 Check(Get(data,"Error")=="" && (int)data["MixedPort"]==Port &&
-                    Get(data,"Version").TrimStart('v')=="7.7.9",
+                    Get(data,"Version").TrimStart('v')=="7.8.31",
                     "monitor disagrees with running core");
                 if (mode=="rule") Check(Get(data,"RuleSummary").Contains(selected), "rule targets wrong node");
                 if (mode!="global") return;
@@ -692,11 +692,15 @@ namespace Orbit
                 try{opening.GetAwaiter().GetResult();throw new Failure("canceled preflight continued");}
                 catch(OperationCanceledException){Check(calls==1,"cancellation preempts recovery");}
             }
-            foreach(var line in new[]{"HTTP/1.1 200 OK\r\n","HTTP/1.0 200 \r\nbody"}){
-                using(var plain=new MemoryStream(Encoding.ASCII.GetBytes(line)))
-                    Check(ProxyReadiness.StatusOk(plain,CancellationToken.None).GetAwaiter().GetResult(),"expected HTTP 200");
+            const string dnsExample="Content-Type: application/dns-json\r\n\r\n"+
+                "{\"Status\":0,\"Question\":[{\"name\":\"example.com\",\"type\":1}],"+
+                "\"Answer\":[{\"name\":\"example.com\",\"type\":1,\"data\":\"192.0.2.1\"}]}";
+            foreach(var line in new[]{"HTTP/1.1 200 OK\r\n","HTTP/1.0 200 \r\n"}){
+                using(var plain=new MemoryStream(Encoding.ASCII.GetBytes(line+dnsExample)))
+                    Check(ProxyReadiness.StatusOk(plain,CancellationToken.None).GetAwaiter().GetResult(),"expected HTTP 200 with matching DNS answer");
             }
-            foreach(var line in new[]{"","HTTP/1.1 2000 OK\r\n","HTTP/1.1 200 OK\n","HTTP/1.1 200 OK",
+            foreach(var line in new[]{"","HTTP/1.1 200 OK\r\n","HTTP/1.0 200 \r\nbody",
+                "HTTP/1.1 2000 OK\r\n","HTTP/1.1 200 OK\n","HTTP/1.1 200 OK",
                 "HTTP/1.1 301 Moved\r\nHTTP/1.1 200 OK\r\n","HTTP/1.1 407 Proxy Authentication Required\r\n",
                 "HTTP/1.1 204 No Content\r\n","HTTP/1.1 200 OK\rX\r\n","HTTP/1.1 200 "+new string('x',1100)+"\r\n"}){
                 using(var plain=new MemoryStream(Encoding.ASCII.GetBytes(line)))
@@ -740,7 +744,7 @@ namespace Orbit
             phase = "ready";
             using (var ui = new Browser(root)) {
                 Check(!(bool)ui.State["running"] && ui.Profiles.Length==0, "unexpected initial configuration");
-                Check((bool)ui.State["testing"] && Get(ui.State,"version")=="7.7.9", "wrong test environment");
+                Check((bool)ui.State["testing"] && Get(ui.State,"version")=="7.8.31", "wrong test environment");
                 phase = "legacy migration unavailable in isolated clients";
                 Check(Object.Equals(ui.State["canImportOrbit4"],false),"test client offered a real user library");
                 ui.Run("importOrbit4",false,"confirmed",false);

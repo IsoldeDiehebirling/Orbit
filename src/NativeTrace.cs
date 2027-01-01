@@ -15,6 +15,7 @@ namespace Orbit
         {
             internal long Time,Opened,DefaultRevision,Generation76;
             internal string Kind,Network,Protocol,Rule;
+            internal bool Cancelled7815;
             internal int Duration,Count,Selector76;
         }
         private readonly Item[] journal=new Item[128];
@@ -35,6 +36,7 @@ namespace Orbit
             internal long Generation76=-1;
             internal long DialAt769,DialTicks769;
             internal bool Faulted769;
+            internal bool WaitForResponse7822=false;
             internal int Elapsed{get{return (int)Math.Max(0,Math.Min(3600000,1000.0*(Stopwatch.GetTimestamp()-start)/Stopwatch.Frequency));}}
         }
         internal bool HasPending769
@@ -166,6 +168,10 @@ namespace Orbit
         {
             if(error==null)return "open";
             for(int n=0;error!=null&&n<5;n++,error=error.InnerException){
+#if ORBIT_APPS_7829
+                var exitFailure=error as AppExit29.Failure;
+                if(exitFailure!=null)return exitFailure.Category;
+#endif
                 if(error is UnauthorizedAccessException)return "reject";
                 if(error is NotSupportedException)return "unsupported";
                 if(error is TimeoutException||error is OperationCanceledException)return "timeout";
@@ -228,11 +234,12 @@ namespace Orbit
                         journal[last].Duration=duration;
                         journal[last].Time=now;
                         journal[last].Count++;
+                        journal[last].Cancelled7815|=error is OperationCanceledException;
                         return;
                     }
                 }
                 journal[cursor]=new Item{DefaultRevision=probe.DefaultRevision,Selector76=probe.Selector76,
-                    Generation76=probe.Generation76,Kind=kind,Network=network,Protocol=p,Rule=r,Count=1,Opened=now,Time=now,Duration=duration};
+                    Generation76=probe.Generation76,Kind=kind,Network=network,Protocol=p,Rule=r,Cancelled7815=error is OperationCanceledException,Count=1,Opened=now,Time=now,Duration=duration};
                 cursor=(cursor+1)%128;
                 if(total<128)total++;
             }
@@ -313,6 +320,25 @@ namespace Orbit
                 return total==journal.Length&&journal[cursor].Time>=since;
             }
         }
+        // Read existing anonymous results only. A successful proxy dial is
+        // not proof that a page loaded. Neither outcome can change a route.
+        internal int RecentProxyDials7815(long now)
+        {
+            lock(journal){
+                int failures=0;
+                for(int i=0;i<total;i++){
+                    var r=journal[(cursor+127-i)%128];
+                    if(r.Time>now||now-r.Time>60000)break;
+                    if(r.Network!="tcp"||r.Protocol=="direct"||String.IsNullOrEmpty(r.Protocol))continue;
+                    if(r.Cancelled7815)break;
+                    if(r.Kind=="open")return failures==0?1:0;
+                    if(r.Kind!="timeout"&&r.Kind!="unreachable"&&r.Kind!="failed")break;
+                    if(++failures>=2)return -1;
+                }
+                return 0;
+            }
+        }
+
         internal object[] Snapshot()
         {
             lock(journal){

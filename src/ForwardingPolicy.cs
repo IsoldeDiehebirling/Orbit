@@ -81,6 +81,14 @@ namespace Orbit
             }
         }
         internal bool Accepting {get{return !stop.IsCancellationRequested && !failed && Volatile.Read(ref closed)==0;}}
+        // Accepting includes the restart window. A completed HTTPS check
+        // belongs only to the child process that actually served it.
+        internal object LiveWorker {
+            get{
+                var worker=current;
+                return Accepting&&worker!=null&&worker.Alive&&worker==current?worker:null;
+            }
+        }
         internal string Status {get{return !Accepting?"转发组件已停止，请重新连接。":
             current.Alive?"":"正在恢复转发组件。";}}
 

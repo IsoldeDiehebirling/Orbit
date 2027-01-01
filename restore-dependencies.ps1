@@ -1,6 +1,6 @@
 #requires -Version 7.2
 [CmdletBinding()]
-param()
+param([switch]$WithRecovery)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'dependencies.ps1')
 
@@ -48,4 +48,12 @@ $inputs = Get-OrbitExternalInputs
 foreach ($relativePath in $inputs.Keys) {
     Save-OrbitInput $relativePath $inputs[$relativePath]
     Write-Host "Verified $relativePath"
+}
+
+if ($WithRecovery) {
+    Save-OrbitInput 'build/recovery-1.19.26.zip' @{
+        Uri = 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.26/mihomo-windows-amd64-v2-v1.19.26.zip'
+        Digest = '4C454CFFACED327EA48A27DE9F157A325840B53493EA3510CD4624E59C9C74E4'
+    }
+    Write-Host 'Verified the optional recovery archive'
 }

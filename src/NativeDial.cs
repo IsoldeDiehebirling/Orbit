@@ -544,6 +544,13 @@ namespace Orbit
             }
         }
 
+        // The handoff check uses the same bounded HTTP framing as binary DoH.
+        // Its JSON answer is never inserted into the resolver's cache.
+        internal static Task<byte[]> ReadDnsJson(Stream source,CancellationToken ct)
+        {
+            return new Response(source,ct).Body(true);
+        }
+
         private sealed class Response
         {
             private const int MaxBody=65535;
@@ -602,9 +609,12 @@ namespace Orbit
                 return n;
             }
 
-            internal async Task<byte[]> Body()
+            internal async Task<byte[]> Body(bool json=false)
             {
-                var status=(await Line().ConfigureAwait(false)).Split(new[]{' '},3);
+                var first=await Line().ConfigureAwait(false);
+                if (json && (first.Length>1022 || first.IndexOf('\t')>=0)) throw BadDns();
+                var status=first.Split(new[]{' '},3);
+                if (json && status.Length!=3) throw BadDns();
                 if (status.Length<2 || status[1]!="200" ||
                     (status[0]!="HTTP/1.1" && status[0]!="HTTP/1.0")) throw BadDns();
                 int length=-1;
@@ -619,7 +629,11 @@ namespace Orbit
                     if (!seen.Add(key) && (key=="content-type" || key=="transfer-encoding" ||
                         key=="content-length" || key=="content-encoding" || key=="age")) throw BadDns();
                     switch (key) {
-                        case "content-type": content=value.Split(';')[0].Trim()=="application/dns-message"; break;
+                        case "content-type":
+                            string media=value.Split(';')[0].Trim();
+                            content=json ? media=="application/dns-json" || media=="application/json"
+                                         : media=="application/dns-message";
+                            break;
                         case "content-encoding": if (value!="identity") throw BadDns(); break;
                         case "content-length": length=Number(value); break;
                         case "transfer-encoding":
@@ -636,7 +650,8 @@ namespace Orbit
                             break;
                     }
                 }
-                if (!content || length>MaxBody || (chunked && length>=0)) throw BadDns();
+                int limit=json?16384:MaxBody;
+                if (!content || length>limit || (chunked && length>=0)) throw BadDns();
                 using (var dst=new MemoryStream()) {
                     if (chunked) {
                         while (true) {
@@ -648,17 +663,19 @@ namespace Orbit
                                 while ((await Line().ConfigureAwait(false)).Length!=0) { }
                                 break;
                             }
+                            if (size>limit-dst.Length) throw BadDns();
                             await Take(dst,size).ConfigureAwait(false);
                             if ((await Line().ConfigureAwait(false)).Length!=0) throw BadDns();
                         }
                     } else if (length>=0) await Take(dst,length).ConfigureAwait(false);
                     else {
                         do {
-                            if (dst.Length+end-start>MaxBody) throw BadDns();
+                            if (dst.Length+end-start>limit) throw BadDns();
                             dst.Write(buffer,start,end-start);
                             start=end;
                         } while (await Fill().ConfigureAwait(false));
                     }
+                    if (json && start!=end) throw BadDns();
                     return dst.ToArray();
                 }
             }

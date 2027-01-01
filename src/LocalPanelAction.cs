@@ -192,7 +192,8 @@ namespace Orbit
         }
         private async Task<int> CommitPanelAction(Session s,LocalDashboard panel,NativeEngine.PanelPermit op,CancellationToken token)
         {
-            if(panel==null||Interlocked.CompareExchange(ref busy,1,0)!=0)return 409;
+            if(panel==null||!TryMutation(true))return 409;
+            bool committed=false;
             work="panelAction";
             try{
                 if(!s.Route.Wait(0,token))return 409;
@@ -210,9 +211,10 @@ namespace Orbit
                         }
                     }
                     Message(op.Target!=null?"本机面板已选择全局节点，现已回到只读。":"本机面板已关闭一条连接，现已回到只读。");
+                    committed=true;
                     return 204;
                 }finally{s.Route.Release();}
-            }finally{work="";Interlocked.Exchange(ref busy,0);}
+            }finally{FinishMutation(committed);}
         }
     }
 }

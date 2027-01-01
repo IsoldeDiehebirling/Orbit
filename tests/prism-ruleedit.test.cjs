@@ -12,7 +12,7 @@ const scripts=['prism-icons.js','rule-merge.js','rule-link.js','process-rules.js
 async function setup(browser){
   const template=read('index.html').replace(/<meta [^>]*Content-Security-Policy[^>]*>/gi,'')
     .replace(/<script[^>]*>[\s\S]*?<\/script>/g,'')
-    .replace(/<link[^>]*href="([\w.-]+\.css)[^"]*"[^>]*>/g,(_,file)=>'<style>'+read(file)+'</style>')
+    .replace(/<link[^>]*href="([\w.-]+\.css)[^"]*"[^>]*>/g,(link,file)=>'<style'+(link.match(/\smedia\s*=\s*(?:"[^"]*"|'[^']*')/i)?.[0]||'')+'>'+read(file)+'</style>')
     .replace(/<link[^>]*>/g,'');
   const p=await browser.newPage({offline:true,viewport:{width:1120,height:700},locale:'zh-CN',reducedMotion:'reduce'});
   p.setDefaultTimeout(4000);

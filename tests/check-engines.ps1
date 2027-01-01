@@ -4,7 +4,7 @@ param([string]$AppDir,[string]$TestRoot,[string]$MihomoPath)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 if(!$AppDir){$AppDir=Join-Path $root 'build\bin5'}
-if((Get-Item "$AppDir\Orbit5.exe").VersionInfo.FileVersion -ne '7.7.9.0'){throw 'Build Orbit 7.7.9 first'}
+if((Get-Item "$AppDir\Orbit5.exe").VersionInfo.FileVersion -ne '7.8.31.0'){throw 'Build Orbit 7.8.31 first'}
 if(!$TestRoot){$TestRoot=Join-Path $root 'build\dualQA'}
 $bin=Join-Path $TestRoot ('check-'+[guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($bin)

@@ -3,7 +3,7 @@
 const {launch,open,shot,click,assert}=require('./prism-host.cjs');
 let checks=0;
 const ok=(a,msg)=>{assert.ok(a,msg);checks++},eq=(a,b,msg)=>{assert.deepEqual(a,b,msg);checks++};
-const base={current:'7.7.9',phase:'available',version:'7.7.10',title:'本次更新',bytes:47860213,official:'https://example.invalid/stable/latest.json',
+const base={current:'7.8.31',phase:'available',version:'7.8.32',title:'本次更新',bytes:47860213,official:'https://example.invalid/stable/latest.json',
   notes:['优化地球旋转时的流畅度','切换线路时保留当前搜索结果','修复深色外观下部分文字对比度偏低的问题'],
   received:0,published:'2026-12-30T09:05:00Z',lastChecked:'2026-12-30 17:06',url:'',offer:false,message:''};
 const send=(p,m)=>p.evaluate(m=>window.qa.send(m),m);
@@ -114,10 +114,10 @@ const fit=async p=>{
    await press(d,'later');await none(d);eq(d.errors,[]);await d.close();
    const u=await open(b,{freeze:true,write:true,width:760,height:510});
    await win(u,{});await tick(u);
-   const jump={current:'6.9.10',version:'7.7.9',offer:true,offerDay:'2030-01-01',title:'星轨 7.7.9 · 澄境'};
+   const jump={current:'6.9.10',version:'7.8.31',offer:true,offerDay:'2030-01-01',title:'星轨 7.8.31 · 澄境'};
    await update(u,jump);await show(u);await fit(u);
    const detail=u.locator('.pm-up-detail'),hint=u.locator('.pm-up-message');
-   ok((await detail.innerText()).includes('6.9.10 → 7.7.9'),'full upgrade path');
+   ok((await detail.innerText()).includes('6.9.10 → 7.8.31'),'full upgrade path');
    ok((await hint.innerText()).includes('可直接升级'),'upgrade without a separate download');
    await shot(u,'unified-bridge');
    await press(u,'primary');await event(u,'install',{confirmed:true,version:jump.version});
@@ -127,15 +127,15 @@ const fit=async p=>{
    await press(u,'primary');await event(u,'restart',{confirmed:true,version:jump.version});
    await update(u,{phase:'current',version:''});await press(u,'later');await none(u);
    await u.setViewportSize({width:1152,height:712});await tick(u);await click(u,'settings');await click(u,'softwareUpdate');await show(u);
-   await press(u,'source');const delayed={current:'7.7.9',version:'8.0.0',offer:true,offerDay:'2030-01-02'};
+   await press(u,'source');const delayed={current:'7.8.31',version:'8.0.0',offer:true,offerDay:'2030-01-02'};
    await update(u,delayed);await tick(u);
    eq((await actions(u,'seen')).length,1,'source editing does not count as a visible offer');
    await press(u,'later');await tick(u);await event(u,'seen',{version:delayed.version});
    await button(u,'primary').dispatchEvent('pointerdown');
-   await update(u,{current:'7.7.9',version:'10.0.0',title:'星轨 10',notes:Array(6).fill('长'.repeat(100))});
+   await update(u,{current:'7.8.31',version:'10.0.0',title:'星轨 10',notes:Array(6).fill('长'.repeat(100))});
    await button(u,'primary').dispatchEvent('click',{detail:1});
    eq((await actions(u,'install')).length,1,'changed package requires a fresh click');
-   ok((await detail.innerText()).includes('7.7.9 → 10.0.0'),'future multi-digit version');
+   ok((await detail.innerText()).includes('7.8.31 → 10.0.0'),'future multi-digit version');
    await u.setViewportSize({width:760,height:510});await fit(u);await shot(u,'unified-long');
    await press(u,'primary');await event(u,'install',{confirmed:true,version:'10.0.0'});
    eq(u.errors,[]);await u.close();
@@ -155,11 +155,11 @@ const fit=async p=>{
    eq((await actions(t,'install')).length,0);eq((await actions(t,'restart')).length,0);
    eq(t.errors,[]);await t.close();
    const inbox=await open(b,{freeze:true,write:true,width:990,height:640});
-   const inboxOffer={current:'7.6.10',version:'7.7.9',title:'星轨 7.7.9',offer:true,offerDay:'2030-04-08'};
+   const inboxOffer={current:'7.6.10',version:'7.8.31',title:'星轨 7.8.31',offer:true,offerDay:'2030-04-08'};
    const inboxData={enabled:false,admin:false,phase:'off',detail:'',baseline:'',current:'',checkedAt:0,
       interval:180,apps:[],paused:false,armed:false,notice:true,revision:'0',
-      messages:[{id:'abc',kind:'update',title:'发现新版本',body:'星轨 7.7.9 可用',time:Date.now(),read:false}],
-      updateOffer:'7.7.9',updateMessageId:'abc'};
+      messages:[{id:'abc',kind:'update',title:'发现新版本',body:'星轨 7.8.31 可用',time:Date.now(),read:false}],
+      updateOffer:'7.8.31',updateMessageId:'abc'};
    const inboxState=(data={},page='')=>send(inbox,{type:'privacy73',data:{...inboxData,...data},page});
    const noPop=async count=>{
      await tick(inbox);await none(inbox);
@@ -183,7 +183,7 @@ const fit=async p=>{
    await click(inbox,'home');await noPop(2);
    await inboxState(second,'inbox');
    await inbox.locator('[data-pv=go-abc]').click({timeout:5000});await show(inbox);
-   ok((await inbox.locator('.pm-up-detail').innerText()).startsWith('星轨 7.7.9'),'7.6.10 inbox shows 7.7.9 update');
+   ok((await inbox.locator('.pm-up-detail').innerText()).startsWith('星轨 7.8.31'),'7.6.10 inbox shows 7.8.31 update');
    const reads=await inbox.evaluate(()=>window.qa.calls.filter(m=>m.type==='privacy73'&&m.action==='read'&&m.id==='abc').length);
    eq(reads,1,'one read receipt only');
    eq((await actions(inbox,'install')).length,0,'no implicit install on message click');

@@ -39,6 +39,28 @@ namespace Orbit
             {"gateError",new Template("gate","privacy","无法确认应用保护状态","请检查系统权限和应用列表。验证完成前，请勿假定连接已被阻断。")},
             {"review",new Template("check","privacy","请确认新的网络路径","网络路径已改变，请在隐私中心核对后决定是否使用。")},
             {"accepted",new Template("check","privacy","已确认当前出口","已将当前路径与出口设为本次会话的比对依据。")},
+            {"cmOwned",new Template("proxy","network","Windows 已使用星轨代理","后续使用系统代理的新连接将交给星轨。")},
+            {"cmExternal",new Template("proxy","network","Windows 正在使用其他代理","星轨没有接管系统代理，其他代理的连接情况需在对应应用中查看。")},
+            {"cmOff",new Template("proxy","network","Windows 系统代理已关闭","跟随系统代理的应用将按各自的网络设置连接。")},
+            {"cmLostOff",new Template("proxy","network","系统代理已关闭，接管记录仍在","星轨已暂停代理守护。请回到概览核对设置，确认后再连接。")},
+            {"cmExitWait",new Template("proxy","network","星轨线路检查通过","正在等待 Clash Verge 正常退出，星轨尚未修改系统代理。")},
+            {"cmExitRoute",new Template("proxy","network","交接前未能验证星轨线路","请保留原代理，检查星轨线路后重试。")},
+            {"cmExitChanged",new Template("proxy","network","交接条件已变化","本次等待已停止。请重新核对当前代理和线路。")},
+            {"cmExitExpired",new Template("proxy","network","等待原代理退出已超时","请核对当前系统代理，需要连接时重新发起。")},
+            {"cmExitReady",new Template("proxy","network","原代理已退出，等待确认","系统代理处于关闭状态。请回到概览确认是否使用星轨。")},
+            {"cmConflict",new Template("proxy","network","系统代理设置有变化","当前设置与星轨的接管记录不一致。请到首页核对。")},
+            {"cmRecoverable",new Template("proxy","network","发现待确认的代理记录","上次会话留下了恢复记录，请在首页核对当前设置。")},
+            {"cmCore",new Template("core","network","星轨内核意外停止","本次会话已结束，请检查内核后重新连接。")},
+            {"cmDefault",new Template("access","network","暂时找不到稳定的网络出口","电脑未能确认默认网络。请先检查 Wi-Fi 或网线。")},
+            {"cmLink",new Template("access","network","检测到网络切换或重连","已重新识别本地网络，线路能否访问网站还需单独检查。")},
+            {"cmListener",new Template("access","network","本机代理端口没有响应","请检查星轨内核是否在运行。")},
+            {"cmVerify",new Template("access","network","原线路未通过网站检测","本次 HTTPS 检测没有通过，不能据此判断整份订阅失效。")},
+            {"cmHealthy",new Template("access","network","原线路通过网站检测","网络变化后，星轨已通过原线路完成 HTTPS 检查。")},
+            {"cmRefresh",new Template("access","network","刷新后原线路通过检测","已刷新转发组件并复查 HTTPS，保留了原来的线路。")},
+            {"cmDns",new Template("dns","network","域名解析未通过","手动检测超时或未得到可用地址，请检查本地网络和 DNS 设置。")},
+            {"cmResolved",new Template("dns","network","域名解析检测通过","手动检测已得到公开地址，尚未验证网站是否可用。")},
+            {"cmFailures",new Template("outbound","network","多次代理连接未成功","一分钟内出现多次代理连接失败。单个网站异常也可能触发这条记录。")},
+            {"cmOpened",new Template("outbound","network","已有新的代理连接成功","至少一次代理连接已建立，不能据此判断所有网站都已恢复。")},
             {"offline",new Template("connection","network","线路检测连续失败","如果常用网站也打不开，请检查当前线路。")},
             {"recovered",new Template("connection","network","已有一个检测网站可以打开","这次只确认了一个网站能正常访问。如果其他网站仍打不开，请检查它们使用的线路。")},
             {"recoveryOk76",new Template("recovery","network","已启用备用线路","切换后，三个检测网站都能打开。请刷新之前打不开的页面。")},
@@ -67,15 +89,29 @@ namespace Orbit
         private readonly List<Entry> entries = new List<Entry>();
         private readonly Func<long> now;
         private readonly string file;
+        private readonly bool connections;
+        private readonly byte[] purpose;
+        private bool Allowed(string key)
+        {
+            Template template;
+            if(key==null || !Catalog.TryGetValue(key,out template))return false;
+            if(!connections)return !key.StartsWith("cm",StringComparison.Ordinal);
+            return template.Kind=="network";
+        }
         private bool memoryOnly = true;
         internal bool MemoryOnly { get { lock(sync) return memoryOnly; } }
 
         internal PrivacyJournal(string dataRoot) :
             this(dataRoot,delegate { return DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); }) { }
 
-        internal PrivacyJournal(string dataRoot,Func<long> clock)
+        internal PrivacyJournal(string dataRoot,Func<long> clock) : this(dataRoot,clock,false) { }
+        internal PrivacyJournal(string dataRoot,bool network) :
+            this(dataRoot,delegate { return DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); },network) { }
+        internal PrivacyJournal(string dataRoot,Func<long> clock,bool network)
         {
             now=clock;
+            connections=network;
+            purpose=network ? Encoding.ASCII.GetBytes("Orbit5.ConnectionJournal.v1") : Salt;
             try {
                 if(String.IsNullOrWhiteSpace(dataRoot) || !Path.IsPathRooted(dataRoot))return;
                 string root=Path.GetFullPath(dataRoot);
@@ -83,7 +119,7 @@ namespace Orbit
                     new DriveInfo(Path.GetPathRoot(root)).DriveType!=DriveType.Fixed)return;
                 Directory.CreateDirectory(root);
                 if(!SafeFolder(root))return;
-                file=Path.Combine(root,"inbox-v1.dpapi");
+                file=Path.Combine(root,connections?"network-events-v1.dpapi":"inbox-v1.dpapi");
                 if(File.Exists(file)) Load();
                 memoryOnly=false;
                 if(Prune(now()))Save();
@@ -101,8 +137,8 @@ namespace Orbit
         }
         internal bool Add(string key)
         {
-            Template template;
-            if(key==null || !Catalog.TryGetValue(key,out template))return false;
+            if(!Allowed(key))return false;
+            Template template=Catalog[key];
             lock(sync){
                 long when=now();
                 bool pruned=Prune(when);
@@ -174,7 +210,7 @@ namespace Orbit
                 if(stream.Length<1 || stream.Length>MaxFile)throw new InvalidDataException();
                 encrypted=input.ReadBytes((int)stream.Length);
             }
-            byte[] raw=ProtectedData.Unprotect(encrypted,Salt,DataProtectionScope.CurrentUser);
+            byte[] raw=ProtectedData.Unprotect(encrypted,purpose,DataProtectionScope.CurrentUser);
             try {
                 using(var reader=new BinaryReader(new MemoryStream(raw,false))){
                     if(reader.ReadByte()!=1)throw new InvalidDataException();
@@ -184,7 +220,7 @@ namespace Orbit
                     for(int i=0;i<count;i++){
                         var e=new Entry{Id=new Guid(reader.ReadBytes(16)),At=reader.ReadInt64(),Key=reader.ReadString()};
                         int flag=reader.ReadByte();
-                        if(e.Id==Guid.Empty || !ids.Add(e.Id) || e.At<=0 || flag>1 || !Catalog.ContainsKey(e.Key))
+                        if(e.Id==Guid.Empty || !ids.Add(e.Id) || e.At<=0 || flag>1 || !Allowed(e.Key))
                             throw new InvalidDataException();
                         e.Read=flag==1;
                         entries.Add(e);
@@ -211,7 +247,7 @@ namespace Orbit
                     writer.Flush();
                     raw=stream.ToArray();
                 }
-                try{encrypted=ProtectedData.Protect(raw,Salt,DataProtectionScope.CurrentUser);}
+                try{encrypted=ProtectedData.Protect(raw,purpose,DataProtectionScope.CurrentUser);}
                 finally{Array.Clear(raw,0,raw.Length);}
                 string pending=file+"."+Guid.NewGuid().ToString("N");
                 using(var output=new FileStream(pending,FileMode.CreateNew,FileAccess.Write,FileShare.None)){

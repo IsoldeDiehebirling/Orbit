@@ -656,9 +656,14 @@ namespace Orbit
         // empty means positively identified as belonging to another user.
         internal static string PrivacyImage(IPEndPoint source,int destination)
         {
-            if(!PrivacyFlow.Local(source)||source.Port<=0||destination<=0||destination>65535)return null;
+            return AppImage29(source,destination,false,false);
+        }
+        internal static string AppImage29(IPEndPoint source,int destination,bool udp,bool tun)
+        {
+            if(source==null||(!PrivacyFlow.Local(source)&&!(tun&&source is NativeTunOrigin))||
+               source.Port<=0||destination<=0||destination>65535)return null;
             try{
-                int pid=OwnerOf(false,source,destination);
+                int pid=OwnerOf(udp,source,destination);
                 if(pid<=0)return null;
                 using(var process=OpenProcess(0x1000,false,pid)){
                     if(process==null||process.IsInvalid)return null;
@@ -670,7 +675,7 @@ namespace Orbit
                     try{
                         using(var owner=new System.Security.Principal.WindowsIdentity(token))
                         using(var me=System.Security.Principal.WindowsIdentity.GetCurrent()){
-                            if(owner.User==null||me.User==null||OwnerOf(false,source,destination)!=pid)return null;
+                            if(owner.User==null||me.User==null||OwnerOf(udp,source,destination)!=pid)return null;
                             if(!me.User.Equals(owner.User))return "";
                             string path=name.ToString();
                             if(path.StartsWith(@"\\?\",StringComparison.Ordinal))path=path.Substring(4);

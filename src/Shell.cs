@@ -304,7 +304,7 @@ namespace Orbit
                 applied=(object)null,route=new string[0],choices=new object[0],pinsSupported=false,
                 qualityScoped=false,runtimeMissing=true,testing=false,libraryClosed=false,busy=false,
                 operation="",profileId="",preferred="",selected="",port=0,pending=false,uncertain=false,
-                automatic=false,changedProfile=false,balanced=false,version="7.7.9",canImportOrbit4=false,
+                automatic=false,changedProfile=false,balanced=false,version="7.8.31",canImportOrbit4=false,
                 fault="另一版本的星轨正在运行。当前窗口仅供查看。要使用配置或连接，请先从托盘退出另一版本，再重新打开星轨 7。"
             }};
         }
@@ -330,7 +330,8 @@ namespace Orbit
                 case "ruleLab":
                 case "lineCheck":
                 case "udpCheck":return action=="run"||action=="cancel";
-                case "standby":return action=="arm"||action=="list"||action=="try"||action=="stop"||action=="forget";
+                case "clashExit":return action=="prepare"||action=="cancel";
+                case "standby":return action=="arm"||action=="list"||action=="try"||action=="stop"||action=="forget"||action=="pause"||action=="resume";
                 case "localDashboard":
                     if(action=="allowOnce"||action=="showOnce")return true;
                     goto case "lanShare";
@@ -352,8 +353,11 @@ namespace Orbit
                 return null;
             // Preserve every field for the updater's exact schema validation.
             string kind=Text(data,"type");
-            if (kind=="trayPrivacy"||kind=="appUpdate"||kind=="independence"||kind=="lineCheck"||kind=="storage"||kind=="localDns"||
-                kind=="appTraffic"||kind=="ruleLab"||kind=="profileCompare")return data;
+            #if ORBIT_APPS_7829
+            if(kind=="appRouting")return data;
+#endif
+            if (kind=="duet"||kind=="mobileLink"||kind=="trayPrivacy"||kind=="appUpdate"||kind=="independence"||kind=="lineCheck"||kind=="storage"||kind=="localDns"||
+                kind=="appTraffic"||kind=="ruleLab"||kind=="profileCompare"||kind=="clashExit")return data;
             if (kind=="client" && (IsTrialAction(Text(data,"action"))||IsProxyCommand(Text(data,"action"))) &&
                 (data.ContainsKey("tray") || data.ContainsKey("pinTicket")))return null;
             // The trusted tray marker is issued only by native menu clicks.
@@ -730,7 +734,7 @@ namespace Orbit
 
     internal sealed partial class OrbitWindow : Form
     {
-        internal const string Caption = "ORBIT 7 · 星轨 7.7.9 · 澄境";
+        internal const string Caption = "ORBIT 7 · 星轨 7.8.31 · 澄境";
         private const string Host = "orbit.local";
         // A fresh entry point per release, with the same origin for stored preferences.
         private static readonly string Page = "https://orbit.local/index.html?v=" +
@@ -745,6 +749,18 @@ namespace Orbit
         private string pagePath, pageArguments;
         private readonly TrayWake trayWake=new TrayWake();
         private DesktopPreferences desktop;
+#if ORBIT_MOBILE_LINK
+        private MobileLink mobileLink;
+        private Duet duet;
+        private void OfferMobileView(object item)
+        {
+            // The controller is independent of the parked, hidden or replaced WebView.
+            // A newly opened panel always requests a fresh snapshot.
+            OnUI(delegate{
+                if(!exitPending && !parked && Visible && WindowState!=FormWindowState.Minimized && isReady)Publish(item);
+            });
+        }
+#endif
 #if ORBIT_NATIVE
         private AppUpdater updater;
         private UpdateRestart updateRestart;
@@ -912,7 +928,7 @@ namespace Orbit
                 // The viewer never offers engine, clipboard or proxy actions.
                 foreach (ToolStripItem item in menu.Items)
                     if (item!=trayStatus && item.Text!="显示星轨" && item.Text!="退出") item.Available=false;
-                trayStatus.Text="星轨 7.7.9 · 并行只读";
+                trayStatus.Text="星轨 7.8.31 · 并行只读";
             }
             menu.Opening += delegate { RefreshTray(); };
             // Native menus can outlive a parked WebView. Release expanded
@@ -1019,7 +1035,7 @@ namespace Orbit
         private void RefreshTray()
         {
             if (parallel) {
-                trayStatus.Text=parked ? "星轨 7.7.9 · 休眠中" : "星轨 7.7.9 · 并行只读";
+                trayStatus.Text=parked ? "星轨 7.8.31 · 休眠中" : "星轨 7.8.31 · 并行只读";
                 return;
             }
             bool ready = (isReady || parked) && !closing && controller != null;
@@ -1533,6 +1549,22 @@ namespace Orbit
             tray.Visible = capture == null;
             if(!test && !parallel && capture==null) {
                 desktop=new DesktopPreferences(dataRoot,Handle,Application.ExecutablePath,Publish);
+#if ORBIT_MOBILE_LINK
+                if(wake!=null && MobileAssets.Installed) {
+                    mobileLink=new MobileLink(OfferMobileView);
+                    duet=new Duet(dataRoot,()=>controller,Publish,OnUI,mobileLink.DuetReply,
+                        ()=>!exitPending&&!closing&&!parked&&Visible&&WindowState!=FormWindowState.Minimized&&isReady);
+                    mobileLink.DuetEvent=frame=>{
+                        var age=System.Diagnostics.Stopwatch.StartNew();
+                        OnUI(delegate{
+                            if(duet==null||exitPending)return;
+                            if(frame!=null&&ShellBridge.Text(frame,"type")=="duetPoll"&&age.ElapsedMilliseconds>=2700)return;
+                            if(frame==null)duet.Drop();else duet.Pipe(frame);
+                        });
+                    };
+                    mobileLink.Restore();
+                }
+#endif
                 if(login && desktop.StartMinimized)WindowState=FormWindowState.Minimized;
             }
             StartView();
@@ -1858,9 +1890,37 @@ namespace Orbit
             var data = ShellBridge.Parse(json, raw);
             if (data == null) return;
             string kind = ShellBridge.Text(data, "type");
+#if ORBIT_APPS_7829
+            if(kind=="appRouting"){
+                if(isReady&&!exitPending&&!parked)OnUI(delegate{AppCommand29(data);});
+                return;
+            }
+#endif
 #if ORBIT_PRIVACY_HOST
             if(kind=="privacy73"){
                 if(raw.Length<=512&&isReady)OnUI(delegate{Command73(data);});
+                return;
+            }
+#endif
+#if ORBIT_MOBILE_LINK
+            if(kind=="duet"){
+                if(duet==null||raw.Length>512||!isReady||exitPending||parked)return;
+                string nameDuet=ShellBridge.Text(data,"op");
+                if(nameDuet!="close"&&nameDuet!="state"&&
+                    (choosing||!Visible||WindowState==FormWindowState.Minimized||!ContainsFocus))return;
+                duet.Handle(data);return;
+            }
+            if(kind=="mobileLink"){
+                string operation;
+                if(raw.Length>1500 || !MobileBridge.Command(data,out operation) || !isReady || exitPending)return;
+                if(mobileLink==null) {
+                    Publish(MobileBridge.Message("error","请使用正式安装的星轨主窗口打开互联。"));
+                    return;
+                }
+                if(operation!="state" && operation!="cancel" &&
+                    (parked || choosing || !Visible || WindowState==FormWindowState.Minimized || !ContainsFocus))return;
+                if(duet!=null&&(operation=="revoke"||operation=="pause"||operation=="lanOff"))duet.Drop();
+                mobileLink.Request(operation,raw);
                 return;
             }
 #endif
@@ -2020,6 +2080,36 @@ namespace Orbit
                 return;
             }
             if (parallel) return; // No profile, lease, probe, import or engine controller exists.
+#if ORBIT_NATIVE && ORBIT_TUN_NATIVE
+            if(kind=="clashExit"){
+                object ri,ep;
+                string exitAction=ShellBridge.Text(data,"action");
+                if(test||!ShellBridge.LocalAction(kind,exitAction)||!data.TryGetValue("requestId",out ri)||
+                    !(ri is int)||(int)ri<1||controller==null)return;
+                var local=controller;
+                if(exitAction=="cancel"){
+                    if(data.Count==3)local.CancelExit7820((int)ri);
+                    return;
+                }
+                string key=ShellBridge.Text(data,"takeoverKey");
+                if(!data.TryGetValue("epoch",out ep)||!(ep is int)||data.Count!=5||key==null||key.Length!=32)return;
+                var page7820=view;
+                OnUI(async delegate{
+                    Func<bool> shown=()=>!test&&!parallel&&isReady&&Visible&&WindowState!=FormWindowState.Minimized&&
+                        !exitPending&&!closing&&!fullscreen&&!choosing&&controller==local&&view==page7820&&ActiveForm==this;
+                    try{
+                        await local.PrepareExit7820((int)ri,(int)ep,key,shown,text=>{
+                            if(!shown())return false;
+                            choosing=true;
+                            try{return MessageBox.Show(this,text,"星轨 · 等待原代理退出",MessageBoxButtons.YesNo,
+                                MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;}
+                            finally{choosing=false;}
+                        });
+                    }catch{local.CancelExit7820((int)ri);}
+                });
+                return;
+            }
+#endif
 #if ORBIT_TUN_NATIVE
             if(kind=="standby"){
                 object expected;
@@ -2028,15 +2118,15 @@ namespace Orbit
                     OnUI(async delegate{
                         Func<bool> present=()=>!test&&!parallel&&isReady&&Visible&&WindowState!=FormWindowState.Minimized&&
                             !exitPending&&!closing&&!fullscreen&&controller!=null&&ActiveForm==this;
-                        if((choosing&&action!="stop"&&action!="forget")||!present())return;
-                        if(action=="arm")choosing=true;
+                        if((choosing&&action!="stop"&&action!="forget"&&action!="pause")||!present())return;
+                        if(action=="arm"||action=="resume")choosing=true;
                         object remember;
                         bool saving=action=="arm"&&data.TryGetValue("remember",out remember)&&remember is bool&&(bool)remember;
                         try{await controller.StandbyWindowRequest(data,present,text=>
-                            MessageBox.Show(this,text,saving?"星轨 · 记住自动恢复设置":"星轨 · 本次备用线路",MessageBoxButtons.YesNo,
+                            MessageBox.Show(this,text,saving?"星轨 · 记住自动恢复设置":action=="resume"?"星轨 · 恢复守护":"星轨 · 本次备用线路",MessageBoxButtons.YesNo,
                                 MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes);}
                         catch{ /* A closing or unloaded window cannot issue a grant. */ }
-                        finally{if(action=="arm")choosing=false;}
+                        finally{if(action=="arm"||action=="resume")choosing=false;}
                     });
                 }
                 return;
@@ -2273,7 +2363,10 @@ namespace Orbit
             // page-supplied event name or send these notices through WebView.
             var recovery=item as RecoveryNotice76;
             if(recovery!=null){
-                OnUI(delegate{Notify73(recovery.Key,false);});
+                OnUI(delegate{
+                    if(recovery.Key!=null&&recovery.Key.StartsWith("cm",StringComparison.Ordinal))RecordConnection7815(recovery.Key);
+                    else Notify73(recovery.Key,false);
+                });
                 return;
             }
 #endif
@@ -2443,6 +2536,9 @@ namespace Orbit
             CancelPark();
             idle.Reset();
             isReady=false;
+#if ORBIT_MOBILE_LINK
+            if(duet!=null)duet.Conceal();
+#endif
             parked=true;
             view=null;
             if (observer!=null) { observer.Dispose(); observer=null; }
@@ -2510,6 +2606,9 @@ namespace Orbit
 #endif
 #else
                 appUpdates=false,
+#endif
+#if ORBIT_MOBILE_LINK
+                mobileLink=mobileLink!=null,
 #endif
                 fullscreen = fullscreen,
                 closeToTray=desktop!=null && desktop.CloseToTray && tray.Visible,
@@ -2784,6 +2883,9 @@ namespace Orbit
             if (observer!=null) { observer.Dispose();observer=null; }
             view=null;
             if (old!=null) { Controls.Remove(old);old.Dispose(); }
+#if ORBIT_MOBILE_LINK
+            if(duet!=null)duet.Conceal();
+#endif
             parked=true;
             failed=false;
             if (defer || !Visible) {
@@ -2947,6 +3049,10 @@ namespace Orbit
                 if (tray != null) { tray.Visible = false; tray.Dispose(); }
                 if (menu != null) menu.Dispose();
                 if (observer != null) { observer.Dispose(); observer = null; }
+#if ORBIT_MOBILE_LINK
+                if(duet!=null){duet.Dispose();duet=null;}
+                if(mobileLink!=null){ mobileLink.Dispose();mobileLink=null; }
+#endif
                 if (desktop!=null)desktop.Dispose();
 #if ORBIT_NATIVE
                 if(updater!=null) {

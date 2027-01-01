@@ -136,7 +136,7 @@ window.PrismMigration=({make,link,glyph,content,cta,footerInfo,go,sample,redraw}
     }
     const title=el('div','detailtitle');title.append(glyph(icons[step.id],20),el('h3','name',step.title));
     pane.dataset.tone=step.tone;pane.setAttribute('aria-label',step.title);
-    pane.append(title,el('p','reason',firstStep?'先预览线路和规则，再保存副本。原来的设置会保留。':step.detail));
+    pane.append(title,el('p','reason',firstStep?'一键迁移订阅，保留原链接和当前网络设置。':step.detail));
     const actions=el('div','actions'),used=new Set();
     function add(key,text){
       if(!key||used.has(key)||!text)return;used.add(key);

@@ -86,14 +86,15 @@ namespace Orbit
             var json = new JavaScriptSerializer { RecursionLimit = 32, MaxJsonLength = ShellBridge.MaxJson };
             Assert(ShellBridge.MaxJson == 14 * 1024 * 1024 && ShellBridge.MaxFile == 2 * 1024 * 1024);
             Assert(ShellBridge.Parse(json, null) == null && ShellBridge.Parse(json, "{bad") == null);
-            foreach(string tag in new[]{"localDashboard","lanShare","udpCheck","standby","client",null})
+            foreach(string tag in new[]{"localDashboard","lanShare","udpCheck","standby","clashExit","client",null})
                 foreach(string op in new[]{"open","show","close","allowOnce","showOnce","run","cancel",
-                                            "list","arm","try","stop","forget","remember","invalid",null}){
+                                            "list","arm","try","stop","forget","pause","resume","prepare","remember","invalid",null}){
                     bool shared=op=="open"||op=="show"||op=="close";
                     Assert(ShellBridge.LocalAction(tag,op)==
                         (tag=="localDashboard"&&(shared||op=="allowOnce"||op=="showOnce")||
                          tag=="lanShare"&&shared||tag=="udpCheck"&&(op=="run"||op=="cancel")||
-                         tag=="standby"&&(op=="list"||op=="arm"||op=="try"||op=="stop"||op=="forget")));
+                         tag=="clashExit"&&(op=="prepare"||op=="cancel")||
+                         tag=="standby"&&(op=="list"||op=="arm"||op=="try"||op=="stop"||op=="forget"||op=="pause"||op=="resume")));
                 }
             foreach(var op in new[]{"trialStart","trialEnd","trialKeep"}){
                 Assert(ShellBridge.IsTrialAction(op));
@@ -507,7 +508,7 @@ namespace Orbit
             string data=new JavaScriptSerializer().Serialize(ShellBridge.ParallelState(9));
             Assert(data.Contains("\"parallel\":true") && data.Contains("\"sequence\":9") &&
                 data.Contains("\"profiles\":[]") && data.Contains("\"lease\":\"parallel\""));
-            Assert(data.Contains("\"version\":\"7.7.9\"") && data.Contains("\"running\":false") &&
+            Assert(data.Contains("\"version\":\"7.8.31\"") && data.Contains("\"running\":false") &&
                 data.Contains("\"canImportOrbit4\":false") && data.Contains("\"port\":0"));
         }
 

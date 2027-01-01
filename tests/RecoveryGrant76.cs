@@ -70,7 +70,8 @@ namespace Orbit
             Action<int[]> run=sequence=>{
                 calls.Clear();answers=sequence;TryStandby();
                 Verify(calls.Count==sequence.Length&&active==session&&session.Selected=="Primary"&&
-                    Live(session)&&work=="","bounded checks, unchanged main session");
+                    Live(session)&&work=="","bounded checks, unchanged main session, expected "+
+                    String.Join(",",sequence)+" observed "+calls.Count);
             };
             Action cooled=delegate{
                 lock(standbySync){
@@ -79,6 +80,10 @@ namespace Orbit
                 }
                 CheckStandby(session);
             };
+            arm();run(new[]{-1});
+            Verify(standby.Mask76==-1&&standby.Attempts==0&&standby.Transfers==0&&
+                standby.Next>StandbyClock()&&standby.Next-StandbyClock()<=15000&&standby.WarmNext==0,
+                "an incomplete primary sample cannot vote or keep fresh evidence blocked for 90 seconds");
             foreach(var sample in new[]{new[]{7},new[]{3},new[]{2,4},new[]{0,7}}){
                 arm();run(sample);
                 Verify(calls.All(e=>e==session.Native)&&standby.Mask76==sample.Last()&&
@@ -92,13 +97,89 @@ namespace Orbit
                 arm();run(new[]{0,0,0,partial,partial==3?5:3});
                 Verify(standby.Watch76.Current==null&&standby.Transfers==0&&standby.Attempts==1&&
                     standbyPhase=="error","never merge two incomplete masks "+partial);
-                arm();run(new[]{0,0,0,partial,7,partial});
+                arm();run(new[]{0,0,0,partial,7,partial,partial==3?5:3});
                 Verify(standby.Watch76.Current==null&&standby.Transfers==0&&standbyPhase=="error",
-                    "no retry or bypass on a partial post-check "+partial);
+                    "different partial post-checks never combine to verify a reserve "+partial);
+                arm();run(new[]{0,0,0,partial,7,partial,7});
+                Verify(standby.Watch76.Current!=null&&standby.Watch76.Current.Slot==2&&
+                    standby.Watch76.Current.Engine==calls[3]&&calls.Skip(3).All(engine=>engine==calls[3])&&
+                    standby.Transfers==1&&standby.Mask76==7&&standbyPhase=="cooldown",
+                    "separate preflight and post-handoff retries must pass in single complete batches "+partial);
             }
             foreach(int failing in new[]{0,1,2,4}){
                 arm();run(new[]{0,0,0,failing});
                 Verify(standby.Watch76.Current==null&&standby.Transfers==0,"no extra work for two failures "+failing);
+                arm();run(new[]{0,0,0,7,failing});
+                Verify(standby.Watch76.Current==null&&standby.Transfers==0&&standby.Attempts==1&&
+                    standbyPhase=="error","zero or one successful site rolls the trial back immediately "+failing);
+            }
+
+            // Observed failure pattern: both approved reserves initially pass
+            // but lose one site immediately after the switch. The first may
+            // not block the second, and only the final reserve gets one retry.
+            arm();
+            NativeEngine.RecoveryRoute76 firstTrial=null,lastTrial=null;
+            bool unverified=false;
+            interrupt=step=>{
+                var activeWatch=standby.Watch76;
+                if(step==4)firstTrial=activeWatch.Current;
+                if(step==6)lastTrial=activeWatch.Current;
+                if(step==7)unverified=activeWatch.Current==lastTrial&&standbyPhase=="verifying"&&
+                    standbyRun.Committed&&!standbyRun.Verified&&standby.Mask76==-1&&standby.Transfers==0;
+            };
+            run(new[]{0,0,7,5,7,5,7});interrupt=null;
+            Verify(firstTrial!=null&&firstTrial.Slot==1&&firstTrial.Released==1&&
+                lastTrial!=null&&lastTrial.Slot==2&&lastTrial==standby.Watch76.Current&&lastTrial.Released==0&&
+                calls[2]==calls[3]&&calls[3]!=calls[4]&&calls[4]==calls[5]&&calls[5]==calls[6]&&
+                unverified&&standby.Transfers==1&&standby.Mask76==7&&standbyPhase=="cooldown",
+                "two transient 2/3 post-checks retain only the second reserve after its independent 3/3");
+            arm();run(new[]{0,0,7,5,7,5,5});
+            Verify(standby.Watch76.Current==null&&standby.Watch76.Retained==null&&standby.Transfers==0&&
+                standbyPhase=="error","persistent missing site never gets a third post-check");
+            Send(Op("stop"));calls.Clear();
+            var one=Arm(local,null);one.Add("recovery",true);Send(one,text=>true);
+            run(new[]{0,0,7,5,7});
+            Verify(standby.Choices.Length==1&&standby.Watch76.Current!=null&&standby.Watch76.Current.Slot==1&&
+                calls[2]==calls[3]&&calls[3]==calls[4]&&standby.Transfers==1,
+                "the only approved reserve is also the last eligible reserve");
+
+            foreach(int at in new[]{6,7}){
+                arm();
+                bool injected=false;
+                interrupt=step=>{
+                    if(step!=at)return;
+                    // The journal only admits failures after the swap's
+                    // timestamp. Use two different kinds to avoid coalescing.
+                    long then=Now();
+                    if(!SpinWait.SpinUntil(()=>Now()>then,1000))return;
+                    var w=standby.Watch76;
+                    var fault=new NativeTrace.Attempt{Rule="Match",Protocol="socks5",
+                        Selector76=w.Selector,Generation76=w.Generation};
+                    session.Native.Trace.Record(false,fault,new TimeoutException());
+                    session.Native.Trace.Record(false,fault,new System.IO.IOException("synthetic failure"));
+                    injected=session.Native.Trace.FailedSelector76(then,Now(),w.Generation)==w.Selector;
+                };
+                run(at==6?new[]{0,0,7,5,7,5}:new[]{0,0,7,5,7,5,7});interrupt=null;
+                Verify(injected&&standby.Watch76.Current==null&&standby.Watch76.Retained==null&&
+                    standby.Transfers==0&&standbyPhase=="error",
+                    "new failed opens veto retry or final acceptance at post-check "+at);
+            }
+            foreach(string reason in new[]{"stop","protection","lease","network"}){
+                arm();
+                var interrupted=standby.Watch76;
+                NativeEngine.RecoveryRoute76 pending=null;
+                interrupt=step=>{
+                    if(step!=7)return;
+                    pending=interrupted.Current;
+                    if(reason=="stop")Send(Op("stop"));
+                    if(reason=="protection")SetStandbyProtection(true);
+                    if(reason=="lease")own=false;
+                    if(reason=="network")StandbyFixtureNetwork++;
+                };
+                run(new[]{0,0,7,5,7,5,7});
+                interrupt=null;own=true;SetStandbyProtection(false);
+                Verify(pending!=null&&pending.Slot==2&&pending.Released==1&&interrupted.Current==null&&
+                    interrupted.Retained==null&&standby==null,"repeated post-check interrupted by "+reason);
             }
 
             // Cloudflare alone works both times. A partially healthy reserve
@@ -124,6 +205,10 @@ namespace Orbit
             Verify(standby.Watch76.Current.Slot==2&&standby.Transfers==1&&
                 calls[2]==calls[3]&&calls[4]==calls[5]&&calls[2]!=calls[4],
                 "withdraw first on partial post-check before trying second");
+            cooled();run(new[]{0,0,0,3,7,5,7});
+            Verify(standby.Watch76.Current.Slot==1&&standby.Transfers==2&&
+                calls[3]==calls[4]&&calls[4]==calls[5]&&calls[5]==calls[6],
+                "when slot two is active, slot one is the last eligible reserve and needs fresh verification");
             arm();run(new[]{0,0,7,3,0});
             Verify(standby.Watch76.Current==null&&standby.Attempts==1&&standby.Transfers==0&&standbyPhase=="error",
                 "no unverified relay retained");
@@ -174,6 +259,95 @@ namespace Orbit
                 "protection revokes retained relay while checking return to original");
             interrupt=null;SetStandbyProtection(false);
 
+            // Never touch the real proxy or a public endpoint. Simulate an
+            // owned session, then fast-forward only the idle-check deadline.
+            touchedProxy=true;proxy="owned";
+            try{
+                calls.Clear();prompt="";
+                Send(request(),text=>{prompt=text;return true;});
+                Verify(prompt.Contains("预检")&&prompt.Contains("10 分钟")&&standby.WarmNext>StandbyClock(),
+                    "owned fresh session explicitly consents to the bounded schedule");
+                CheckSmartPulse(session);
+                Verify(calls.Count==0&&warmRun==null&&standby.WarmAt==0,"no immediate traffic on consent");
+                Action warm=delegate{
+                    lock(standbySync)standby.WarmNext=StandbyClock()-1;
+                    CheckSmartPulse(session);
+                    Verify(SpinWait.SpinUntil(()=>{lock(standbySync)return warmRun==null;},5000),
+                        "idle batch terminates");
+                };
+                run(new[]{7});
+                Verify(standby.Retrying&&standby.Next>StandbyClock(),"manual main-line probe has an independent budget");
+                calls.Clear();answers=new[]{7,7};warm();
+                Verify(calls.Count==2&&standby.WarmMasks.All(m=>m==7)&&standby.Next>StandbyClock()&&
+                    standby.Retrying,"a healthy manual check does not mask the first scheduled backup sample");
+                arm();
+                answers=new[]{-1,7};warm();
+                Verify(calls.Count==2&&calls[0]!=calls[1]&&calls.All(e=>e!=session.Native)&&
+                    standby.WarmMasks.SequenceEqual(new[]{-1,7})&&standby.WarmMs[0]==0&&standby.WarmMs[1]>0&&
+                    standby.WarmAt>0&&standby.WarmNext-StandbyClock()>590000&&
+                    standby.Watch76.Current==null&&standby.Mask76==-1&&standby.Transfers==0&&standby.Attempts==0,
+                    "unknown measurement is not a failure, same labels on distinct subscriptions stay isolated");
+                var serializer=new System.Web.Script.Serialization.JavaScriptSerializer();
+                var view=serializer.Serialize(StandbySnapshot(session));
+                Verify(view.Contains("\"warmCross\":[false,true]")&&view.Contains("\"warmMasks\":[-1,7]")&&
+                    view.Contains("\"warmEnabled\":true")&&view.Contains("\"warmBusy\":false"),
+                    "warm snapshot distinguishes subscriptions and actual measurements");
+                CheckStandby(session);CheckSmartPulse(session);
+                Verify(calls.Count==2&&warmRun==null,"idle heartbeat enforces ten-minute rate limit");
+                lock(standbySync)standby.WarmNext=StandbyClock()-1;
+                var expired=serializer.Serialize(StandbySnapshot(session));
+                Verify(expired.Contains("\"warmAt\":0")&&expired.Contains("\"warmMasks\":[-1,-1]"),
+                    "expired idle samples never survive a pending heartbeat");
+                calls.Clear();answers=new[]{-1,-1};warm();
+                Verify(calls.Count==2&&standby.WarmIncomplete&&standby.WarmAt==0&&
+                    standby.WarmNext-StandbyClock()>590000&&standby.Transfers==0,
+                    "unmeasured batch is visible, without authorizing another immediate request");
+                calls.Clear();StandbyFixtureUplink="";warm();StandbyFixtureUplink="offline-fixture";
+                Verify(calls.Count==0&&standby.WarmIncomplete&&standby.WarmNext-StandbyClock()<=30000&&
+                    standby.WarmNext>StandbyClock(),"interrupted local preflight is rescheduled before starting transport");
+                calls.Clear();answers=new[]{7,0};warm();
+                Verify(standby.WarmMasks.SequenceEqual(new[]{7,0})&&standby.Watch76.Current==null,
+                    "idle evidence never takes over the active route");
+                run(new[]{0,0,0,7,7});
+                Verify(standby.Watch76.Current.Slot==2&&standby.WarmAt==0&&standby.WarmMasks.All(m=>m==-1),
+                    "stale idle evidence cannot overrule fresh ordered checks, verification clears warm status");
+                cooled();calls.Clear();answers=new[]{7};warm();
+                Verify(calls.Count==1&&standby.WarmMasks.SequenceEqual(new[]{7,-1})&&standby.Watch76.Current.Slot==2,
+                    "active borrowed relay is neither re-opened nor switched back by idle scheduling");
+                arm();answers=new[]{7,7};interrupt=i=>{if(i==1)SetStandbyProtection(true);};
+                warm();interrupt=null;SetStandbyProtection(false);
+                Verify(calls.Count==1&&standby==null&&session.Selected=="Primary",
+                    "protection revokes idle probes and prevents stale publication");
+                arm();answers=new[]{7,7};interrupt=i=>{if(i==1)own=false;};
+                warm();interrupt=null;own=true;
+                Verify(calls.Count==1&&standby==null&&session.Selected=="Primary",
+                    "loss of lease proof invalidates the idle grant before the second subscription");
+                arm();
+                var savedProbe=StandbyFixture;
+                var entered=new TaskCompletionSource<bool>();
+                var cancelled=new TaskCompletionSource<bool>();
+                var blocked=new TaskCompletionSource<int>();
+                try{
+                    StandbyFixture=(engine,node,token)=>{
+                        if(engine==session.Native)return Task.FromResult(7);
+                        token.Register(()=>{cancelled.TrySetResult(true);blocked.TrySetCanceled();});
+                        entered.TrySetResult(true);
+                        return blocked.Task;
+                    };
+                    lock(standbySync)standby.WarmNext=StandbyClock()-1;
+                    CheckSmartPulse(session);
+                    Verify(entered.Task.Wait(3000)&&serializer.Serialize(StandbySnapshot(session))
+                        .Contains("\"warmBusy\":true"),"idle measurement visible only during its lifetime");
+                    TryStandby();
+                    Verify(cancelled.Task.Wait(3000)&&SpinWait.SpinUntil(()=>{
+                            lock(standbySync)return warmRun==null;
+                        },3000)&&standby.Mask76==7&&standby.WarmAt==0&&standby.Watch76.Current==null,
+                        "foreground recovery preempts a blocked idle check without publishing its data");
+                }finally{blocked.TrySetCanceled();StandbyFixture=savedProbe;}
+            }finally{
+                interrupt=null;SetStandbyProtection(false);Send(Op("stop"));touchedProxy=false;proxy="off";
+            }
+
             Verify(store.Get(local.Id).Revision==local.Revision&&store.Get(other.Id).Revision==other.Revision&&
                 store.Get(local.Id).Selected=="Primary"&&store.Get(other.Id).Selected=="First"&&
                 options.Last==local.Id&&options.Mode=="rule"&&options.Dns=="system",
@@ -221,7 +395,7 @@ namespace Orbit
             Action forget=delegate{
                 Send(Op("forget"));CheckSmartPulse(s);CheckStandby(s);
                 Verify(standby==null&&!HasRemembered769()&&!System.IO.File.Exists(file)&&
-                    !(bool)snapshot()["remembered"],"forget retires watch, disk and pending restoration");
+                    !HasOrder7824()&&!(bool)snapshot()["remembered"],"forget retires watch, order, disk and pending restoration");
             };
             Action pause=delegate{
                 var previous=standby.Watch76;
@@ -278,6 +452,14 @@ namespace Orbit
                 TryStandby();observe=null;
                 Verify(reviewed&&Get(snapshot(),"recoveryActiveSlot",-1)==1&&Get(snapshot(),"recoveryCandidateSlot",-1)==0,
                     "candidate and verified slots are distinct");
+                var verifiedRelay=watchBefore.Current;
+                proxy="conflict";settle();
+                Verify(standby==null&&HasRemembered769()&&watchBefore.Current==null&&
+                    verifiedRelay.Released==1&&probes==4&&Get(snapshot(),"recoveryActiveSlot",-1)==0,
+                    "loss of the Windows lease immediately detaches a previously verified borrowed route");
+                proxy="owned";ConfirmRecoveryOwnership7820(s);settle();
+                Verify(standby!=null&&standby.Watch76.Current==null&&standby.Transfers==0&&probes==4,
+                    "reacquisition only re-arms the original default, never a prior borrowed route");
                 pause();
                 StandbyFixtureNetwork=-1;settle();
                 Verify(standby==null&&probes==4,"no rearm while network is unstable");
@@ -286,15 +468,173 @@ namespace Orbit
                 Verify(standby==null,"one observation alone cannot rearm");
                 CheckSmartPulse(s);
                 Verify(standby!=null&&standby.Watch76!=watchBefore&&standby.Watch76.Current==null&&
-                    standby.Mask76==-1&&standby.Transfers==0&&standby.Attempts==0&&probes==4,
+                    standby.Mask76==-1&&standby.Transfers==0&&standby.Attempts==0&&probes==4&&
+                    standby.WarmNext==0&&!(bool)snapshot()["warmEnabled"],
                     "fresh watch with no borrowed route, evidence or probes");
                 pause();forget();
                 arm();Send(Op("stop"));settle();
                 Verify(!HasRemembered769()&&standby==null&&!System.IO.File.Exists(file),"session stop also revokes permanent grant");
                 arm();SetStandbyProtection(true);SetStandbyProtection(false);settle();
                 Verify(!HasRemembered769()&&standby==null,"application protection revokes receipt across off/on cycle");
-                arm();proxy="external";settle();proxy="owned";settle();
-                Verify(!HasRemembered769()&&standby==null,"external ownership cannot silently reuse a receipt");
+                var holdFile=RecoveryReceipt769.HoldPath7820(root);
+                // The original incident: archive external changes, reclaim,
+                // retire the old listener before OR after the second pulse.
+                var normalProof=StandbyFixtureLease;
+                foreach(bool settled in new[]{false,true}){
+                    bool leaseA=true,leaseB=true;
+                    StandbyFixtureLease=()=>leaseA;
+                    arm();
+                    var originalGrant=RecoveryReceipt769.Read(root);
+                    var order=RecoveryReceipt769.ReadOrder7824(root);
+                    Verify(order.Length==97&&!System.Text.Encoding.UTF8.GetString(order).Contains("Backup"),
+                        "a separate encrypted order stores identifiers, never a usable receipt or literal labels");
+                    proxy="external";touchedProxy=false;settle();
+                    StandbyBeforeCommand("archiveProxy");StandbyBeforeCommand("takeover");
+                    proxy="owned";touchedProxy=true;ConfirmRecoveryOwnership7820(s);
+                    if(settled)settle();
+                    StandbyBeforeCommand("retireLocal");
+                    var renew=PrepareRetirement7824(s);
+                    Verify(HasRemembered769()&&System.IO.File.Exists(file),"archive takeover retire must keep receipt");
+                    leaseA=false;StandbyFixtureLease=()=>leaseB;
+                    Verify(renew!=null,"retirement only renews a live or already confirmed proof");
+                    renew();settle();
+                    Verify(standby!=null&&StandbyCurrent(standby)&&standby.WarmNext==0&&standby.Transfers==0&&
+                        standby.Choices[0].Id==local.Id&&standby.Choices[1].Id==other.Id&&probes==4&&
+                        originalGrant.SequenceEqual(RecoveryReceipt769.Read(root))&&order.SequenceEqual(RecoveryReceipt769.ReadOrder7824(root)),
+                        "exit-only proof replacement preserves the exact choices across both heartbeat timings");
+                    leaseB=false;Verify(!standby.Lease(),"rebound proof checks the new lease");forget();
+                }
+                StandbyFixtureLease=normalProof;
+                arm();
+                var retained=standby;
+                long scheduled=retained.WarmNext;
+                StandbyBeforeCommand("retireLocal");
+                var replace=PrepareRetirement7824(s);
+                replace();settle();
+                Verify(standby==retained&&standby.WarmNext==scheduled&&probes==4,"exit policy retains in-session preflight scope");
+                StandbyBeforeCommand("retireLocal");replace=PrepareRetirement7824(s);Send(Op("pause"));replace();settle();
+                Verify(standby==null&&hold7820==2&&PrepareRetirement7824(s)==null,"manual pause wins over retirement");
+                forget();
+                arm();StandbyBeforeCommand("retireLocal");replace=PrepareRetirement7824(s);forget();replace();settle();
+                Verify(standby==null&&!HasOrder7824()&&!HasRemembered769(),"forget wins over retirement");
+                arm();StandbyBeforeCommand("retireLocal");replace=PrepareRetirement7824(s);
+                StandbyFixtureLease=()=>false;replace();StandbyFixtureLease=normalProof;settle();
+                Verify(standby==null&&hold7820==1&&HasRemembered769(),"failed replacement proof leaves watch paused");
+                forget();
+                arm();StandbyBeforeCommand("retireLocal");settle();
+                Verify(standby!=null&&StandbyCurrent(standby)&&probes==4,"rejected retirement does not revoke an unchanged live grant");
+                forget();
+                arm();StandbyBeforeCommand("pick");settle();
+                var dormantOrder=snapshot();
+                Verify(!HasRemembered769()&&HasOrder7824()&&standby==null&&(bool)dormantOrder["orderOnly"]&&
+                    (bool)dormantOrder["rememberPaused"]&&(bool)dormantOrder["rememberCanResume"]&&!(bool)dormantOrder["rememberActive"],
+                    "changing the route retains only a preference for manual review");
+                int initialPrompts=prompts;
+                ConfirmRecoveryOwnership7820(s);settle();Send(Op("resume"),yes);
+                var review=Op("resume");review.Add("reviewOrder",true);
+                var invalidReview=Op("resume");invalidReview.Add("reviewOrder","true");Send(invalidReview,yes);
+                var copiedPreference=System.IO.File.ReadAllBytes(RecoveryReceipt769.OrderPath7824(root));
+                rejected=false;
+                try{RecoveryReceipt769.Unseal(root,copiedPreference);}catch{rejected=true;}
+                Verify(rejected&&standby==null&&prompts==initialPrompts&&probes==4,
+                    "a saved order never grants consent or releases a hold");
+                Send(review,text=>false);settle();
+                Verify(standby==null&&!HasRemembered769()&&HasOrder7824(),"declining a new prompt retains preferences alone");
+                Send(review,text=>text.Contains("Smart  /  Backup")&&text.Contains("Elsewhere  /  Backup")&&text.Contains("记住"));
+                Verify(standby!=null&&standby.Choices.Length==2&&standby.Choices[1].Id==other.Id&&
+                    standby.Receipt769!=null&&probes==4,"explicit fresh confirmation reauthorizes the ordered backups only");
+                StandbyBeforeCommand("pick");settle();
+                Send(review,text=>{Send(Op("forget"));return true;});settle();
+                Verify(standby==null&&!HasOrder7824()&&!HasRemembered769(),"forget during preference review prevents activation");
+                arm();pause();
+                string orderFile=RecoveryReceipt769.OrderPath7824(root);
+                System.IO.File.Delete(orderFile);
+                var legacy=RecoveryReceipt769.Read(root);
+                settle();
+                Verify(standby!=null&&HasOrder7824()&&probes==4&&legacy.SequenceEqual(RecoveryReceipt769.Read(root)),
+                    "exact pre-7824 receipt migrates without prompting, probing or overwriting the original receipt");
+                pause();
+                using(System.IO.File.Open(orderFile,System.IO.FileMode.Open,System.IO.FileAccess.Read,System.IO.FileShare.None)){
+                    settle();
+                    Verify(standby!=null&&legacy.SequenceEqual(RecoveryReceipt769.Read(root))&&probes==4,
+                        "locked preference file cannot revoke an independently verified receipt");
+                }
+                StandbyBeforeCommand("pick");settle();
+                var damaged=System.IO.File.ReadAllBytes(orderFile);damaged[damaged.Length-1]^=1;
+                System.IO.File.WriteAllBytes(orderFile,damaged);
+                initialPrompts=prompts;Send(review,yes);settle();
+                Verify(standby==null&&!HasRemembered769()&&prompts==initialPrompts&&probes==4,
+                    "corrupt preference cannot trigger a prompt, connection or new authorization");
+                forget();
+                foreach(var drift in new[]{"conflict","external","recoverable","off"}){
+                    arm();
+                    var sealedBefore=RecoveryReceipt769.Read(root);
+                    proxy=drift;touchedProxy=drift=="conflict"||drift=="recoverable";
+                    settle();
+                    Verify(standby==null&&HasRemembered769()&&(bool)snapshot()["rememberPaused"]&&
+                           !(bool)snapshot()["rememberCanResume"]&&!(bool)snapshot()["warmEnabled"]&&
+                           sealedBefore.SequenceEqual(RecoveryReceipt769.Read(root))&&System.IO.File.Exists(holdFile),
+                           drift+" keeps the exact receipt but stops recovery and idle traffic");
+                    int promptsBefore=prompts;
+                    Send(Op("resume"),yes);TryStandby();settle();
+                    Verify(prompts==promptsBefore&&probes==4&&standby==null&&proxy==drift,
+                        "no probe or implied transfer while the lease is lost");
+                    StandbyBeforeCommand("archiveProxy");StandbyBeforeCommand("takeover");
+                    proxy="owned";touchedProxy=true;settle();
+                    Verify(standby==null&&HasRemembered769()&&(bool)snapshot()["rememberCanResume"],
+                        "startup or observed ownership alone does not release a pause");
+                    ConfirmRecoveryOwnership7820(s);
+                    CheckSmartPulse(s);Verify(standby==null,"approval does not bypass network settling");
+                    CheckStandby(s);
+                    Verify(standby!=null&&standby.WarmNext==0&&standby.Transfers==0&&standby.Watch76.Current==null&&
+                        standby.Choices.Length==2&&standby.Choices[1].Id==other.Id&&probes==4&&
+                        !System.IO.File.Exists(holdFile)&&sealedBefore.SequenceEqual(RecoveryReceipt769.Read(root)),
+                        "explicit reacquisition restores only the validated routes, never idle traffic");
+                    forget();
+                }
+                arm();Send(Op("pause"));settle();
+                Verify(standby==null&&HasRemembered769()&&(bool)snapshot()["rememberManualPause"],
+                    "explicit pause is separate from revocation");
+                ConfirmRecoveryOwnership7820(s);settle();
+                Send(Op("resume"),null);Send(Op("resume"),text=>false);settle();
+                Verify(standby==null&&(bool)snapshot()["rememberPaused"],"manual pause requires native confirmation");
+                Send(Op("resume"),text=>{StandbyFixtureNetwork++;return true;});settle();
+                Verify(standby==null,"network drift during the native prompt cancels resume");
+                Send(Op("resume"),text=>text.Contains("恢复")&&text.Contains("GitHub"));settle();
+                Verify(standby!=null&&standby.WarmNext==0&&!System.IO.File.Exists(holdFile),
+                    "explicit confirmation and revalidation release manual pause");
+                Send(Op("pause"));forget();
+                Verify(!System.IO.File.Exists(holdFile),"forget removes held authorization and its veto together");
+                arm();StandbyBeforeCommand("trialStart");settle();
+                Verify(standby==null&&hold7820==1&&HasRemembered769(),"a trial alone cannot resume auto recovery");
+                StandbyBeforeCommand("trialEnd");settle();
+                Verify(standby==null&&hold7820==1&&HasRemembered769(),"ending a trial does not release the pause");
+                var validProof=StandbyFixtureLease;
+                try{
+                    StandbyFixtureLease=()=>{throw new System.IO.IOException("Synthetic lease read failure");};
+                    ConfirmRecoveryOwnership7820(s);
+                }finally{StandbyFixtureLease=validProof;}
+                settle();
+                Verify(standby==null&&hold7820==1&&proxy=="owned"&&touchedProxy&&approved7820==null,
+                    "failed resume proof cannot unwind the completed Windows handoff");
+                ConfirmRecoveryOwnership7820(s);settle();
+                Verify(standby!=null&&hold7820==0&&standby.WarmNext==0,"explicit trial keep restores only the validated grant");
+                forget();
+                arm();proxy="conflict";settle();
+                var pausedStore=new ProfileStore(root,delegate{throw new System.IO.IOException("Offline");},
+                    delegate{throw new System.IO.IOException("Offline");},1000);
+                using(var cold=new StandaloneController(m=>{},root,pausedStore)){
+                    cold.watch.Dispose();
+                    cold.StandbyFixture=StandbyFixture;cold.StandbyFixtureLease=()=>true;
+                    cold.StandbyFixtureNetwork=1800;
+                    cold.Start(pausedStore.Get(local.Id),false).GetAwaiter().GetResult();
+                    cold.ready=true;cold.touchedProxy=true;cold.proxy="owned";
+                    cold.CheckSmartPulse(cold.active);cold.CheckStandby(cold.active);
+                    Verify(cold.HasRemembered769()&&cold.standby==null&&cold.hold7820==1&&probes==4,
+                        "a restarted process honors the persisted ownership hold");
+                    cold.touchedProxy=false;cold.proxy="off";
+                }
+                proxy="owned";forget();
                 arm();StandbyBeforeCommand("tun");settle();
                 Verify(!HasRemembered769()&&standby==null,"TUN mode revokes receipt");
                 arm();StandbyBeforeCommand("pick");settle();
@@ -302,7 +642,10 @@ namespace Orbit
                 arm();pause();StandbyFixtureNetwork++;owned=false;settle();owned=true;settle();
                 Verify(!HasRemembered769()&&standby==null,"changed lease proof refuses restoration");
                 arm();pause();proxy="off";touchedProxy=false;settle();proxy="owned";touchedProxy=true;settle();
-                Verify(!HasRemembered769()&&standby==null,"a release while paused cannot renew the original grant");
+                Verify(HasRemembered769()&&standby==null&&(bool)snapshot()["rememberPaused"],
+                    "a release while waiting for network stability cannot renew the original grant");
+                options.CloseOld=!options.CloseOld;ConfirmRecoveryOwnership7820(s);settle();options.CloseOld=!options.CloseOld;
+                Verify(!HasRemembered769()&&standby==null,"a held receipt with mismatching preferences is revoked");
                 arm();owned=false;TryStandby();owned=true;settle();
                 Verify(!HasRemembered769()&&standby==null&&probes==4,"an invalidated proof ends grant before any request");
                 arm();
@@ -325,9 +668,10 @@ namespace Orbit
                 string original=edited.Content;
                 edited.Content+="\n# content changed without renaming any node\n";
                 store.Save(edited);settle();
-                Verify(!HasRemembered769()&&standby==null,"same label, new subscription bytes rejected");
+                Verify(!HasRemembered769()&&HasOrder7824()&&standby==null,
+                    "same label, new subscription bytes rejected without deleting non-authorizing preferences");
                 edited.Content=original;store.Save(edited);settle();
-                Verify(standby==null,"old content cannot resurrect a revoked grant");
+                Verify(standby==null&&(bool)snapshot()["orderOnly"],"old content cannot resurrect a revoked grant");
                 arm();pause();
                 var bytes=System.IO.File.ReadAllBytes(file);bytes[bytes.Length-1]^=1;
                 rejected=false;
@@ -388,6 +732,24 @@ namespace Orbit
                 TryStandby();observe=null;settle();
                 Verify(standby==null&&!HasRemembered769()&&!System.IO.File.Exists(file),
                     "forget during post-check revokes temporary route and persistence");
+                arm();var transient=standby.Watch76;
+                NativeEngine.RecoveryRoute76 tentative=null;
+                answers=new Queue<int>(new[]{0,0,7,7});
+                observe=delegate{
+                    if(standbyPhase=="verifying"){
+                        tentative=transient.Current;
+                        proxy="external";touchedProxy=false;
+                    }
+                };
+                TryStandby();observe=null;settle();
+                Verify(tentative!=null&&tentative.Released==1&&standby==null&&transient.Current==null&&
+                    transient.Retained==null&&HasRemembered769()&&(bool)snapshot()["rememberPaused"],
+                    "lease loss during post-handoff verification rolls back the trial and preserves the paused grant");
+                proxy="owned";touchedProxy=true;ConfirmRecoveryOwnership7820(s);
+                owned=false;settle();owned=true;settle();
+                Verify(standby==null&&HasRemembered769()&&(bool)snapshot()["rememberPaused"],
+                    "a fresh approval cannot migrate to a later unconfirmed lease");
+                forget();
                 arm();
                 for(int i=0;i<StandbyPolicy.Limit;i++){
                     answers=new Queue<int>(new[]{0,0,0,0});

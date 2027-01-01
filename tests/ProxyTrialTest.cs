@@ -887,7 +887,7 @@ namespace Orbit
                 var view=(Map)first["proxyReview"];
                 CheckTrial(Get(view,"ready",false)&&Get(view,"local",false)&&Get(view,"port",0)==port&&
                     key.Length==32&&Get(view,"name","")=="本机代理","live preflight display");
-                CheckTrial(view.Count==5&&!view.ContainsKey("pid")&&!view.ContainsKey("started"),
+                CheckTrial(view.Count==6&&view.ContainsKey("canWaitExit")&&!Get(view,"canWaitExit",true)&&!view.ContainsKey("pid")&&!view.ContainsKey("started"),
                     "listener identity stays native");
                 c.State();
                 CheckTrial(key==S(f.LastState,"takeoverKey"),"same identity retains display key");

@@ -8,6 +8,37 @@ namespace Orbit
 {
     internal sealed partial class ProxyLease
     {
+#if ORBIT_PROXY_WATCH
+        internal bool CanWatchRetirement(TrialListener displayed)
+        {
+            lock(sync){
+                return held!=null&&!lost&&owner!=null&&!localRetired&&guardedReturn!=null&&
+                    SameBlob(guardedBlob,held.Blob)&&reviewedListener!=null&&reviewedListener.Same(displayed);
+            }
+        }
+
+        // Bind the optional retirement permit to the listener previously
+        // checked by ordinary takeover. Native confirmation checks it again.
+        internal Func<int> RetiringClashWitness()
+        {
+            lock(sync){
+                try{
+                    if(held==null||lost||owner==null||localRetired||!OldLocalServer(held)||
+                       guardedReturn==null||!SameBlob(guardedBlob,held.Blob)||!guardedReturn()||
+                       reviewedListener==null||!reviewedListener.Valid)return null;
+                    int family;
+                    int port=IndependenceProbe.LocalPort(Raw.StringOf(held.Before[Server]),out family);
+                    if(port<1||port==held.Port||(family!=4&&family!=6))return null;
+#if CLASH_EXIT_INTEGRATED
+                    return ExitTestWitness(port,family,reviewedListener);
+#else
+                    if(!(host is WindowsHost))return null;
+                    return WatchVerge(port,family,reviewedListener);
+#endif
+                }catch{return null;}
+            }
+        }
+#endif
         // Display only. Never pass a cached preflight as a grant to ConfirmView.
         internal bool ReadReviewEndpoint(string key,string status,out int port,out int family)
         {
@@ -15,7 +46,7 @@ namespace Orbit
             lock(sync){
                 if(String.IsNullOrEmpty(key)||key!=handoffKey||handoffState==null||
                    (status!="external"&&status!="off")||held!=null||owner!=null||lost)return false;
-                var state=host.Read();
+                var state=ReadForReview();
                 if(!state.Matches(state.Values)||!SameBlob(handoffState,StateDigest(state,null))||
                    (Raw.Flag(state.Values[Enable])==1)!=(status=="external"))return false;
                 if(status=="external")port=IndependenceProbe.LocalPort(Raw.StringOf(state.Values[Server]),out family);
@@ -32,7 +63,7 @@ namespace Orbit
         {
             public string name="",reason="";
             public int port;
-            public bool local,ready;
+            public bool local,ready,canWaitExit;
         }
         // Reuse only the friendly label. The listener identity itself is
         // always inspected anew, including when the dialog requests a retry.
@@ -42,6 +73,29 @@ namespace Orbit
             internal string Name;
         }
         private volatile ListenerLabel lastLabel;
+#if ORBIT_PROXY_WATCH
+        private bool CanOfferClashGuard(Session s)
+        {
+            var label=lastLabel;
+            return label!=null&&label.Name=="Clash Verge"&&Watchable(s)&&!TimedHandoff&&
+                !NetworkSuspended(s)&&!NetworkPending(s,options)&&lease.CanWatchRetirement(label.Listener);
+        }
+
+        private Func<int> CaptureClashExit(Session s)
+        {
+            var witness=lease.RetiringClashWitness();
+            if(witness==null)return null;
+            var observer=Volatile.Read(ref networkObserver);
+            long generation=NetworkGeneration(s),revision=s.Native.NetworkRevision;
+            string profile=s.ProfileId,selection=s.Selected,mode=options.Mode;
+            // The consent names this particular connection, not whichever
+            // route may be active after a network or profile transition.
+            return ()=>Watchable(s)&&s.ProfileId==profile&&s.Selected==selection&&options.Mode==mode&&
+                Volatile.Read(ref networkObserver)==observer&&NetworkGeneration(s)==generation&&
+                s.Native.NetworkRevision==revision&&!NetworkSuspended(s)&&!NetworkPending(s,options)
+                ?witness():-1;
+        }
+#endif
         private string ListenerName(TrialListener listener)
         {
             var known=lastLabel;
@@ -60,7 +114,11 @@ namespace Orbit
         {
             string status=proxy;
             if(test||lease==null||s==null||(status!="external"&&status!="off")||
+#if CLASH_EXIT_INTEGRATED
+               status!="off")return null;
+#else
                trialListener!=(Func<int,int,TrialListener>)TrialListener.Inspect)return null;
+#endif
             var info=new ReviewInfo();
             try{
                 int family,port;
@@ -81,7 +139,14 @@ namespace Orbit
                         return info;
                     }
                     string failure;
-                    var listener=TrialListener.Inspect(port,family,out failure);
+                    bool vacant;
+                    var listener=TrialListener.Inspect(port,family,out failure,out vacant);
+                    var waiting=Volatile.Read(ref exitSession7820);
+                    var proof=waiting==null?null:Volatile.Read(ref waiting.Proof);
+                    if(vacant&&proof!=null&&waiting.Same()&&proof.SawVacancy7821(key)){
+                        info.reason="原代理端口已经释放，正在等待系统代理关闭。";
+                        return info;
+                    }
                     if(!lease.BindDisplayedListener(ref key,listener,sequence)){
                         info.reason="当前代理信息已更新，请重新检查。";
                         return info;
@@ -91,6 +156,8 @@ namespace Orbit
                         return info;
                     }
                     info.name=ListenerName(listener);
+                    info.canWaitExit=info.name=="Clash Verge"&&(options.Mode=="global"||options.Mode=="rule")&&
+                        lease.CanWaitForClashExit(key,s.Port);
                 }
                 if(pending)info.reason="有待应用的网络或配置更改。请先应用更改，再重新检查。";
                 else if(!Live(s)||s.Uncertain||NetworkSuspended(s))info.reason="网络或线路状态尚未稳定，请稍后重新检查。";
@@ -150,10 +217,180 @@ namespace Orbit
         // Native, one-use evidence for ordinary WebView commands. A JSON
         // "confirmed" flag alone cannot carry it. The tray, shutdown and
         // explicitly granted login paths do not originate in the WebView.
+        // A prepared exit is observation only. Switching Windows requires a
+        // new, foreground, one-use approval against an actual off snapshot.
+        private sealed class ExitSession7820
+        {
+            internal int Id;
+            internal string Ticket,OffKey;
+            internal ProxyLease.ClashExitWait Proof;
+            internal Func<bool> Same;
+        }
+        private ExitSession7820 exitSession7820;
+
+        // Keep the review and the receipt in the same sequenced state message.
+        // The foreground grant still rechecks Windows, the listener and the route.
+        private object ExitReview7821(Session s,string key,ReviewInfo review)
+        {
+            try{
+                var item=Volatile.Read(ref exitSession7820);
+                if(item==null||proxy!="off"||review==null||!review.ready||s!=active||
+                   Volatile.Read(ref busy)!=0||touchedProxy||TimedHandoff)return null;
+                string ticket=Volatile.Read(ref item.Ticket);
+                if(ticket==null||key!=item.OffKey||!item.Same())return null;
+                int remainingMs=item.Proof.RemainingForReview7821(key);
+                if(remainingMs>0&&item==Volatile.Read(ref exitSession7820))
+                    return new{requestId=item.Id,exitTicket=ticket,offKey=key,remainingMs};
+            }catch{}
+            return null;
+        }
+
+        // A lost WebView close must not block an independent, newly
+        // confirmed manual connection after the previous proof expired.
+        private bool ExitBlocksPlain7821()
+        {
+            var item=Volatile.Read(ref exitSession7820);
+            if(item==null)return false;
+            if(Volatile.Read(ref item.Ticket)==null||Volatile.Read(ref busy)!=0||
+                item.Proof.RemainingForReview7821(item.OffKey)>0)return true;
+            Interlocked.CompareExchange(ref exitSession7820,null,item);
+            return Volatile.Read(ref exitSession7820)!=null;
+        }
+
+        private void FinishExit7821(Map msg)
+        {
+            var grant=Get<ProxyApproval>(msg,"nativeProxyApproval",null);
+            if(grant!=null&&grant.Request==msg&&grant.Exit!=null&&Volatile.Read(ref grant.Used)!=0)
+                Interlocked.CompareExchange(ref exitSession7820,null,grant.Exit);
+        }
+
+        internal void CancelExit7820(int id)
+        {
+            var item=Volatile.Read(ref exitSession7820);
+            if(item!=null&&item.Id==id)Interlocked.CompareExchange(ref exitSession7820,null,item);
+        }
+        internal async Task PrepareExit7820(int id,int generation,string key,Func<bool> present,Func<string,bool> ask)
+        {
+            if(id<=0||test||lease==null||key==null||key.Length!=32)return;
+            Action<string> report=phase=>{
+#if ORBIT_PRIVACY_HOST
+                if(phase=="waiting")Connection7815("cmExitWait");
+                else if(phase=="unavailable")Connection7815("cmExitRoute");
+                else if(phase=="expired")Connection7815("cmExitExpired");
+                else if(phase=="changed")Connection7815("cmExitChanged");
+#endif
+                Post(new{type="clashExitResult",requestId=id,phase});
+            };
+            var s=active;
+            ExitSession7820 token=null;
+            bool retain=false;
+            try{
+                if(!ready||exiting||ended||!Live(s)||s.Epoch!=generation||proxy!="external"||
+                    touchedProxy||TimedHandoff||!present()||NetworkPending(s,options)||
+                    NetworkSuspended(s)||Volatile.Read(ref busy)!=0||
+                    !lease.CanWaitForClashExit(key,s.Port)){
+                    report("changed");return;
+                }
+                int port=s.Port;
+                string choice=s.Selected,mode=options.Mode;
+                long network=NetworkGeneration(s),revision=s.Native.NetworkRevision;
+                if(mode!="global"&&mode!="rule"){report("changed");return;}
+                token=new ExitSession7820{Id=id};
+                token.Same=()=>Volatile.Read(ref exitSession7820)==token&&active==s&&
+                    ready&&!ended&&!exiting&&Live(s)&&s.Epoch==generation&&!s.Uncertain&&s.Port==port&&
+                    options.Mode==mode&&s.Selected==choice&&!NetworkSuspended(s)&&
+                    !NetworkPending(s,options)&&network==NetworkGeneration(s)&&s.Native.NetworkRevision==revision;
+                Interlocked.Exchange(ref exitSession7820,token);
+                if(!ask("先检查星轨，再等你退出 Clash Verge？\n\n星轨会在当前线路检查 Cloudflare HTTPS。规则模式可能直连。检测通过后，请在 3 分钟内从 Clash Verge 的设置中正常退出。\n\n等待期间不会修改 Windows。原代理退出到你确认连接之间，使用系统代理的应用可能直连或暂时离线。确认前请暂停敏感操作。")){
+                    report("cancelled");return;
+                }
+                if(!present()||!token.Same()||proxy!="external"||touchedProxy||TimedHandoff||
+                   !lease.CanWaitForClashExit(key,port)){report("changed");return;}
+                // Reuse the same route/HTTPS checks as the real handoff, with
+                // no lease preparation, no registry writes, and no auto-retry.
+                await Task.Run(async delegate{
+                    using(var cap=CancellationTokenSource.CreateLinkedTokenSource(life,s.Token)){
+                        cap.CancelAfter(17000);
+                        if(!await s.Route.WaitAsync(1400,cap.Token).ConfigureAwait(false))
+                            throw new OperationCanceledException();
+                        try{
+                            if(!token.Same()||!await startupListener(port,cap.Token).ConfigureAwait(false))
+                                throw new OperationCanceledException();
+                            var valid=await s.Native.CheckProxyRoute(mode,choice,cap.Token).ConfigureAwait(false);
+                            if(mode=="rule")await s.Native.CheckRuleProxy(port,cap.Token,null).ConfigureAwait(false);
+                            if(!valid()||!token.Same())throw new OperationCanceledException();
+                        }finally{s.Route.Release();}
+                    }
+                }).ConfigureAwait(false);
+                if(!token.Same()||proxy!="external"||touchedProxy||TimedHandoff||
+                   (token.Proof=lease.WaitForClashExit(key,port))==null){
+                    report("changed");return;
+                }
+                report("waiting");
+#if ORBIT_PROXY_WATCH
+                // This path stays read-only and still requires the existing
+                // stable snapshot and a fresh foreground confirmation. Wake
+                // promptly when the old program changes the Windows switch.
+                using(var wake=new SemaphoreSlim(0,1))
+                using(var observation=lease.ObserveSettings(delegate{
+                    try{wake.Release();}catch(SemaphoreFullException){}catch(ObjectDisposedException){}
+                })){
+                int followups=0;
+#endif
+                for(int n=0;n<185;){
+#if ORBIT_PROXY_WATCH
+                    if(observation!=null&&await wake.WaitAsync(followups>0?120:1000,s.Token).ConfigureAwait(false)){
+                        await Task.Delay(60,s.Token).ConfigureAwait(false);
+                        followups=10;
+                    }else if(observation!=null&&followups>0)followups--;
+                    else{
+                        if(observation==null)await Task.Delay(1000,s.Token).ConfigureAwait(false);
+                        ++n;
+                    }
+#else
+                    await Task.Delay(1000,s.Token).ConfigureAwait(false);
+                    ++n;
+#endif
+                    if(!token.Same()||touchedProxy||TimedHandoff||Volatile.Read(ref busy)!=0){
+                        report("changed");return;
+                    }
+                    string off;
+                    var phase=token.Proof.Poll(out off);
+                    if(phase=="waiting")continue;
+                    if(phase!="ready"){report(phase=="expired"?"expired":"changed");return;}
+                    lock(changes){
+                        if(!token.Same()||touchedProxy||TimedHandoff||Volatile.Read(ref busy)!=0||
+                            !token.Proof.Current(off)||lease.Status!="off"){report("changed");return;}
+                        proxy="off";
+                        token.OffKey=off;
+                        Volatile.Write(ref token.Ticket,Guid.NewGuid().ToString("N"));
+                    }
+                    State();
+                    // A fast foreground confirmation can already be committing.
+                    // Never re-open its journal here.
+                    if(!token.Same())return;
+#if ORBIT_PRIVACY_HOST
+                    Connection7815("cmExitReady");
+#endif
+                    Post(new{type="clashExitResult",requestId=id,phase="ready",offKey=off,exitTicket=token.Ticket,remainingMs=token.Proof.RemainingForReview7821(off)});
+                    retain=true;return;
+                }
+#if ORBIT_PROXY_WATCH
+                }
+#endif
+                report("expired");
+            }catch{if(!ended&&!exiting)report(token!=null&&token.Proof==null?"unavailable":"changed");}
+            finally{if(!retain&&token!=null)Interlocked.CompareExchange(ref exitSession7820,null,token);}
+        }
+
         private sealed class ProxyApproval
         {
+#if ORBIT_PROXY_WATCH
+            internal Func<int> ExitWitness;
+#endif
             internal string Action;
             internal Func<bool> Current,PriorReady,Timely;
+            internal ExitSession7820 Exit;
             internal Map Request;
             internal int Used;
         }
@@ -170,9 +407,18 @@ namespace Orbit
                 var approval=new ProxyApproval{Action=op,Request=msg};
                 Func<bool> view=null;
                 bool handoff=op=="takeover";
+                ExitSession7820 exit=null;
+                if(msg.ContainsKey("exitTicket")){
+                    exit=Volatile.Read(ref exitSession7820);
+                    if(!handoff||nativeTray||status!="off"||exit==null||exit.Ticket==null||
+                        S(msg,"exitTicket")!=exit.Ticket||S(msg,"takeoverKey")!=exit.OffKey||
+                        !exit.Same()||!exit.Proof.Current(exit.OffKey))return null;
+                }
+                else if(handoff&&ExitBlocksPlain7821())return null;
+                approval.Exit=exit;
                 if(nativeTray&&!handoff)return null;
                 if(handoff){
-                    if(msg.Count!=(nativeTray?8:9)||(nativeTray?msg.ContainsKey("requestId"):Get(msg,"requestId",0)<=0)||
+                    if(msg.Count!=(nativeTray?8:exit==null?9:10)||(nativeTray?msg.ContainsKey("requestId"):Get(msg,"requestId",0)<=0)||
                         !Live(s)||s.Uncertain||
                         !msg.ContainsKey("previous")||!(msg["previous"] is string)||S(msg,"previous")!=s.Selected||
                         S(msg,"mode")!=options.Mode||S(msg,"lease")!=status||touchedProxy||
@@ -182,9 +428,22 @@ namespace Orbit
                     if(msg.Count!=5||status!="conflict"||S(msg,"ticket").Length!=32)return null;
                     view=()=>lease.ArchiveTicket()==S(msg,"ticket");
                 }else if(op=="retireLocal"){
-                    if(msg.Count!=6||status!="owned"||!touchedProxy||!Live(s)||s.Uncertain||
+                    int fields=6;
+#if ORBIT_PROXY_WATCH
+                    if(msg.ContainsKey("watchClashExit")){
+                        if(!Get(msg,"watchClashExit",false)||!CanOfferClashGuard(s))return null;
+                        fields++;
+                        approval.ExitWitness=CaptureClashExit(s);
+                        if(approval.ExitWitness==null)return null;
+                    }
+#endif
+                    if(msg.Count!=fields||status!="owned"||!touchedProxy||!Live(s)||s.Uncertain||
                         S(msg,"id")!=s.ProfileId||S(msg,"ticket").Length!=32)return null;
-                    view=()=>lease.LocalExitTicket()==S(msg,"ticket");
+                    view=()=>lease.LocalExitTicket()==S(msg,"ticket")
+#if ORBIT_PROXY_WATCH
+                        &&(approval.ExitWitness==null||approval.ExitWitness()==0)
+#endif
+                        ;
                 }else if(op=="restore"){
                     if(msg.Count!=4||!touchedProxy||status!="owned")return null;
                 }else if(op=="recover"){
@@ -203,9 +462,10 @@ namespace Orbit
                 long network=NetworkGeneration(s),revision=s==null?0:s.Native.NetworkRevision,issued=trialClock();
                 approval.Timely=delegate {
                     long now=trialClock();
-                    return now>=issued&&now-issued<120000L;
+                    return now>=issued&&now-issued<120000L&&(exit==null||exit.Same()&&exit.Proof.ExitConfirmed());
                 };
                 approval.Current=delegate {
+                    if(handoff&&exit==null&&Volatile.Read(ref exitSession7820)!=null)return false;
                     if(ended||exiting||!ready||active!=s||generation!=Volatile.Read(ref epoch)||
                         status!=proxy||touched!=touchedProxy||marker!=lease.NetworkMarker||
                         msg.Count!=copy.Count+(msg.ContainsKey("nativeProxyApproval")?1:0)||!approval.Timely())return false;
@@ -220,7 +480,7 @@ namespace Orbit
                         object value;
                         if(!msg.TryGetValue(entry.Key,out value)||!Object.Equals(value,entry.Value))return false;
                     }
-                    return view()&&approval.Timely();
+                    return (exit==null||exit.Proof.Current(exit.OffKey))&&view()&&approval.Timely();
                 };
                 int confirmed=0;
                 return delegate {
@@ -388,6 +648,7 @@ namespace Orbit
                 Interlocked.Exchange(ref a.Used,1)!=0||!TrialRequestCurrent(a))
                 throw new FormatException(TrialChanged);
             if(op=="trialStart")return await BeginTrial(a).ConfigureAwait(false);
+            string kept;
             lock(changes){
                 if(!TrialRequestCurrent(a))throw new FormatException(TrialChanged);
                 var t=proxyTrial;
@@ -412,8 +673,10 @@ namespace Orbit
                 }
                 s.AcquiredProxy=true;
                 FinishTrialLocked(t,"kept","已结束试运行，星轨将继续管理系统代理。");
-                return proxyTrial.Note;
+                kept=proxyTrial.Note;
             }
+            ConfirmRecoveryOwnership7820(s);
+            return kept;
         }
 
         private async Task<string> BeginTrial(TrialApproval a)
@@ -636,11 +899,14 @@ namespace Orbit
         {
             var ct=t.Probe.Token;
             bool locked=false,ran=false,ok=false;
+            WebProof proof=null;
             try{
                 t.Probe.CancelAfter(15000);
                 locked=await s.Route.WaitAsync(0,ct).ConfigureAwait(false);
                 if(locked&&proxyTrial==t&&Live(s)&&!NativeTunRoute.Active&&
                     SameTrialRoute(t,s,NetworkGeneration(s))&&t.Origin.Current()){
+                    proof=BindWebScope(s,new WebProof{Epoch=t.Epoch,Mode=options.Mode,Network=t.Generation,
+                        Revision=t.Revision});
                     ran=true;
                     if(!TunAdapters.Inspect(null,false).Conflict&&await startupListener(s.Port,ct).ConfigureAwait(false)){
                         ct.ThrowIfCancellationRequested();
@@ -655,11 +921,11 @@ namespace Orbit
             }catch{/* A bounded failure is recorded without echoing transport data. */}
             finally{
                 if(locked)s.Route.Release();
-                try{CompleteTrialProbe(t,s,ran,ok);}
+                try{CompleteTrialProbe(t,s,ran,ok,proof);}
                 finally{t.Probe.Dispose();}
             }
         }
-        private void CompleteTrialProbe(ProxyRun t,Session s,bool ran,bool ok)
+        private void CompleteTrialProbe(ProxyRun t,Session s,bool ran,bool ok,WebProof proof)
         {
             lock(changes){
                 if(proxyTrial!=t||ended||exiting||!Live(s))return;
@@ -677,11 +943,13 @@ namespace Orbit
                     next.Next=now+(ran?TrialInterval:5000);
                     next.Note="线路切换中，稍后重新复核。";
                     if(ran){
+                        ok=ok&&SameWebScope(s,proof);
                         next.Checked=Now();
                         next.Failures=ok?0:t.Failures+1;
                         next.Note=ok?"最近一次 HTTPS 复核通过。":"一次复核未通过，将再验证一次。";
-                        recentWeb=new WebProof{Epoch=t.Epoch,Mode=options.Mode,Network=t.Generation,
-                            Revision=t.Revision,At=next.Checked,Failed=!ok};
+                        proof.At=next.Checked;
+                        proof.Failed=!ok;
+                        recentWeb=proof;
                     }
                     if(next.Failures>=2)
                         AutomaticTrialEnd(next,"连续两次复核未通过，已结束试运行并恢复原代理设置。");

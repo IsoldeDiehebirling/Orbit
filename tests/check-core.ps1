@@ -13,7 +13,7 @@ $isolatedNames=@(
     'CanonicalLabelTests','PolicyGraphTest','RoutingRulesTest','SubscriptionLinksTest',
     'TrayGroupTest','TrayPinsTest','QualityIdentityTest','NodeRoutesTest',
     'ControllerTest','ServiceCheckTest','EngineApiTest','ConnectionCloseTest',
-    'ProxyLeaseTest','ProxyWatchTest','ProxyRescueTest','IndependenceProbeTest','NetworkRecoveryTest','SubscriptionRefreshTest','DnsFilterTest','DnsRoutingTest','DnsFilterImportTest','ProxyPortGuardTest',
+    'ProxyLeaseTest','ClashExitWaitTest','ResponseProof7822Test','ExitIntegratedTest','ProxyWatchTest','ProxyRescueTest','IndependenceProbeTest','NetworkRecoveryTest','SubscriptionRefreshTest','DnsFilterTest','DnsRoutingTest','DnsFilterImportTest','ProxyPortGuardTest',
     'SubscriptionRoutesTest','RuleSourceTest','VergeMigrationTest',
     'LibraryGateTest','SelectionIdTest','VergeMigrationGateTest','RouteBookTest','VaultSessionTest',
     'RuleLinkTest','RuleMergeTest','StandbyTest','FastRecovery769','RecoveryProbe76Test','NativeTraceTest','LineCheckTest','LiveEarthTest','PolicyIntegrationTest','ProfileChangesTest',
@@ -141,6 +141,7 @@ try {
     Invoke-OrbitTest 'PolicyGraphTest' @('ProfileParser','PolicyGraph') @("/r:$yaml")
     Invoke-OrbitTest 'EngineApiTest' 'EngineApi'
     Invoke-OrbitTest 'ProxyLeaseTest' 'ProxyLease'
+    Invoke-OrbitTest 'ClashExitWaitTest' @('ProxyLease','ProxyTrial','IndependenceProbe','IndependenceController') @('/define:ORBIT_NATIVE,ORBIT_TUN_NATIVE,ORBIT_INDEPENDENCE_TEST,CLASH_EXIT_QA','/main:Orbit.ClashExitWaitTest',"$PSScriptRoot\ProxyLeaseTest.cs")
     Invoke-OrbitTest 'ProxyRescueTest' @('ProxyLease','ProxyRescue') @('/define:PROXY_RESCUE_QA','/main:Orbit.ProxyRescueTest',"$PSScriptRoot\ProxyLeaseTest.cs")
     Invoke-OrbitTest 'IndependenceProbeTest' @('ProxyLease','IndependenceProbe','IndependenceController') @('/define:ORBIT_NATIVE,ORBIT_TUN_NATIVE,ORBIT_INDEPENDENCE_TEST')
     Invoke-OrbitTest 'ProxyWatchTest' @('ProxyLease','ProxyWatch') @('/define:ORBIT_PROXY_WATCH,ORBIT_TUN_NATIVE,PROXY_WATCH_QA','/main:Orbit.ProxyWatchTest',"$PSScriptRoot\ProxyLeaseTest.cs")
@@ -184,6 +185,8 @@ try {
     }
     Invoke-OrbitTest 'StandaloneTest' $backend ($backendOptions+@('/define:LEASE_QA','/main:Orbit.StandaloneTest',"$PSScriptRoot\ProxyLeaseTest.cs"))
     Invoke-OrbitTest 'ProxyTrialTest' $backend ($backendOptions+@('/define:PROXY_TRIAL_QA','/main:Orbit.ProxyTrialTest',"$PSScriptRoot\ProxyLeaseTest.cs"))
+    Invoke-OrbitTest 'ResponseProof7822Test' $backend ($backendOptions+@('/main:Orbit.ResponseProof7822Test'))
+    Invoke-OrbitTest 'ExitIntegratedTest' $backend ($backendOptions+@('/define:PROXY_TRIAL_QA,CLASH_EXIT_INTEGRATED','/main:Orbit.ExitIntegratedTest',"$PSScriptRoot\ProxyLeaseTest.cs","$PSScriptRoot\ProxyTrialTest.cs"))
     Invoke-OrbitTest 'LocalDnsCheckTest' $backend ($backendOptions+@('/define:LOCAL_DNS_QA'))
     Invoke-OrbitTest 'NativeMrsTest' $backend $backendOptions
     Invoke-OrbitTest 'NativeSessionTest' $backend $backendOptions

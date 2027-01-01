@@ -90,7 +90,7 @@ window.OrbitPrivacy=(()=>{
   }
   function draw(name,refresh=false){
     if(awaiting&&!document.hidden&&!env.read().shellHidden){const next=awaiting;awaiting='';queueMicrotask(()=>open(next))}
-    if(page!==name){page=name;filter='all'}
+    if(page!==name){page=name;filter='all';moreIncidents=false}
     if(!Object.hasOwn(pages,page))return;
     const {screen}=env,prev=screen.querySelector('.pv-view');
     if(!refresh&&prev)return;
@@ -222,6 +222,38 @@ window.OrbitPrivacy=(()=>{
     });
     return box;
   }
+  let moreIncidents=false;
+  function incidentPanel(body,items,tab){
+    if(filter==='all'&&items.length){
+      const recent=items[0],copy=row('pv-copy',el('strong','',recent.title),
+        el('p','',date(recent.time)+' '+clock(recent.time)+' · 最近一次记录'));
+      body.append(row('pv-panel pv-row cm-brief',glyph('pulse',20),copy,
+        button('networkHistory','连接记录',()=>tab.click(),'pv-link')));
+    }
+    if(filter!=='network')return;
+    const panel=el('section','pv-panel cm-events');
+    const clear=button('clearNetwork','清空记录',()=>send('clearNetwork'),'pv-danger');
+    clear.disabled=!items.length;
+    panel.append(row('pv-row pv-header',glyph('pulse',20),el('strong','','连接记录'),clear));
+    panel.append(el('p','cm-caption',data.incidentMemory?'本地存储不可用，记录仅在本次运行中显示。':'仅保存在这台电脑上，最多保留 30 天内的 80 条记录。不记录网址、IP 或订阅内容。'));
+    if(!items.length)panel.append(el('p','cm-no-events','暂时没有新的连接记录。'));
+    const list=el('ol','cm-times');
+    for(const item of items.slice(0,moreIncidents?80:4)){
+      const li=el('li','cm-event'),t=timestamp(item.time);
+      t.textContent=date(item.time)+' '+fmt(item.time,{hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+      const copy=row('pv-copy',el('strong','',item.title),el('p','',item.body));
+      li.append(t,copy);list.append(li);
+    }
+    panel.append(list);
+    if(items.length>4){
+      const more=button('moreNetwork',moreIncidents?'收起记录':'查看全部 '+items.length+' 条',()=>{
+        moreIncidents=!moreIncidents;draw(page,true);
+        if(!moreIncidents)env.screen.querySelector('.cm-events')?.scrollIntoView({block:'start'});
+      });
+      more.setAttribute('aria-expanded',String(moreIncidents));panel.append(more);
+    }
+    body.append(panel);
+  }
   function inbox(body){
     const messages=data.messages.slice().sort((x,y)=>y.time-x.time);
     const unread=messages.filter(m=>!m.read).length;
@@ -238,12 +270,16 @@ window.OrbitPrivacy=(()=>{
     for(const [id,label] of Object.entries(categories)){
       const b=button('filter-'+id,label,()=>{if(filter!==id){filter=id;draw(page,true);env.screen.querySelector('.pv-view').scrollTop=0}},'pv-choice');
       const count=id==='all'?messages.length:id==='unread'?unread:messages.filter(m=>m.kind===id).length;
-      b.setAttribute('aria-label',label+'，'+count+' 条');b.append(el('span','pv-total',count));
+      const history=id==='network'&&Array.isArray(data.incidents);
+      b.setAttribute('aria-label',label+'，'+count+' 条'+(history?'消息，'+data.incidents.length+' 条连接记录':''));
+      if(!history||count)b.append(el('span','pv-total',count));
       b.setAttribute('aria-pressed',String(id===filter));tabs.append(b);
     }
     toolbar.append(tabs);
+    const hasRecords=Array.isArray(data.incidents);
+    if(hasRecords)incidentPanel(body,data.incidents,tabs.querySelector('[data-pv="filter-network"]'));
     const shown=messages.filter(m=>filter==='all'||(filter==='unread'?!m.read:m.kind===filter));
-    if(!shown.length)body.append(empty('chat',filter==='all'?'还没有消息':filter==='unread'?'消息都读完了':'暂无'+categories[filter]+'消息',filter==='unread'?'选择「全部」查看已读记录。':'新的提醒会显示在这里。'));
+    if(!shown.length&&!(hasRecords&&(filter==='network'||filter==='all'&&data.incidents.length)))body.append(empty('chat',filter==='all'?'还没有消息':filter==='unread'?'消息都读完了':'暂无'+categories[filter]+'消息',filter==='unread'?'选择「全部」查看已读记录。':'新的提醒会显示在这里。'));
     let when='',group;
     for(const m of shown){
       const day=date(m.time);

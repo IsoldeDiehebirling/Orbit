@@ -14,7 +14,7 @@ namespace Orbit
 {
     internal sealed partial class OrbitWindow
     {
-        private PrivacyJournal journal;
+        private PrivacyJournal journal, connectionJournal;
         private readonly PrivacyWatch watch73=new PrivacyWatch();
         private readonly PrivacyGate filters73=new PrivacyGate();
         private readonly Dictionary<string,string> clients73=new Dictionary<string,string>();
@@ -35,6 +35,7 @@ namespace Orbit
             if(parallel||test||capture!=null||journal!=null||controller==null)return;
             using(var account=WindowsIdentity.GetCurrent())admin73=new WindowsPrincipal(account).IsInRole(WindowsBuiltInRole.Administrator);
             journal=new PrivacyJournal(dataRoot);
+            connectionJournal=new PrivacyJournal(dataRoot,true);
             clock73.Tick+=delegate{Tick73();};
             tray.BalloonTipClicked+=delegate{OnUI(ShowInbox73);};
             saved74=new PrivacyPreferences(dataRoot);
@@ -47,13 +48,18 @@ namespace Orbit
             Restore();
             State73();
         }
+        private void RecordConnection7815(string key)
+        {
+            if(!closing&&connectionJournal!=null&&connectionJournal.Add(key))State73();
+        }
         private void Notify73(string key,bool sound)
         {
             if(journal==null||closing)return;
             bool startup=key=="restoreFailed"||key=="restorePending";
             // Deduplicate the journal across launches, but still alert the user
             // once in a new session when startup protection was not restored.
-            if(!journal.Add(key)&&(!startup||startWarned74))return;
+            bool recorded=connectionJournal!=null && connectionJournal.Add(key);
+            if(!journal.Add(key)&&(!startup||startWarned74)){if(recorded)State73();return;}
             if(startup)startWarned74=true;
             if(notice73&&sound&&tray.Visible){
                 try{
@@ -116,7 +122,8 @@ namespace Orbit
             var dto=new {saved=hasSaved74,restoring=loading74,startup=restore74,enabled=watch73.Enabled,admin=admin73,phase=gateError73?"error":watch73.Phase,
                 detail=Detail73(),baseline=watch73.Baseline,current=watch73.Current,checkedAt=last73,
                 interval=interval73,apps=clients73.Select(x=>new{id=x.Key,name=Path.GetFileName(x.Value)}).ToArray(),
-                paused=pause73&&!gateError73,armed=clients73.Count>0&&!gateError73&&interlock74,messages=journal.Items(),memoryOnly=journal.MemoryOnly,updateOffer=offer73,updateMessageId=offerMessage73,notice=notice73,revision=watch73.Revision};
+                paused=pause73&&!gateError73,armed=clients73.Count>0&&!gateError73&&interlock74,messages=journal.Items(),memoryOnly=journal.MemoryOnly,
+                incidents=connectionJournal==null?null:connectionJournal.Items(),incidentMemory=connectionJournal==null||connectionJournal.MemoryOnly,updateOffer=offer73,updateMessageId=offerMessage73,notice=notice73,revision=watch73.Revision};
             opening73=opening73&&page=="";
             Publish(new {type="privacy73",data=dto,page});
         }
@@ -376,7 +383,8 @@ namespace Orbit
                     case "remove":Remove73(id);break;
                     case "read":journal.Read(id);break;
                     case "readAll":journal.ReadAll();break;
-                    case "clear":if(Ask73("清空这台电脑上的星轨消息记录？这不会更改当前保护状态。")){journal.Clear();offer73=offerMessage73="";}break;
+                    case "clearNetwork":if(connectionJournal!=null&&id==""&&Ask73("清空这台电脑上的连接记录？消息和网络设置将保留。"))connectionJournal.Clear();break;
+                    case "clear":if(Ask73("清空这台电脑上的星轨消息？连接记录和保护设置将保留。")){journal.Clear();offer73=offerMessage73="";}break;
                     case "notice":if(!hasSaved74)notice73=!notice73;break;
                 }
             }catch{

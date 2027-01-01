@@ -14,7 +14,9 @@
   width:.47em;height:.47em;border-radius:50%;background:currentColor
 }
 :is(#proxyWatch4,#proxyRescue4)[aria-pressed=true]{background:var(--chosen)}
-:is(#proxyWatch4,#proxyRescue4):is([data-stage=armed],[data-stage=repaired]) span:last-child{color:var(--mint,var(--cyan))}
+:is(#proxyWatch4,#proxyRescue4):is([data-stage=armed],[data-stage=handoff],[data-stage=repaired]) span:last-child{color:var(--mint,var(--cyan))}
+.cl-exit-watch{display:flex;align-items:flex-start;gap:10px;margin-block-start:14px;padding:11px 12px;border-radius:12px;background:rgba(104,165,245,.11);line-height:1.55;font-size:13px;cursor:pointer}
+.cl-exit-watch input[type=checkbox]{width:16px;height:16px;flex:none;margin:2px 0 0;accent-color:var(--cyan,#2089ee)}
 #proxyRescue4[data-stage=stopped] span:last-child{color:var(--yellow,var(--sub))}
 :is(#proxyWatch4,#proxyRescue4):is(:enabled:hover,[aria-pressed=true]){border-color:color-mix(in srgb,var(--cyan) 45%,transparent)}
 :is(#proxyWatch4,#proxyRescue4):enabled:hover{color:var(--cyan)}

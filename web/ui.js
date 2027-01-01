@@ -9,7 +9,7 @@
   const parallel=()=>client?.state?.parallel===true;
   const post=m=>{
     if(parallel()&&(!['window','ready','observer'].includes(m.type)||m.action==='alert'))return;
-    host?.postMessage(client?.state&&!['client','ready','settings','window','observer','appUpdate','independence','lineCheck','dnsPreview','storage','localDns','appTraffic','ruleLab','profileCompare','trayPrivacy'].includes(m.type)?{...m,epoch:client.state.epoch}:m);
+    host?.postMessage(client?.state&&!['client','ready','settings','window','observer','appUpdate','independence','lineCheck','dnsPreview','storage','localDns','appTraffic','ruleLab','profileCompare','mobileLink','trayPrivacy'].includes(m.type)?{...m,epoch:client.state.epoch}:m);
   };
   const make=(tag,cls,label)=>{
     const el=document.createElement(tag);if(cls)el.className=cls;

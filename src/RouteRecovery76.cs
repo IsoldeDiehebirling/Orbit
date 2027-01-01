@@ -98,7 +98,7 @@ namespace Orbit
         internal bool RelayStopped76()
         {
             lock(gate){
-                if(!Running)return true;
+                if(!Running||AlternateDead7822)return true;
 #if ORBIT_COMPAT
                 if(interop==null||interop.Failed!=WorkerFamily.None)return true;
 #endif
@@ -199,7 +199,7 @@ namespace Orbit
         {
             lock(standbySync){
                 if(standby!=plan||standbyRun!=null||!RelayStopped76(plan))return;
-                ForgetRecovery769();
+                ForgetRecovery769(keepOrder:true);
                 CancelStandby(plan.Owner);
                 StandbyNote(plan.Owner.Epoch,"error","备用线路的本地组件已停止，已撤回切换。请重新检查线路。",Now(),true);
             }
@@ -232,7 +232,7 @@ namespace Orbit
                 new[]{new LineCheck.Item(item.Id,item.Revision,item.Node)},"both",1);
             // Build the one selected, revision-matched node only. Never import
             // rules, remote update URLs, test URLs or other nodes into the relay.
-            var clean=LineCheck.Prepare(request,id=>Need(id),plan.Owner.Applied,run.Token);
+            var clean=LineCheck.Prepare(request,id=>Need(id),plan.Owner.Applied,run.Token,plan.Owner.Port);
             var transport=new NativeEngine(clean.Configuration,clean.Options,false);
             try{
                 transport.Prepare();
@@ -258,12 +258,114 @@ namespace Orbit
                 throw new OperationCanceledException();
             }
         }
-        private async Task<int> ReadSites76(StandbyRun run,NativeEngine.RecoveryRoute76 relay,
-                                             string original,bool busy76)
+        // Probe isolated leaves only. The low-frequency session warmup never
+        // installs an override, votes on a failure, or occupies standbyRun.
+        private bool WarmDue76(StandbyPlan plan)
         {
-            RequireStandbyRun(run,busy76);
+            // A successful "check now" rate-limits further main-line checks
+            // for 90 s. It must not swallow the separate, approved first
+            // backup preflight. Failed checks and handoffs still take priority.
+            return plan.Recovery&&plan.WarmNext>0&&StandbyClock()>=plan.WarmNext&&
+                warmRun==null&&standbyRun==null&&(!plan.Retrying||plan.Mask76==7&&plan.Attempts==0)&&plan.Cooldown==0&&
+                standbyPhase=="armed"&&OwnRecovery769();
+        }
+        private void BeginWarm76(StandbyPlan plan)
+        {
+            StandbyRun run;
+            lock(standbySync){
+                if(standby!=plan||!WarmDue76(plan)||Volatile.Read(ref busy)!=0||
+                   plan.Network<=0||StandbyNetwork(plan.Owner)!=plan.Network)return;
+                plan.WarmAt=0;plan.WarmMasks=new[]{-1,-1};plan.WarmMs=new int[2];
+                plan.WarmIncomplete=false;
+                plan.WarmNext=StandbyClock()+600000;
+                var current=plan.Watch76.Current;
+                if(current!=null&&plan.Choices.Length==1)return;
+                var source=CancellationTokenSource.CreateLinkedTokenSource(life,plan.Owner.Token);
+                source.CancelAfter(20000);
+                warmRun=run=new StandbyRun{Plan=plan,Network=plan.Network,Source=source,Token=source.Token};
+            }
+            Task.Run(()=>MeasureWarm76(run));
+        }
+        private void RequireWarm76(StandbyRun run)
+        {
+            run.Token.ThrowIfCancellationRequested();
+            var plan=run.Plan;
+            if(run.Cancelled||Volatile.Read(ref busy)!=0||!OwnRecovery769()||
+               StandbyNetwork(plan.Owner)!=run.Network)
+                throw new OperationCanceledException();
+            if(!StandbyCurrent(plan)){
+                // A lost lease/revision invalidates the underlying grant too.
+                // Never re-arm it by simply waiting for the next idle tick.
+                if(!run.Cancelled&&Volatile.Read(ref busy)==0)InvalidateStandby769(plan);
+                throw new OperationCanceledException();
+            }
             RequireUplink(run);
-            RequireStalls769(run);
+            lock(standbySync){
+                if(run.Cancelled||warmRun!=run||standbyRun!=null||standby!=plan)
+                    throw new OperationCanceledException();
+            }
+        }
+        private async Task MeasureWarm76(StandbyRun run)
+        {
+            var plan=run.Plan;
+            bool attempted=false,completed=false;
+            int transfers=plan.Transfers;
+            try{
+                var masks=new[]{-1,-1};
+                var elapsed=new int[2];
+                State();
+                run.Uplink=StandbyUplink();
+                RequireWarm76(run);
+                var current=plan.Watch76.Current;
+                for(int i=0;i<plan.Choices.Length;i++){
+                    if(current!=null&&current.Slot==i+1)continue;
+                    RequireWarm76(run);
+                    NativeEngine.RecoveryRoute76 relay=null;
+                    try{
+                        // The transport can itself start a worker or resolve
+                        // its endpoint. Count it against the consent budget.
+                        attempted=true;
+                        relay=OpenRelay76(run,i+1);
+                        RequireWarm76(run);
+                        long start=StandbyClock();
+                        masks[i]=await MeasureSites76(run,relay,null,false).ConfigureAwait(false);
+                        elapsed[i]=(int)Math.Max(1L,StandbyClock()-start);
+                    }catch{
+                        // Unknown local measurements are not failed sites.
+                        // Revalidate the entire grant before any other probe.
+                        RequireWarm76(run);
+                    }finally{
+                        if(relay!=null)relay.Engine.Dispose();
+                    }
+                }
+                RequireWarm76(run);
+                lock(standbySync){
+                    if(standby!=plan||warmRun!=run||standbyRun!=null||run.Cancelled||
+                       run.Token.IsCancellationRequested||!OwnRecovery769()||
+                       StandbyNetwork(plan.Owner)!=run.Network||plan.Watch76.Current!=current)return;
+                    plan.WarmIncomplete=masks[0]<0&&masks[1]<0;
+                    plan.WarmAt=plan.WarmIncomplete?0:Now();plan.WarmMasks=masks;plan.WarmMs=elapsed;
+                    plan.WarmNext=StandbyClock()+600000;
+                    completed=true;
+                }
+            }catch{ /* A revoked or incomplete idle batch has no routing effect. */ }
+            finally{
+                lock(standbySync)if(warmRun==run){
+                    warmRun=null;
+                    if(!completed&&standby==plan&&plan.Transfers==transfers&&plan.Cooldown==0){
+                        plan.WarmIncomplete=true;
+                        // Retry an interrupted local eligibility check. Once
+                        // any relay was attempted, retain the full interval.
+                        plan.WarmNext=StandbyClock()+(attempted?600000L:30000L);
+                    }
+                }
+                run.Source.Dispose();
+                if(!ended&&!exiting)State();
+            }
+        }
+        private async Task<int> MeasureSites76(StandbyRun run,NativeEngine.RecoveryRoute76 relay,
+                                              string original,bool fast)
+        {
             var engine=relay==null?run.Plan.Owner.Native:relay.Engine;
             string name=relay==null?original:relay.Leaf;
             int mask;
@@ -272,11 +374,20 @@ namespace Orbit
                 run.Plan.Choices[relay.Slot-1].Node,run.Token).ConfigureAwait(false);
             else
 #endif
-            mask=await engine.CheckRecoverySites76(name,7,run.Token,run.Early769&&!busy76).ConfigureAwait(false);
+            mask=await engine.CheckRecoverySites76(name,7,run.Token,fast).ConfigureAwait(false);
+            if(mask<0||mask>7)throw new OperationCanceledException();
+            return mask;
+        }
+        private async Task<int> ReadSites76(StandbyRun run,NativeEngine.RecoveryRoute76 relay,
+                                             string original,bool busy76)
+        {
+            RequireStandbyRun(run,busy76);
+            RequireUplink(run);
+            RequireStalls769(run);
+            int mask=await MeasureSites76(run,relay,original,run.Early769&&!busy76).ConfigureAwait(false);
             RequireUplink(run);
             RequireStandbyRun(run,busy76);
             RequireStalls769(run);
-            if(mask<0||mask>7)throw new OperationCanceledException();
             return mask;
         }
         private static Task Pause76(StandbyRun run,long firstStarted=0)
@@ -292,9 +403,13 @@ namespace Orbit
 #endif
             return Task.Delay(ms,run.Token);
         }
+        private static bool MissingOneSite7820(int mask)
+        {
+            return mask==3||mask==5||mask==6;
+        }
         // Commit is reversible. Revoke/exit always wins, including a stop
         // between the swap and the first byte of the post-switch check.
-        private async Task<bool> TrialRecovery76(StandbyRun run,NativeEngine.RecoveryRoute76 next,string original)
+        private async Task<bool> TrialRecovery76(StandbyRun run,NativeEngine.RecoveryRoute76 next,string original,bool lastReserve)
         {
             var plan=run.Plan;var s=plan.Owner;var watch=plan.Watch76;
             var before=watch.Current;
@@ -319,7 +434,24 @@ namespace Orbit
                 }finally{s.Route.Release();}
                 State();
                 await Pause76(run).ConfigureAwait(false);
-                if(await ReadSites76(run,next,original,true).ConfigureAwait(false)!=7)return false;
+                int verified=await ReadSites76(run,next,original,true).ConfigureAwait(false);
+                // Do not fall straight back to a known failed primary over a
+                // single missed site on the final reserve. A single, complete
+                // repeat must pass on its own, with the same lease and route.
+                if(lastReserve&&next!=null&&MissingOneSite7820(verified)){
+                    lock(standbySync){
+                        RequireStandbyRun(run,true);
+                        if(watch.Current!=next||
+                           s.Native.Trace.FailedSelector76(switchedAt,Now(),watch.Generation)==run.Selector76)return false;
+                        StandbyNote(s.Epoch,"verifying","最后一条备线有一个网站未通过，正在完整复测一次。");
+                    }
+                    State();
+                    await Pause76(run).ConfigureAwait(false);
+                    if(watch.Current!=next||
+                       s.Native.Trace.FailedSelector76(switchedAt,Now(),watch.Generation)==run.Selector76)return false;
+                    verified=await ReadSites76(run,next,original,true).ConfigureAwait(false);
+                }
+                if(verified!=7||next!=null&&next.Engine.AlternateDead7822)return false;
                 lock(standbySync){
                     RequireStandbyRun(run,true);
                     if(watch.Current!=next||
@@ -369,30 +501,54 @@ namespace Orbit
                 if(Interlocked.CompareExchange(ref busy,1,0)!=0)throw new OperationCanceledException();
                 claimed=true;work="standby";
                 RequireStandbyRun(run,true);
-                lock(standbySync)if(standby==plan)
+                lock(standbySync)if(standby==plan){
+                    // Live failover is authoritative. Never re-advertise stale
+                    // readiness after a failed trial or a rolled-back transfer.
+                    plan.WarmAt=0;plan.WarmMasks=new[]{-1,-1};plan.WarmMs=new int[2];plan.WarmIncomplete=false;
                     StandbyNote(s.Epoch,"switching","两轮检查都有至少两个网站打不开，正在按顺序核对备用线路。");
+                }
                 State();
                 // While already borrowing a route, the original gets a chance
                 // only after the current route fails. Never switch back on a timer.
-                for(int slot=before==null?1:0;slot<=plan.Choices.Length;slot++){
+                int lastReserve=plan.Choices.Length;
+                while(lastReserve>0&&((before!=null&&before.Slot==lastReserve)||
+                      (plan.Choices[lastReserve-1].Id==s.ProfileId&&plan.Choices[lastReserve-1].Node==original)))
+                    lastReserve--;
+                // Finish all eligible native reserves before starting any second
+                // transport. Never turn an inconclusive test or post-swap
+                // rollback into permission to try a different transport.
+                int retry7822=before!=null&&!before.Engine.Alternate7822?
+                    (plan.Dual7822&(1<<(before.Slot-1))):0;
+                int count7822=plan.Choices.Length;
+                for(int step=before==null?1:0;step<=count7822*2;step++){
+                    bool alternate=step>count7822;
+                    int slot=alternate?step-count7822:step;
+                    if(alternate&&(retry7822&(1<<(slot-1)))==0)continue;
                     RequireStandbyRun(run,true);
-                    if(before!=null&&slot==before.Slot)continue;
+                    if(before!=null&&slot==before.Slot&&alternate==before.Engine.Alternate7822)continue;
                     if(slot!=0&&plan.Choices[slot-1].Id==s.ProfileId&&
                        plan.Choices[slot-1].Node==original)continue;
                     NativeEngine.RecoveryRoute76 relay=null;
                     try{
+                        if(alternate)GuardAlternate7822(run,slot);
                         if(slot>0)relay=OpenRelay76(run,slot);
+#if ORBIT_COMPAT && ORBIT_MIHOMO
+                        if(alternate){
+                            relay.Engine.StartAlternate7822(relay.Leaf,s.Port,run.Token);
+                            GuardAlternate7822(run,slot);
+                        }
+#endif
                         int candidate=await ReadSites76(run,relay,original,true).ConfigureAwait(false);
                         // A last reserve with just one missing site can be
                         // transiently reachable. Retry the complete batch once
                         // on the very same relay. Never union partial masks,
                         // delay a later candidate, or relax post-swap checks.
-                        if(slot>0&&slot==plan.Choices.Length&&
-                           (candidate==3||candidate==5||candidate==6)){
+                        if(!alternate&&slot>0&&slot==lastReserve&&MissingOneSite7820(candidate)){
                             await Pause76(run).ConfigureAwait(false);
                             candidate=await ReadSites76(run,relay,original,true).ConfigureAwait(false);
                         }
                         if(candidate!=7){
+                            if(!alternate&&slot>0&&(before==null||before.Slot!=slot))retry7822|=plan.Dual7822&(1<<(slot-1));
                             s.Native.ReleaseRecovery76(relay);
                             continue;
                         }
@@ -404,9 +560,9 @@ namespace Orbit
                         RequireUplink(run);
                         continue;
                     }
-                    if(await TrialRecovery76(run,relay,original).ConfigureAwait(false)){
+                    if(await TrialRecovery76(run,relay,original,slot>0&&slot==lastReserve).ConfigureAwait(false)){
                         mask=7;at=Now();phase="cooldown";
-                        detail=(slot==0?"已恢复原线路。":"已启用备用 "+slot+"。")+"三个网站均复核通过，2 分钟后继续观察。";
+                        detail=(slot==0?"已恢复原线路。":"已启用备用 "+slot+(alternate?"（Mihomo）。":"。"))+"三个网站均复核通过，2 分钟后继续观察。";
                         key=slot==0?"recoveryOriginal76":"recoveryOk76";
                         return;
                     }
@@ -437,13 +593,16 @@ namespace Orbit
                                     plan.Attempts=0;plan.Retrying=false;
                                     plan.Next=plan.Cooldown=StandbyClock()+StandbyPolicy.CooldownMs;
                                 }else{
-                                    plan.Next=StandbyClock()+StandbyPolicy.RetryMs;
+                                    // An incomplete primary measurement without a swap is
+                                    // inconclusive. Accept *fresh* fault evidence sooner,
+                                    // without replaying the stale batch or polling a route.
+                                    plan.Next=StandbyClock()+(mask<0&&run.Swaps==0?15000:StandbyPolicy.RetryMs);
                                     plan.Retrying=true;
                                     if(failed)plan.Attempts++;
                                     else if(mask==7)plan.Attempts=0;
                                 }
                                 if(plan.Attempts>=StandbyPolicy.Limit&&watch.Current==null){
-                                    ForgetRecovery769();CancelStandby(s);detail+=" 连续三次未找到可用备线，自动恢复已停止。";
+                                    ForgetRecovery769(keepOrder:true);CancelStandby(s);detail+=" 连续三次未找到可用备线，自动恢复已停止。";
                                 }
                                 StandbyNote(s.Epoch,phase,detail,phase=="error"?Now():at,phase=="error");
                                 notify=key!="";

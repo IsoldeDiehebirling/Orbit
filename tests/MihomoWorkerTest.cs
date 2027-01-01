@@ -213,7 +213,11 @@ namespace Orbit
                     Check(denied && !trap.Pending()&&!a.Pending()&&!b.Pending(),"stale node cannot dispatch");
                     for(int generation=0;generation<3;generation++){
                         var old=session.TestWorker;
-                        if(generation!=0)DropChild(old);
+                        Check(session.LiveWorker==old,"live proof identity matches current child");
+                        if(generation!=0){
+                            DropChild(old);
+                            Check(session.LiveWorker!=old,"a retired process cannot vouch for a new route");
+                        }
                         if(generation==2)Check(SpinWait.SpinUntil(()=>session.TestWorker!=old,5000),"idle recovery");
                         var acceptA=Task.Run(()=>SendMarker(a,dest,3));
                         var acceptB=Task.Run(()=>SendMarker(b,dest,17));
@@ -228,6 +232,7 @@ namespace Orbit
                     try{session.ConnectAsync(first,"127.0.0.1",dest,token).GetAwaiter().GetResult();}
                     catch(IOException){denied=true;}
                     Check(denied&&!session.Accepting&&!trap.Pending()&&!a.Pending()&&!b.Pending(),"crash loop stopped, no bypass");
+                    Check(session.LiveWorker==null,"no positive proof while forwarding is stopped");
                 }
                 using(var stop=new CancellationTokenSource())
                 using(var session=new MihomoSession(rows,dest,stop.Token,CancellationToken.None)){

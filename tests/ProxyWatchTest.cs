@@ -65,6 +65,15 @@ namespace Orbit
         }
         internal string Inspect(){return ProxyWatchState(active);}
         internal void Tick(){CheckProxyWatch(active);}
+        internal bool Pulse(){return CheckProxyWatch(active);}
+        internal bool StartExit(Func<int> proof,bool retire=true,bool withdrawn=false){
+            int revision=Volatile.Read(ref watchCancelled);
+            if(retire)lease.RetireLocal(lease.LocalExitTicket(),true);
+            if(withdrawn)CancelProxyWatch();
+            return GuardClashExit(active,proof,revision);
+        }
+        internal void HoldRoute(){active.Route.Wait();}
+        internal void FreeRoute(){active.Route.Release();}
         internal void ExchangeCore(){active=new Session();}
         internal void SetBusy(bool value){busy=value?1:0;}
         internal void Stop(){CancelProxyWatch();}
@@ -220,8 +229,107 @@ namespace Orbit
             c=new Case(false);ui=c.ui;ui.Request();c.Flip();ui.duringCheck=()=>ui.SetBusy(true);ui.Tick();
             Check(ui.Inspect()=="stopped" && c.h.Writes==1,"TUN started while checking");
         }
+        private static void FastExit(){
+            var c=new Case(false);
+            Check(!c.ui.StartExit(()=>0,false),"no protection without retirement");
+            Check(!c.ui.StartExit(()=>0,true,true),"revocation before installation");
+            c=new Case(false);
+            Check(!c.ui.StartExit(()=>1),"already gone before confirmation");
+            c=new Case(false);
+            Check(c.ui.StartExit(()=>0)&&c.ui.Inspect()=="handoff","temporary permit");
+            c.Flip();
+            Check(!c.ui.Pulse()&&c.h.Writes==1,"old listener still present");
+            c.h.Clock+=1810;
+            Check(c.ui.Pulse()&&c.ui.Inspect()=="stopped"&&c.h.Writes==1&&c.ui.calls==0,
+                "a manual switch-off alone never authorizes a repair");
+            int state=0;
+            c=new Case(false);
+            Check(c.ui.StartExit(()=>state),"intact setup");
+            state=1;
+            Check(c.ui.Pulse()&&c.ui.Inspect()=="ready"&&c.ui.last,"clean exit disarms immediately");
+            c.Flip();c.ui.Tick();
+            Check(c.h.Writes==1,"a later manual switch-off stays off");
+            c=new Case(false);
+            int reads=0;
+            var midExit=c;
+            Check(c.ui.StartExit(delegate{
+                if(++reads==1)return 0;
+                if(reads==2)midExit.Flip();
+                return 1;
+            }),"exit while checking owner");
+            Check(!c.ui.Pulse(),"do not report a clean exit using an old snapshot");
+            SpinWait.SpinUntil(()=>midExit.ui.Inspect()=="repaired",1500);
+            Check(c.h.Writes==2&&c.ui.calls==1&&c.ui.Inspect()=="repaired","recheck settings after exit");
+            foreach(string reason in new[]{"expired","cancel","rebound","mode","owner","late","slow","replacement"}){
+                state=0;
+                c=new Case(false);
+                Check(c.ui.StartExit(()=>state),"guard "+reason);
+                state=1;
+                c.Flip();
+                if(reason=="expired")c.h.Clock+=180000;
+                if(reason=="cancel")c.ui.Request(false);
+                if(reason=="rebound")state=-1;
+                if(reason=="mode")c.h.Values[4]=Raw.Dword(1);
+                if(reason=="owner")c.h.Values[1]=Raw.Text("127.0.0.1:8622");
+                if(reason=="late")c.ui.duringCheck=()=>state=-1;
+                if(reason=="slow")c.ui.duringCheck=()=>c.h.Clock+=180000;
+                if(reason=="replacement")c.ui.duringCheck=c.ui.ExchangeCore;
+                c.ui.Tick();
+                Check(c.ui.Inspect()!="handoff"&&c.h.Writes==1&&c.h.Notices==1,"no repair "+reason);
+            }
+            c=new Case(false);
+            state=0;
+            Check(c.ui.StartExit(()=>state),"publishing setup");
+            c.h.Values[0]=Raw.Dword(0);
+            Check(!c.ui.Pulse()&&c.h.Writes==1,"raw setting precedes WinINet");
+            c.h.Adopt();state=2;
+            Check(!c.ui.Pulse()&&c.h.Writes==1,"wait for shutdown");
+            state=1;
+            c.ui.HoldRoute();
+            Check(!c.ui.Pulse()&&c.ui.calls==0,"route is in use");
+            c.ui.FreeRoute();
+            bool overlap=false;
+            c.ui.duringCheck=()=>overlap=!c.ui.Pulse();
+            Check(c.ui.Pulse()&&overlap&&c.ui.calls==1&&c.h.Writes==2&&c.ui.Inspect()=="repaired",
+                "overlapping heartbeat yields the same receipt");
+            c.Flip();c.ui.Tick();
+            Check(c.h.Writes==2&&c.ui.calls==1,"do not repeat");
+
+            // Feed a real thread-pool event to the production worker. No
+            // registry, TCP socket, process inspection or sleep-based clock.
+            c=new Case(false);
+            AutoResetEvent pulse=null;
+            int armed=0;
+            c.lease.TestNotify=e=>{pulse=e;Interlocked.Increment(ref armed);return true;};
+            state=0;
+            int inspected=0;
+            Check(c.ui.StartExit(()=>{Interlocked.Increment(ref inspected);return Volatile.Read(ref state);}),
+                "event guard");
+            Check(SpinWait.SpinUntil(()=>Volatile.Read(ref inspected)>1,1500),"initial subscription inspection");
+            int before=Volatile.Read(ref inspected);
+            pulse.Set();
+            Check(SpinWait.SpinUntil(()=>Volatile.Read(ref armed)>1&&Volatile.Read(ref inspected)>before,1500),
+                "benign change renews event subscription");
+            var elapsed=System.Diagnostics.Stopwatch.StartNew();
+            c.Flip();
+            Volatile.Write(ref state,1);
+            pulse.Set();
+            Check(SpinWait.SpinUntil(()=>c.ui.Inspect()=="repaired",1500),"event before heartbeat");
+            elapsed.Stop();
+            Check(c.h.Writes==2&&c.ui.calls==1&&armed>=3,"one transaction despite queued wakes");
+            Console.WriteLine("Synthetic event-to-repair: {0} ms (in-memory only)",elapsed.ElapsedMilliseconds);
+            c=new Case(false);
+            c.lease.TestNotify=e=>{pulse=e;return true;};
+            c.ui.Request();c.ui.Request(false);
+            Check(pulse.SafeWaitHandle.IsClosed&&c.ui.Inspect()=="ready","cancel releases event");
+            c=new Case(false);
+            c.lease.TestNotify=e=>false;
+            c.ui.Request();
+            c.Flip();c.ui.Tick();
+            Check(c.ui.Inspect()=="repaired"&&c.h.Writes==2,"heartbeat fallback on registration failure");
+        }
         public static int Main(){
-            Standard();Changes();Desktop();
+            Standard();Changes();Desktop();FastExit();
             Console.WriteLine("PASS one-shot proxy watch, {0} checks (in-memory only)",assertions);
             return 0;
         }

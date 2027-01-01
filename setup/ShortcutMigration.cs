@@ -232,7 +232,7 @@ namespace OrbitSetup
             return SetFileInformationByHandle(stream.SafeFileHandle,4,ref remove,1);
         }
 
-        private static readonly string[] Predecessors={"7.6.11","7.6.10","7.6.9","7.6.0","7.5.9","7.4.9","7.3.9","7.2.9","7.1.9","7.0.9","6.9.10","6.9.9","6.8.9","6.7.10"};
+        private static readonly string[] Predecessors={"7.8.30","7.8.29","7.8.22","7.8.21","7.8.20","7.8.15","7.8.10","7.8.9","7.8.0","7.7.11","7.7.10","7.7.9","7.6.11","7.6.10","7.6.9","7.6.0","7.5.9","7.4.9","7.3.9","7.2.9","7.1.9","7.0.9","6.9.10","6.9.9","6.8.9","6.7.10"};
 
         private static string BackupRoot(string directory)
         {

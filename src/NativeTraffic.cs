@@ -98,6 +98,10 @@ namespace Orbit
             public Task FinishUpload(CancellationToken token)
             {
                 token.ThrowIfCancellationRequested();
+#if ORBIT_APPS_7829
+                var leased=remote as IUploadCompletion;
+                if(leased!=null)return leased.FinishUpload(token);
+#endif
                 var direct=remote as NativeDial.Transport;
                 // Native TCP or the loopback SOCKS connection to a worker
                 // uses a socket half-close, regardless of the remote label.
@@ -136,15 +140,66 @@ namespace Orbit
             public override bool CanWrite {get{return true;}}
             public override void Flush(){remote.Flush();}
             public override Task FlushAsync(CancellationToken ct){return remote.FlushAsync(ct);}
-            public override int Read(byte[] b,int offset,int count){return Received(remote.Read(b,offset,count));}
-            public override void Write(byte[] b,int offset,int count){remote.Write(b,offset,count);Sent(count);}
+            // A local proxy may accept CONNECT before the remote server has
+            // responded. Observe the existing stream; never send a probe on it.
+            private NativeTrace.Attempt response7822;
+            private long started7822;
+            private bool pending7822;
+            internal void AwaitResponse7822(NativeTrace.Attempt probe)
+            {
+                probe.WaitForResponse7822=true;
+                started7822=Stopwatch.GetTimestamp();
+                response7822=probe;
+            }
+            private void Sending7822(int count)
+            {
+                var probe=Volatile.Read(ref response7822);
+                if(probe==null||count<=0)return;
+                lock(probe){
+                    if(response7822!=probe||pending7822||Retired)return;
+                    pending7822=true;
+                    engine.Trace.BeginDial769(probe);
+                }
+            }
+            private void Finish7822(Exception error,bool cancel)
+            {
+                var probe=Volatile.Read(ref response7822);
+                if(probe==null)return;
+                lock(probe){
+                    if(response7822!=probe)return;
+                    Volatile.Write(ref response7822,null);
+                    if(pending7822)engine.Trace.EndDial769(probe);
+                    if(cancel||Retired||!engine.Running||error is OperationCanceledException||
+                       error is ObjectDisposedException||(!pending7822&&error!=null))return;
+                }
+                engine.Trace.Record(false,probe,error);
+                engine.CountAppDial(application,Stopwatch.GetTimestamp()-started7822,error);
+            }
+            private int Read7822(int n,int count,CancellationToken ct)
+            {
+                if(count>0&&response7822!=null)
+                    Finish7822(n>0?null:new EndOfStreamException(),ct.IsCancellationRequested);
+                return Received(n);
+            }
+            public override int Read(byte[] b,int offset,int count){
+                try{return Read7822(remote.Read(b,offset,count),count,CancellationToken.None);}
+                catch(IOException e){Finish7822(e,false);throw;}
+            }
+            public override void Write(byte[] b,int offset,int count){
+                Sending7822(count);
+                try{remote.Write(b,offset,count);Sent(count);}
+                catch(IOException e){Finish7822(e,false);throw;}
+            }
             public override async Task<int> ReadAsync(byte[] b,int offset,int count,CancellationToken ct)
             {
-                return Received(await remote.ReadAsync(b,offset,count,ct).ConfigureAwait(false));
+                try{return Read7822(await remote.ReadAsync(b,offset,count,ct).ConfigureAwait(false),count,ct);}
+                catch(Exception e){Finish7822(e,ct.IsCancellationRequested);throw;}
             }
             public override async Task WriteAsync(byte[] b,int offset,int count,CancellationToken ct)
             {
-                await remote.WriteAsync(b,offset,count,ct).ConfigureAwait(false);Sent(count);
+                Sending7822(count);
+                try{await remote.WriteAsync(b,offset,count,ct).ConfigureAwait(false);Sent(count);}
+                catch(Exception e){Finish7822(e,ct.IsCancellationRequested);throw;}
             }
             protected override void Dispose(bool disposing)
             {
@@ -152,6 +207,7 @@ namespace Orbit
                     lock(engine.gate){
                         if(engine.live.Remove(Key))CaptureMapTail();
                     }
+                    Finish7822(null,true);
                     NotifyRetired();
                     if(Packets!=null)Packets.Dispose();else remote.Dispose();
                 }

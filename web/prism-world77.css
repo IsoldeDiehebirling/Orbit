@@ -1,4 +1,4 @@
-/* 星轨 7.7.9 · 地球与航线。The glow's origin is fixed to the sphere, never to a route. */
+/* 星轨 7.8.31 · 地球与航线。The glow's origin is fixed to the sphere, never to a route. */
 #o5prism.prism5 .pm-window .pm-overview .pm-world,
 .prism5 .pm-world {
  --pm-line:light-dark(#f3ffff,#e0ffff);

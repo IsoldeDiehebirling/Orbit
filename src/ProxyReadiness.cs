@@ -1,6 +1,8 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
@@ -8,6 +10,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 
 namespace Orbit
 {
@@ -20,25 +23,45 @@ namespace Orbit
         private const string Unavailable="当前线路未通过 Cloudflare 的 HTTPS 检查，目标也可能暂时不可达。已保留原代理，请稍后重试或更换节点。";
         private static readonly byte[] Request=Encoding.ASCII.GetBytes(
             "GET /dns-query?name=example.com&type=A HTTP/1.1\r\nHost: "+Host+
-            "\r\nAccept: application/dns-json\r\nConnection: close\r\n\r\n");
+            "\r\nAccept: application/dns-json\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n");
+
+        private static bool ExpectedRecord(Dictionary<string,object> record)
+        {
+            object name,type;
+            if(record==null||!record.TryGetValue("type",out type)||!object.Equals(type,1)||
+               !record.TryGetValue("name",out name))return false;
+            return string.Equals(name as string,"example.com",StringComparison.OrdinalIgnoreCase)||
+                   string.Equals(name as string,"example.com.",StringComparison.OrdinalIgnoreCase);
+        }
 
         internal static async Task<bool> StatusOk(Stream response,CancellationToken ct)
         {
-            var buffer=new byte[1024];
-            int used=0;
-            while(used<buffer.Length){
+            // A local CONNECT response, captive portal or DNS error cannot
+            // demonstrate that our fixed HTTPS query completed successfully.
+            try{
                 ct.ThrowIfCancellationRequested();
-                int n=await response.ReadAsync(buffer,used,buffer.Length-used,ct).ConfigureAwait(false);
-                if(n<=0)return false;
-                int end=Array.IndexOf(buffer,(byte)10,used,n);
-                used+=n;
-                if(end<0)continue;
-                if(end<14 || buffer[end-1]!=13)return false;
-                for(int i=0;i<end-1;i++)if(buffer[i]<32||buffer[i]>126)return false;
-                string status=Encoding.ASCII.GetString(buffer,0,end-1);
-                return status.StartsWith("HTTP/1.1 200 ",StringComparison.Ordinal)||
-                       status.StartsWith("HTTP/1.0 200 ",StringComparison.Ordinal);
-            }
+                byte[] body=await NativeDial.ReadDnsJson(response,ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                var parser=new JavaScriptSerializer{MaxJsonLength=16384,RecursionLimit=8};
+                var dns=parser.DeserializeObject(new UTF8Encoding(false,true).GetString(body)) as Dictionary<string,object>;
+                object status,truncated,q,a;
+                if(dns==null||!dns.TryGetValue("Status",out status)||!object.Equals(status,0)||
+                   dns.TryGetValue("TC",out truncated)&&!object.Equals(truncated,false)||
+                   !dns.TryGetValue("Question",out q)||!dns.TryGetValue("Answer",out a))return false;
+                var question=q as IList;
+                var answers=a as IList;
+                if(question==null||question.Count!=1||!ExpectedRecord(question[0] as Dictionary<string,object>)||
+                   answers==null)return false;
+                foreach(object item in answers){
+                    var record=item as Dictionary<string,object>;
+                    object data;
+                    IPAddress ip;
+                    if(ExpectedRecord(record)&&record.TryGetValue("data",out data)&&data is string&&
+                       IPAddress.TryParse((string)data,out ip)&&ip.AddressFamily==AddressFamily.InterNetwork&&
+                       ip.ToString()==(string)data)return true;
+                }
+            }catch(OperationCanceledException){throw;}
+            catch{ct.ThrowIfCancellationRequested();}
             return false;
         }
 
@@ -160,13 +183,39 @@ namespace Orbit
             return outlet;
         }
 
+        internal object NetworkProofWorker {
+            get{
+#if ORBIT_COMPAT && ORBIT_MIHOMO
+                var current=forwarder;
+                if(current!=null)return current.LiveWorker;
+#endif
+                return UdpVersion;
+            }
+        }
+
+        // A recovery relay can change without changing the original selector
+        // or its UDP version. Distinguish an active relay from the same watch
+        // after StopRecovery76, which does not increment the generation.
+        internal long NetworkProofTransit {
+            get{
+#if ORBIT_NATIVE && ORBIT_TUN_NATIVE
+                lock(gate)return recoveryWatch76!=null&&recoveryWatch76.Current!=null?-generation76:generation76;
+#else
+                return 0;
+#endif
+            }
+        }
+
         private Func<bool> ConfirmProxyRoute(string expectedMode,string selected,Outlet outlet)
         {
             object version=UdpVersion;
+            object worker=NetworkProofWorker;
+            long transit=NetworkProofTransit;
             long generation=revision;
             return delegate {
                 lock(gate){
-                    if(!Running || mode!=expectedMode || version!=UdpVersion || generation!=revision)return false;
+                    if(!Running || mode!=expectedMode || version!=UdpVersion || generation!=revision ||
+                       worker==null || worker!=NetworkProofWorker || transit!=NetworkProofTransit)return false;
 #if ORBIT_COMPAT && ORBIT_TUN_NATIVE
                     if(outlet!=null && outlet.Worker!=null && (interop==null || !interop.Owns(outlet.Worker)))return false;
 #endif

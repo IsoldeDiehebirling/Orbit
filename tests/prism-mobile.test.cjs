@@ -1,0 +1,147 @@
+'use strict';
+// Synthetic WebView only. No phone, Windows settings, live bridge or device credentials.
+const {launch,open,shot,click,assert}=require('./prism-host.cjs');
+(async()=>{
+  const b=await launch();
+  let checks=0;
+  try{
+    const p=await open(b,{width:1160,height:720,dark:true,freeze:true,timeout:7500});
+    const dialog=p.locator('#mlDialog'),action=n=>dialog.locator('[data-ml="'+n+'"]');
+    const press=n=>action(n).click(),checked=n=>action(n).getAttribute('aria-checked');
+    const eq=(a,b)=>{assert.deepEqual(a,b);checks++};
+    const calls=()=>p.evaluate(()=>qa.calls.filter(m=>m.type==='mobileLink'));
+    const command=async(op,extra={})=>eq((await calls()).at(-1),{type:'mobileLink',op,...extra});
+    const shell=(hidden=false)=>p.evaluate(hidden=>qa.send({type:'windowState',mobileLink:true,hidden,maximized:false,fullscreen:false}),hidden);
+    const expires=Date.UTC(2030,0,1);
+    const setup={sources:[{id:0,count:52,active:true},{id:1,count:685,active:false}],code:'123456'};
+    const state=(state,extra={})=>p.evaluate(data=>qa.send(data),{type:'mobileLink',state,
+      bound:['online','paused','offline','expired'].includes(state),usb:true,count:2,control:true,expires,
+      wireless:false,lanReady:false,route:'',last:'14:35 · 手机已查看状态',seconds:120,...extra});
+    const verify=(extra={})=>state('verify',{...setup,...extra});
+    const verifyBounds=async selectors=>{
+      const problems=await p.evaluate(selectors=>Array.from(document.querySelectorAll(selectors)).flatMap(el=>{
+        const r=el.getBoundingClientRect();
+        if(!r.width||!r.height)return [];
+        const t=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+        return r.left>=0&&r.top>=0&&r.right<=innerWidth+.5&&r.bottom<=innerHeight+.5&&el.contains(t)&&
+          el.scrollWidth<=el.clientWidth+2?[]:[el.className||el.id];
+      }),selectors);
+      eq(problems,[]);
+    };
+    await click(p,'mobileLink');
+    eq(await dialog.isVisible(),true);
+    eq((await calls()).length,0);
+    await press('close');
+    await shell();await click(p,'mobileLink');await command('state');
+    const label=()=>dialog.locator('.ml-eyebrow').innerText();
+    const hint=()=>action('wireless').locator('small').innerText();
+    const wireless={wireless:true,lanReady:true};
+    const viaLan={...wireless,route:'lan',message:'请保持与已绑定手机的数据线连接。'};
+    await state('online',{route:'usb'});await p.waitForTimeout(250);
+    eq(await checked('wireless'),'false');eq(await label(),'最近通信 · USB 数据线');
+    eq(await dialog.getByRole('switch',{name:'无线互联'}).count(),1);
+    eq((await hint()).includes('同网段的已绑定手机'),true);
+    await press('wireless');await command('lanOn');await press('wireless');
+    eq((await calls()).filter(c=>c.op==='lanOn').length,1);
+    await state('online',{wireless:true,route:'usb'});
+    eq(await checked('wireless'),'true');eq((await hint()).includes('尚未就绪'),true);
+    await state('online',{...wireless,route:'usb'});
+    eq((await hint()).includes('已就绪'),true);eq(await label(),'最近通信 · USB 数据线');
+    eq(await action('wireless').evaluate(b=>document.activeElement===b),true);
+    await state('online',{...wireless,route:''});eq(await label(),'USB 配对');
+    await state('online',viaLan);eq(await label(),'最近通信 · 无线局域网');
+    eq((await dialog.innerText()).includes('数据线'),false);
+    await verifyBounds('#mlDialog,#mlDialog .ml-btn,#mlDialog .ml-row');
+    const networkNotice='同一局域网下可自动连接，无需数据线。';
+    await state('online',{...viaLan,message:networkNotice});
+    eq(await dialog.locator('.ml-hero p').innerText(),networkNotice);
+    await shot(p,'mobile-online',320);
+    await press('wireless');await command('lanOff');
+    await state('online',{route:'lan',message:viaLan.message});
+    eq((await dialog.locator('.ml-hero p').innerText()).includes('无线互联已关闭'),true);
+    await state('online',{usb:false,route:'lan'});eq(await checked('wireless'),'false');
+    eq((await hint()).includes('保留扫码地址'),true);eq(await label(),'最近通信 · 无线局域网');
+    await state('online',{bound:false});eq(await action('wireless').count(),0);
+    await state('offline',{route:'unexpected'});eq(await label(),'USB 配对');
+    await press('wireless');await command('lanOn');
+    await state('online',viaLan);
+    eq(await dialog.getByText('已授权 2 份').count(),1);
+    eq(await dialog.getByText('14:35 · 手机已查看状态').count(),1);
+    await press('pause');await command('pause');
+    await state('paused',wireless);eq(await action('wireless').isDisabled(),true);
+    eq(await checked('wireless'),'true');await press('resume');await command('resume');
+    await state('offline',{message:'上次互联未完成。'});eq(await dialog.locator('.ml-hero p').innerText(),'上次互联未完成。');
+    await press('forget');await command('resume');
+    await p.keyboard.press('Escape');eq(await dialog.isVisible(),true);
+    await state('expired');eq(await action('resume').count(),0);
+    eq(await action('wireless').isDisabled(),true);
+    await state('invalid');await press('forget');await press('revoke');await command('revoke');
+    await state('empty',{message:'已解除绑定。'});eq(await dialog.locator('.ml-hero p').innerText(),'已解除绑定。');
+    await press('qr');await command('qr');
+    const qr='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    await state('qr',{qr,more:true,usb:false});
+    await dialog.locator('img').evaluate(el=>el.decode());
+    await press('next');await command('next');
+    await state('qr',{qr,more:false,usb:false});
+    eq(await action('next').count(),0);await press('cancel');await command('cancel');
+    await state('empty');await press('usb');await command('usb');
+    await state('waiting');await verify();
+    eq(await action('control').isDisabled(),true);eq(await checked('source0'),'false');
+    for(const id of ['source0','source1','remember','control'])await press(id);
+    await verify({seconds:113});eq(await checked('control'),'true');eq(await checked('source1'),'true');
+    await shot(p,'mobile-consent',150);
+    await press('remember');eq(await checked('control'),'false');
+    await verify({code:'234567'});eq(await checked('source0'),'false');
+    await press('remember');await verify({code:'234567',usb:false});eq(await checked('remember'),'false');
+    await press('source0');await verify({usb:false,code:'234567',sources:[{id:0,count:52,active:false}]});
+    eq(await checked('source0'),'false');
+    await verify();
+    for(const id of ['source1','source0','remember','control'])await press(id);
+    await press('approve');await command('approve',{ids:[0,1],remember:true,control:true});
+    await verify({seconds:90});await press('approve');
+    eq((await calls()).filter(c=>c.op==='approve').length,1);
+    await state('confirm');await state('online');await press('close');eq(await dialog.innerText().then(t=>t.includes('123 456')),false);
+    await click(p,'mobileLink');await command('state');await verify();
+    await press('approve');await command('approve',{ids:[],remember:false,control:false});
+    await state('confirm');await shell(true);await command('cancel');eq(await dialog.isVisible(),false);
+    await shell();await p.waitForTimeout(350);await click(p,'mobileLink');await command('state');
+    await state('qr',{qr:'https://example.invalid/token'});await command('cancel');eq(await dialog.locator('img').count(),0);
+    await press('retry');await command('retry');await verify({seconds:0});
+    eq(await action('approve').count(),0);await command('cancel');
+    await press('close');await state('online');eq(await dialog.isVisible(),false);
+    await click(p,'settings');
+    await p.locator('[data-act="mobileLink"]:not(.ml-open)').click();await command('state');
+    await state('empty');await p.keyboard.press('Escape');await click(p,'home');
+    await click(p,'theme');await p.waitForTimeout(350);
+    for(const [width,height] of [[1152,712],[920,600],[896,600]]){
+      await p.setViewportSize({width,height});await p.waitForTimeout(360);
+      await verifyBounds('.pm-rail .ml-open');
+    }
+    await click(p,'mobileLink');await state('empty');await shot(p,'mobile-empty-light');
+    await state('online',viaLan);await shot(p,'mobile-light');
+    eq(await label(),'最近通信 · 无线局域网');
+    eq(await dialog.locator('.ml-body').evaluate(el=>el.scrollHeight<=el.clientHeight+1),true);
+    await verifyBounds('#mlDialog .ml-row');
+    await verifyBounds('#mlDialog,#mlDialog .ml-btn');
+    const rows=Array.from({length:16},(_,id)=>({id,count:80+id,active:id===4}));
+    await verify({sources:rows});await press('source15');
+    const scroll=()=>dialog.locator('.ml-sources').evaluate(el=>el.scrollTop);
+    const y=await scroll();eq(y>0,true);await verify({sources:rows,seconds:98});eq(await scroll(),y);
+    await p.keyboard.press('Escape');await command('cancel');
+    await click(p,'hidebar');await p.waitForTimeout(470);
+    await verifyBounds('.ml-compact');await p.locator('.ml-compact').click();await command('state');
+    await state('online');await press('close');await click(p,'showbar');await p.waitForTimeout(460);
+    await click(p,'advanced');
+    await p.locator('#ppMobile').waitFor();
+    for(const [width,height] of [[896,600],[1050,640],[1120,712],[1340,840]]){
+      await p.setViewportSize({width,height});await p.waitForTimeout(380);
+      await verifyBounds('.pp-tools button,#openCommands');
+    }
+    await shot(p,'mobile-professional',100);
+    await p.locator('#ppMobile').click();await command('state');await state('error',{message:'服务不可用'});
+    await press('retry');await command('retry');await state('online');await press('close');
+    eq(await dialog.isVisible(),false);
+    eq(p.errors,[]);
+    console.log('PASS Prism Mobile, '+checks+' checks');
+  }finally{await b.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

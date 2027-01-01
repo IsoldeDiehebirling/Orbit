@@ -107,6 +107,8 @@ namespace Orbit
                         id=ShellBridge.Text(data,"id"),ok=false,message});
                 };
                 Func<string> stale=()=>action=="takeover"?controller.HandoffIssue():
+                    action=="retireLocal"&&data.ContainsKey("watchClashExit")?
+                    "未能确认原来的 Clash Verge 和系统代理，请保持原客户端运行并重新核对。":
                     "代理或恢复记录已变化，请先在「接管与诊断」核对后再确认。";
                 try{
                     if(!shown()){fail("请回到星轨主窗口再确认。");return;}
@@ -129,7 +131,9 @@ namespace Orbit
                         case "recover":
                             body="按星轨保存的记录恢复 Windows 代理设置？\n\n重新启动后，无法确认原监听程序是否仍是同一进程。请先核实原代理及端口，恢复后可能需要重新连接。";break;
                         case "retireLocal":
-                            body="本次接管结束后，关闭 Windows 手动代理？\n\n现在的连接保持不变。停止内核、退出或结束接管时会保留旧地址与例外列表，原代理不会自动启用。";break;
+                            body="本次接管结束后，关闭 Windows 手动代理？\n\n现在的连接保持不变。停止内核、退出或结束接管时会保留旧地址与例外列表，原代理不会自动启用。";
+                            if(data.ContainsKey("watchClashExit"))body+="\n\n同时开启 3 分钟退出保护。确认原 Clash Verge 和内核退出，且仅原有代理开关被关闭时，尝试恢复星轨一次。期间可能短暂直连或离线。若要手动关代理，请先在「代理与订阅」关闭单次守护。";
+                            break;
                         case "archiveProxy":
                             body="保留当前 Windows 代理设置并归档旧备份？\n\n归档后，星轨将停止使用这份备份自动恢复系统代理。";break;
                         case "stop":

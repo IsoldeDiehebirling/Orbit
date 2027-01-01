@@ -1,7 +1,7 @@
 'use strict';
 // Keep one copy of each existing control. Handlers, pause logic, app commands
 // and the native window bridge continue to be owned by Orbit's controller.
-window.PrismProfessional=function({client,art,icon,chart,map,read,openOverview,toggleTheme,openCenter,openHub}){
+window.PrismProfessional=function({client,art,icon,chart,map,read,openOverview,toggleTheme,openCenter,openHub,mobile}){
   const id=name=>document.getElementById(name),body=document.body;
   const header=id('top'),nav=header.querySelector('nav'),brand=header.querySelector('.brand');
   const bar=header.querySelector('.title-buttons'),back=id('overview');
@@ -126,7 +126,11 @@ window.PrismProfessional=function({client,art,icon,chart,map,read,openOverview,t
   window.addEventListener('offline',refreshHealth);
   const tools=make('div','pp-tools');
   tools.setAttribute('role','group');tools.setAttribute('aria-label','专业工具与外观');
-  tools.append(hub,handoff,night);
+  const phone=key('ppMobile','pp-round','星轨互联');
+  phone.setAttribute('aria-haspopup','dialog');phone.hidden=true;
+  phone.innerHTML=mobile.glyph(19);const phoneText=make('span','pp-label');phoneText.textContent='星轨互联';
+  phone.append(phoneText);phone.onclick=()=>mobile.open();
+  tools.append(phone,hub,handoff,night);
   bar.replaceChildren(search,tools);header.replaceChildren(shade,rail,controls,toggle,back,heading,bar);
   const filter=id('quickFilter'),findHint=make('kbd','pp-find');
   findHint.textContent='/';findHint.setAttribute('aria-hidden','true');filter.after(findHint);
@@ -246,6 +250,7 @@ window.PrismProfessional=function({client,art,icon,chart,map,read,openOverview,t
   return {
     sync(visible,dark,canManage,canOpenHub){
       hub.hidden=!canOpenHub||!!read().editing;
+      phone.hidden=!mobile.available()||!!read().editing;
       handoff.hidden=!canManage||!!read().editing;
       const v=read(),changed=visible!==enabled;
       enabled=visible;

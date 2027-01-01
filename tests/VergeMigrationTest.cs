@@ -214,6 +214,100 @@ rules: [ 'MATCH,我的选择' ]
             }
         }
 
+        private sealed class RefreshFixture : MemoryStream
+        {
+            internal string Request;
+            internal RefreshFixture() : base(Encoding.UTF8.GetBytes(
+                "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n"+LocalProfile),false) { }
+            public override bool CanWrite { get { return true; } }
+            public override void Write(byte[] bytes,int offset,int count)
+            {
+                Request=Encoding.ASCII.GetString(bytes,offset,count);
+            }
+        }
+        private static Map TimedPreview(VergeMigration service,Map scan,params object[] picks)
+        {
+            return Public(service.PreviewAsync(Ticket(scan),17,12,picks,None,autoUpdate:true).GetAwaiter().GetResult());
+        }
+        private static void OneClick()
+        {
+            string variant=Subscription.Replace("fake-qa","Fake-qa")+"&sig=a%2Bb%3D&n=1&n=2";
+            string manifest="items:\n"+
+                "  - { uid: RMAIN, type: remote, file: RMAIN.yaml, url: '"+Subscription+"', updated: 1710000000 }\n"+
+                "  - { uid: LLOCAL, type: remote, file: LLOCAL.yml, url: '"+Subscription+"' }\n"+
+                "  - { uid: RALT, type: remote, file: RALT.yaml, url: '"+variant+"' }\n";
+            try {
+                File.WriteAllText(indexFile,manifest);
+                File.WriteAllText(first,LocalProfile);
+                File.WriteAllText(second,LocalProfile.Replace("4101","4102"));
+                File.WriteAllText(Path.Combine(profiles,"RALT.yaml"),LocalProfile);
+                using(var db=Store("quick")) {
+                    var m=Service(db);var a=Scan(m);
+                    Check(!(bool)Row(a,0)["existing"] && !(bool)Row(a,0)["duplicate"] &&
+                        (bool)Row(a,1)["duplicate"] && !(bool)Row(a,2)["duplicate"],"exact same-source catalog");
+                    Reject(()=>TimedPreview(m,a,Pick(a,0,true),Pick(a,1,true)),"same URL, different data");
+                    Check(db.List().Count==0,"batch conflict left a partial save");
+                    var manual=Preview(m,a,Pick(a,0,true));
+                    Check(!(bool)Row(manual,0)["autoUpdate"],"legacy preview scheduled");
+                    a=Scan(m);
+                    var b=TimedPreview(m,a,Pick(a,0,true),Pick(a,2,true));
+                    Check((bool)b["quickSafe"] && (bool)Row(b,0)["autoUpdate"] &&
+                        (bool)Row(b,1)["autoUpdate"] && db.List().Count==0,"quick pair before consent");
+                    Check(m.Save(Ticket(b),17,None)==2,"quick pair save");
+                }
+                using(var db=Store("quick")) {
+                    var items=db.List();
+                    Check(items.Count==2 && items[0].Url==Subscription && items[1].Url==variant &&
+                        items[0].Updated==1710000000000L && items.All(p=>p.Interval==24 && p.CanSchedule),
+                        "exact links and schedule round trip");
+                    var m=Service(db);var a=Scan(m);
+                    Check((bool)Row(a,0)["existing"] && (bool)Row(a,1)["existing"] &&
+                        (bool)Row(a,1)["canKeep"] && (bool)Row(a,1)["duplicate"],"repeat visibility");
+                    Reject(()=>TimedPreview(m,a,Pick(a,1,true)),"existing changed cache");
+                    var b=TimedPreview(m,a,Pick(a,1));
+                    Check(!(bool)b["quickSafe"] && !(bool)Row(b,0)["autoUpdate"] &&
+                        m.Save(Ticket(b),17,None)==1,"manual copy");
+                    var copy=db.List().Last();
+                    Check(copy.Url=="" && copy.Interval==0 && db.List()[0].Content==items[0].Content,"independent copy");
+                }
+                // Reopen the encrypted library and exercise the scheduled path,
+                // intercepting both DNS and transport entirely in memory.
+                var wire=new RefreshFixture();
+                using(var db=new ProfileStore(Path.Combine(root,"quick"),
+                    host=>Task.FromResult(new[]{IPAddress.Parse("93.184.216.34")}),
+                    (ip,port,host,token)=>Task.FromResult<Stream>(wire),5000)) {
+                    var draft=db.RefreshAsync(db.List()[1].Id,None,true).GetAwaiter().GetResult();
+                    Check(draft.Url==variant && draft.Interval==24 && draft.Content==LocalProfile &&
+                        wire.Request.StartsWith("GET /subscribe?token=Fake-qa-551&sig=a%2Bb%3D&n=1&n=2 HTTP/1.1\r\nHost: cache.example.com\r\n",
+                            StringComparison.Ordinal),"scheduled fetch retains signed query");
+                }
+                using(var db=Store("race")) {
+                    var m=Service(db);var a=Scan(m);
+                    var b=TimedPreview(m,a,Pick(a,0,true),Pick(a,2,true));
+                    var old=db.PrepareAsync("","原配置","prior",false,None).GetAwaiter().GetResult();
+                    old.Url=variant;old.Interval=12;db.Save(old);
+                    Reject(()=>m.Save(Ticket(b),17,None),"duplicate discovered at commit");
+                    Check(db.List().Single().Content=="prior" && db.List().Single().Interval==12,"atomic race");
+                }
+                using(var db=Store("review")) {
+                    File.WriteAllText(first,MainProfile);
+                    var m=Service(db);var a=Scan(m);
+                    var b=TimedPreview(m,a,Pick(a,0,true),Pick(a,2,true));
+                    Check(!(bool)b["quickSafe"] && !(bool)Row(b,0)["autoUpdate"] &&
+                        (bool)Row(b,1)["autoUpdate"],"external source forced review");
+                    File.WriteAllText(first,LocalProfile);
+                    File.WriteAllText(indexFile,manifest.Replace("updated: 1710000000","option: { script: ignored }"));
+                    a=Scan(m);b=TimedPreview(m,a,Pick(a,0,true));
+                    Check(!(bool)b["quickSafe"],"unapplied script needs review");
+                    File.WriteAllText(indexFile,manifest);
+                    File.WriteAllText(first,LocalProfile+"  - { name: bad, type: unknown, server: demo.example.invalid, port: 80 }\n");
+                    a=Scan(m);b=TimedPreview(m,a,Pick(a,0,true));
+                    Check(!(bool)b["quickSafe"] && (bool)Row(b,0)["autoUpdate"] && (int)Row(b,0)["skipped"]==1 &&
+                        m.Save(Ticket(b),17,None)==1 && db.List().Single().Interval==24,"partial import requires confirmation");
+                }
+            } finally { Initialize(); }
+        }
+
         private static void GroupAliases()
         {
             const string catalog=@"items:
@@ -505,6 +599,7 @@ proxies:
                 Audit();
                 Guard();
                 Atomic();
+                OneClick();
                 Check(reads==0,"external request");
                 Console.WriteLine("PASS Verge migration, {0} assertions, {1} local fixture validations, 0 network calls",checks,calls);
             } finally {

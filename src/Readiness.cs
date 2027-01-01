@@ -102,6 +102,7 @@ namespace Orbit
 
     internal sealed partial class ProxyLease
     {
+        internal object WebLeaseMarker {get{return Volatile.Read(ref lost)?null:NetworkMarker;}}
         internal int PreviousLocalPort(int current)
         {
             lock(sync){
@@ -134,8 +135,11 @@ namespace Orbit
     {
         private sealed class WebProof {
             internal int Epoch;
-            internal long Network,Revision,At;
+            internal long Network,Revision,At,Transit;
             internal string Mode="global",ReviewKey;
+            internal string LeaseState,LeaseKey,RouteKey,WorkerKey;
+            internal volatile bool Revoked,Expired;
+            internal readonly System.Diagnostics.Stopwatch Time=System.Diagnostics.Stopwatch.StartNew();
             internal bool Failed;
         }
         private sealed class RuleRequest {
@@ -152,11 +156,37 @@ namespace Orbit
         private volatile RuleRequest ruleRequest;
         private long lastRuleRequest;
         private volatile WebProof recentWeb;
-        private void RememberRuleHandoff(Session s,long network,long revision,bool failed)
+        // Opaque identities avoid retaining any lease journal, engine or
+        // worker. This read never touches WinINet or opens a network socket.
+        private string ProofKey(object marker)
         {
-            if(!Live(s)||s.Uncertain||s.Native==null||options.Mode!="rule"||
+            return marker==null?null:reviewKeys.GetValue(marker,key=>new ReviewIdentity()).Key;
+        }
+        private WebProof BindWebScope(Session s,WebProof proof)
+        {
+            proof.LeaseState=proxy;
+            proof.LeaseKey=ProofKey(lease==null?null:lease.WebLeaseMarker);
+            proof.RouteKey=ProofKey(s.Native.UdpVersion);
+            proof.WorkerKey=ProofKey(s.Native.NetworkProofWorker);
+            proof.Transit=s.Native.NetworkProofTransit;
+            return proof;
+        }
+        private bool SameWebScope(Session s,WebProof proof)
+        {
+            if(proof.Revoked)return false;
+            if(proof.LeaseState!=proxy||proof.LeaseKey!=ProofKey(lease==null?null:lease.WebLeaseMarker)||
+               proof.Transit!=s.Native.NetworkProofTransit||
+               proof.RouteKey!=ProofKey(s.Native.UdpVersion)||proof.WorkerKey==null||
+               proof.WorkerKey!=ProofKey(s.Native.NetworkProofWorker))proof.Revoked=true;
+            return !proof.Revoked;
+        }
+        private void RememberHandoff(Session s,long network,long revision,string mode,long checkedAt,bool failed,Func<bool> current)
+        {
+            if(!Live(s)||s.Uncertain||s.Native==null||options.Mode!=mode||
                NetworkGeneration(s)!=network||s.Native.NetworkRevision!=revision)return;
-            recentWeb=new WebProof{Epoch=s.Epoch,Mode="rule",Network=network,Revision=revision,At=Now(),Failed=failed};
+            var proof=BindWebScope(s,new WebProof{Epoch=s.Epoch,Mode=mode,Network=network,
+                Revision=revision,At=checkedAt,Failed=failed});
+            if(current()&&SameWebScope(s,proof))recentWeb=proof;
         }
         private volatile HandoffCheck localCheck;
         private int readingHandoff;
@@ -165,7 +195,7 @@ namespace Orbit
         {
             if(s==null||s.Native==null||stamp<0||!Live(s)||s.Uncertain||
                 NetworkGeneration(s)!=generation||s.Native.NetworkRevision!=stamp)return;
-            recentWeb=new WebProof{Epoch=s.Epoch,Network=generation,Revision=stamp,At=Now()};
+            recentWeb=BindWebScope(s,new WebProof{Epoch=s.Epoch,Network=generation,Revision=stamp,At=Now()});
         }
         private bool ManualHttpsAvailable(Session s,long generation,string mode)
         {
@@ -225,7 +255,7 @@ namespace Orbit
                 Interlocked.CompareExchange(ref busy,1,0)!=0)return;
             Interlocked.Exchange(ref lastRuleRequest,Now());
             var request=new RuleRequest{Ticket=ticket,Selected=s.Selected,Stop=CancellationTokenSource.CreateLinkedTokenSource(life,s.Token),
-                Scope=new WebProof{Epoch=s.Epoch,Mode=global?"global":"rule",Network=generation,Revision=revision,ReviewKey=key}};
+                Scope=BindWebScope(s,new WebProof{Epoch=s.Epoch,Mode=global?"global":"rule",Network=generation,Revision=revision,ReviewKey=key})};
             recentWeb=null; // A failed or cancelled repeat cannot reuse a pass.
             ruleRequest=request;
             work=action;
@@ -237,7 +267,7 @@ namespace Orbit
             var ct=request.Stop.Token;
             bool held=false,complete=false;
             bool global=proof.Mode=="global";
-            Func<bool> valid=()=>!ct.IsCancellationRequested&&request.Selected==s.Selected&&
+            Func<bool> valid=()=>!ct.IsCancellationRequested&&request.Selected==s.Selected&&SameWebScope(s,proof)&&
                 s.Native.NetworkRevision==proof.Revision&&(global?
                     proof.ReviewKey==GlobalReviewKey(s,proof.Network,proof.Revision,true):
                     ManualHttpsAvailable(s,proof.Network,"rule"));
@@ -279,26 +309,32 @@ namespace Orbit
             var request=ruleRequest;
             bool ruleReady=ManualHttpsAvailable(s,network,"rule");
             string globalKey=GlobalReviewKey(s,network,rev,false);
-            bool sameRoute=proof!=null&&proof.Epoch==s.Epoch&&proof.Network==network&&proof.Revision==rev&&
+            bool coherent=known&&!changed&&item.Matches(s.Epoch,network,rev,s.Port,proxy,tunnel);
+            if(coherent&&!item.Heard&&proof!=null&&!proof.Failed&&item.At>=proof.At)proof.Revoked=true;
+            bool sameRoute=proof!=null&&proof.Epoch==s.Epoch&&proof.Network==network&&proof.Revision==rev&&SameWebScope(s,proof)&&
                 !changed&&!tunnel&&proof.Mode==options.Mode&&(proof.Mode=="global"||ruleReady)&&
+                (proof.Mode!="global"||proof.Transit>=0||proof.Failed)&&
                 (proof.ReviewKey==null||proof.ReviewKey==globalKey);
-            bool validWeb=sameRoute&&
-                HandoffCheck.Fresh(proof.At,now,HandoffCheck.RouteMs);
+            // A wall clock correction must not resurrect a stale result.
+            if(sameRoute&&(!HandoffCheck.Fresh(proof.At,now,HandoffCheck.RouteMs)||
+               proof.Time.ElapsedMilliseconds>=HandoffCheck.RouteMs))proof.Expired=true;
+            bool validWeb=sameRoute&&!proof.Expired;
             // A historical time is presentation only. Never extend the pass window,
             // restore cancelled checks or keep results across a route change.
             bool historical=sameRoute&&!validWeb&&!proof.Failed&&request==null&&
                 !s.Updated&&proxy=="owned"&&HandoffCheck.Fresh(proof.At,now,86400000L);
             long webAt=validWeb&&!proof.Failed?proof.At:0;
+            bool proxyVerified=webAt>0&&proof.Mode=="global"&&proof.LeaseKey!=null&&proxy=="owned";
+            string webScope=proxyVerified?"proxy":webAt>0&&proof.Mode=="rule"?"rule":"";
             long webFailedAt=validWeb&&proof.Failed?proof.At:0;
             bool webExpired=!validWeb&&proof!=null&&proof.Epoch==s.Epoch;
-            bool coherent=known&&!changed&&item.Matches(s.Epoch,network,rev,s.Port,proxy,tunnel);
             bool current=coherent&&HandoffCheck.Fresh(item.At,now,HandoffCheck.LocalMs);
             var udp=currentUdp;
             bool issue=!changed&&!tunnel&&options.Mode=="global"&&udp!=null&&udp.Epoch==s.Epoch&&udp.Generation==network&&udp.Stamp==rev&&
                 udp.Cancellation==null&&HandoffCheck.Fresh(udp.CheckedAt,now,HandoffCheck.RouteMs)&&
                 (udp.Ntp!="pass"||udp.Stun!="pass")&&udp.Ntp!="cancelled"&&udp.Stun!="cancelled";
             return new {summary=known?item.Summary(now,coherent,webAt>0,issue||webFailedAt>0):"unknown",
-                checkedAt=known?item.At:0L,webAt,webFailedAt,webExpired,webMode=validWeb?proof.Mode:"",
+                checkedAt=known?item.At:0L,webAt,webFailedAt,webExpired,webMode=validWeb?proof.Mode:"",webScope,proxyVerified,
                 previousWebAt=historical?proof.At:0L,previousWebMode=historical?proof.Mode:"",
                 ruleReady,globalReady=globalKey.Length!=0,globalKey,
                 ruleTicket=request!=null&&request.Scope.Epoch==s.Epoch?request.Ticket:0,

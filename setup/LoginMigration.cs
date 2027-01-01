@@ -40,6 +40,18 @@ namespace OrbitSetup
         internal const string Release530="FBEC6FDE067114C385299C718637896AAFC66BE30151B032D16A068591F9947F";
 
         internal const string Release630="D1831D858E201D5E425A62318551D91A1430285A71E92E6CC0650DF809F36E31";
+        internal const string Release7830="5DFBC51A02283FDED6E9A1389AE07C49932431E5024E46CF3708DD8C7F39FA3B";
+        internal const string Release7829="B7A7B9C28CDF0617E00499E3EF1B3F83D3CFA22B2CCC520934A86939FC0214F8";
+        internal const string Release7822="363676D642EF243166C106E58D6A6533A8F2F8B878722A46E197A64A7EA1DA58";
+        internal const string Release7821="FFB54A43BF363D5B246948D4F985AF263D0EBAE521A4E4CA4F30DDAB01D62A1A";
+        internal const string Release7820="B9C34AEF2F8563682134EE5C80995B25D8C6A8C47F8DB4101D8FA1AAF14731A6";
+        internal const string Release7815="52BFB3E18F47E86978EFA3DC1A9CA61CF6A5471BB8B58AA23BBE05DE3CDD118E";
+        internal const string Release7810="5A3D0DCD17A0DDB343F85A818E27DD0937E76887D73F6A8CE4D77735BC17DFC8";
+        internal const string Release789="C99A8292774F1F5471A7DB15AEEA04F89448EB6BC13B34C460824D6E86FEA682";
+        internal const string Release780="3258492152BBEF9475BBE9E0D6A465B8130818D83D8F3CA2B2F909E050FB2DAF";
+        internal const string Release7711="80DC83F4D55012DF2631784BA6C5B3258E835E2EC3BC1E6F2C408B8173CB03AA";
+        internal const string Release7710="0280AF1C4269332913113C4AFF1B1A15F38BB20B5047901D1F1D27124A2133A3";
+        internal const string Release779="F1746ACDFFEAC1003CCFCCC1150AD1AE1FA17D613A9D89CCD5DDA4EF3421F5BD";
         internal const string Release7611="5DCAD25BF8CEB85EE5C0BF31C01C3947A64360246A2ECD078B6CE2E5BDD8593F";
         internal const string Release7610="8F8688BBEE5459A718DB2796249E1D9F704C3494D82B4BAC87125E678D780138";
         internal const string Release769="E842F167501BBAA714F8219C8216177FDD0C9201A8D6B70D92DBFD2B8AE729FE";
@@ -69,7 +81,7 @@ namespace OrbitSetup
 
         internal static IEnumerable<string> PreviousInstallations()
         {
-            foreach(string hash in new[]{Release7611,Release7610,Release769,Release760,Release759,Release749,Release739,Release729,Release719,Release709,Release6910,Release699,Release689,Release6710,Release679,Release673,Release672,Release671,Release670,Release660,Release650,Release640,Release630,Release620,Release610,Release601,Release600,Release530,Release521,Release520,Release510,Release501})yield return PriorVersion(hash);
+            foreach(string hash in new[]{Release7830,Release7829,Release7822,Release7821,Release7820,Release7815,Release7810,Release789,Release780,Release7711,Release7710,Release779,Release7611,Release7610,Release769,Release760,Release759,Release749,Release739,Release729,Release719,Release709,Release6910,Release699,Release689,Release6710,Release679,Release673,Release672,Release671,Release670,Release660,Release650,Release640,Release630,Release620,Release610,Release601,Release600,Release530,Release521,Release520,Release510,Release501})yield return PriorVersion(hash);
         }
 
         // Share the same closed list between the pre-metadata digest check
@@ -84,6 +96,18 @@ namespace OrbitSetup
                 case Release520:return "5.2.0";
                 case Release521:return "5.2.1";
                 case Release530:return "5.3.0";
+                case Release7830:return "7.8.30";
+                case Release7829:return "7.8.29";
+                case Release7822:return "7.8.22";
+                case Release7821:return "7.8.21";
+                case Release7820:return "7.8.20";
+                case Release7815:return "7.8.15";
+                case Release7810:return "7.8.10";
+                case Release789:return "7.8.9";
+                case Release780:return "7.8.0";
+                case Release7711:return "7.7.11";
+                case Release7710:return "7.7.10";
+                case Release779:return "7.7.9";
                 case Release7611:return "7.6.11";
                 case Release7610:return "7.6.10";
                 case Release769:return "7.6.9";

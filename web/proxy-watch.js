@@ -2,7 +2,8 @@
 (()=>{
   'use strict';
   const watch={
-    ready:['未开启','仅在本次接管期间，检查并恢复一次被关闭的系统代理'],
+    ready:['未开启','本次接管期间监听系统代理设置变化，尝试恢复一次被关闭的开关'],
+    handoff:['退出保护中','仅在 3 分钟内确认原 Clash Verge 和内核退出后尝试恢复一次。点击可取消'],
     armed:['已开启','关闭单次守护，保持当前系统代理'],
     repaired:['已恢复一次','本次守护已结束。点击可重新确认'],
     stopped:['已停止','设置或网络状态已变化，请先核对系统代理']
@@ -23,7 +24,7 @@
       value.setAttribute('aria-live','polite');
       button.append(label,value);anchor.before(button);
       function sync(){
-        const s=c.state,k=s?.[action],active=k==='armed';
+        const s=c.state,k=s?.[action],active=k==='armed'||k==='handoff';
         const show=!!(s?.running&&s.engine==='native'&&s.lease==='owned'&&!s.parallel&&!s.testing&&
           Object.hasOwn(copy,k)&&((!s.uncertain&&!s.fault)||(active&&copy===rescue)));
         button.hidden=!show;
@@ -46,7 +47,7 @@
             '接管前已有代理。为保留原设置，只有接管前已关闭手动代理时才能开启崩溃恢复。','warn');
           return;
         }
-        c.send(action,{id:s.profileId,enable:s[action]!=='armed',requestId:++c.serial});
+        c.send(action,{id:s.profileId,enable:s[action]!=='armed'&&s[action]!=='handoff',requestId:++c.serial});
       };
       return sync;
     }

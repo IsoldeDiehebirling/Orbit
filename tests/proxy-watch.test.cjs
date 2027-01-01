@@ -102,6 +102,29 @@ const {start,setup}=require('./scenario.cjs');
       assert.equal(await rescue.isVisible(),false);
     }
     assert.equal((await requests()).length,2);
+    await update({lease:'owned',engine:'native',testing:false,uncertain:false,parallel:false,
+      proxyWatch:'handoff',canWatchClashExit:true,localExitTicket:'a'.repeat(32)});
+    assert.equal(await btn.getAttribute('aria-pressed'),'true');
+    assert.match(await btn.innerText(),/退出保护/);
+    await btn.click();
+    assert.equal((await actions()).at(-1).enable,false);
+    await update({proxyWatch:'ready'});
+    const choose=async()=>{await click('systemProxy');await click('clRetireLocal')};
+    await choose();
+    const box=id('clWatchClashExit');
+    assert.equal(await box.isChecked(),false);
+    await box.check();
+    await click('clCancel');
+    await choose();
+    assert.equal(await box.isChecked(),false);
+    assert.match(await id('clQuestion').innerText(),/3 分钟[\s\S]*可能短暂直连或离线/);
+    await box.check();
+    assert.equal(await box.evaluate(b=>b.getBoundingClientRect().bottom<innerHeight),true);
+    await click('clAccept');
+    const sent=await page.evaluate(()=>window.sim.queue.filter(m=>m.action==='retireLocal'));
+    assert.equal(sent.length,1);
+    assert.deepEqual(sent[0],{type:'client',action:'retireLocal',epoch:2,id:'synth',confirmed:true,
+        ticket:'a'.repeat(32),watchClashExit:true});
     await done();
     console.log('PASS proxy watch and rescue UI: distinct consent, cancellation, stale state and compact layout');
   }finally{await browser.close()}

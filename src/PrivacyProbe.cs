@@ -35,7 +35,8 @@ namespace Orbit
             foreach(char c in line)if(c<' '||c>'~')throw new InvalidDataException();
             return line;
         }
-        internal static string Parse(string raw)
+        internal static string Parse(string raw){return ParseObserved(raw,false);}
+        internal static string ParseObserved(string raw,bool includeRegion)
         {
             if(String.IsNullOrEmpty(raw)||raw.Length>MaxWire)return null;
             try{
@@ -87,7 +88,7 @@ namespace Orbit
                     body=raw.Substring(at);
                 }
                 if(!body.EndsWith("\n",StringComparison.Ordinal))return null;
-                string address=null;
+                string address=null,region=null;
                 bool host=false,secure=false;
                 foreach(string line in body.Replace("\r\n","\n").Split('\n')){
                     if(line.Length==0)continue;
@@ -99,17 +100,21 @@ namespace Orbit
                         case "h":if(host||value!=Host)return null;host=true;break;
                         case "visit_scheme":if(secure||value!="https")return null;secure=true;break;
                         case "ip":if(address!=null)return null;address=value;break;
+                        case "loc":
+                            if(!includeRegion)break;
+                            if(region!=null||value.Length!=2||value[0]<'A'||value[0]>'Z'||value[1]<'A'||value[1]>'Z')return null;
+                            region=value;break;
                     }
                 }
                 IPAddress ip;
                 if(!host||!secure||String.IsNullOrEmpty(address)||address.Length>45||address.Contains("%")||
                    !IPAddress.TryParse(address,out ip)||ip.IsIPv4MappedToIPv6||
                    !String.Equals(ip.ToString(),address,StringComparison.OrdinalIgnoreCase)||!ProfileStore.LanPublic(ip))return null;
-                return ip.ToString();
+                return includeRegion?ip.ToString()+"|"+(region??""):ip.ToString();
             }catch(InvalidDataException){return null;}
         }
 
-        internal static async Task<string> Read(Stream stream,CancellationToken ct)
+        internal static async Task<string> Read(Stream stream,CancellationToken ct,bool region=false)
         {
             var buffer=new byte[MaxWire+1];
             try{
@@ -119,14 +124,14 @@ namespace Orbit
                     int count=await stream.ReadAsync(buffer,used,buffer.Length-used,ct).ConfigureAwait(false);
                     if(count<=0){
                         for(int i=0;i<used;i++)if(buffer[i]>=128)return null;
-                        return Parse(Encoding.ASCII.GetString(buffer,0,used));
+                        return ParseObserved(Encoding.ASCII.GetString(buffer,0,used),region);
                     }
                     used+=count;
                 }
                 return null;
             }finally{Array.Clear(buffer,0,buffer.Length);}
         }
-        internal static async Task<string> Query(Func<CancellationToken,Task<Stream>> open,Func<bool> valid,CancellationToken ct)
+        internal static async Task<string> Query(Func<CancellationToken,Task<Stream>> open,Func<bool> valid,CancellationToken ct,bool region=false)
         {
             ct.ThrowIfCancellationRequested();
             if(!valid())return null;
@@ -140,7 +145,7 @@ namespace Orbit
                     ct.ThrowIfCancellationRequested();
                     await tls.WriteAsync(Request,0,Request.Length,ct).ConfigureAwait(false);
                     await tls.FlushAsync(ct).ConfigureAwait(false);
-                    return await Read(tls,ct).ConfigureAwait(false);
+                    return await Read(tls,ct,region).ConfigureAwait(false);
                 }
             }
         }

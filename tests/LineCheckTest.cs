@@ -196,7 +196,18 @@ namespace Orbit
                     test.Revision=1;
                     var ask=Sample(test,a);ask["lines"]=new object[]{Entry(test)};ask["sites"]="google";
                     var query=LineCheck.Parse(ask);
-                    var plan=LineCheck.Prepare(query,id=>test,new PlanOptions(),CancellationToken.None);
+                    int own=((IPEndPoint)proxy.LocalEndpoint).Port;
+                    int other=own==50317?50318:50317;
+                    var plan=LineCheck.Prepare(query,id=>test,new PlanOptions{Port=own},CancellationToken.None,other);
+                    AssertLine(plan.Configuration.Mixed==other&&plan.Options.Port==0,"actual port instead of saved preference");
+                    if(round==0){
+                        var loop=LineCheck.Prepare(query,id=>test,new PlanOptions{Port=other},CancellationToken.None,own);
+                        using(var guard=new CancellationTokenSource(2000)){
+                            var rejected=await LineCheck.Execute(query,loop,r=>{},()=>true,guard.Token);
+                            AssertLine(loop.Configuration.Mixed==own&&rejected[0].google.delay==0&&!proxy.Pending(),
+                                "active self-loop denied before opening socket");
+                        }
+                    }
                     using(var limit=new CancellationTokenSource(6600)){
                         int attempt=round;
                         var server=Task.Run(async delegate{

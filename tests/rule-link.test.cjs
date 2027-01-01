@@ -51,7 +51,7 @@ function mount(){
     const template=read('index.html')
       .replace(/<meta [^>]*Content-Security-Policy[^>]*>/gi,'')
       .replace(/<script[^>]*>[\s\S]*?<\/script>/g,'')
-      .replace(/<link[^>]*href="([\w.-]+\.css)[^"]*"[^>]*>/g,(_,file)=>'<style>'+read(file)+'</style>')
+      .replace(/<link[^>]*href="([\w.-]+\.css)[^"]*"[^>]*>/g,(link,file)=>'<style'+(link.match(/\smedia\s*=\s*(?:"[^"]*"|'[^']*')/i)?.[0]||'')+'>'+read(file)+'</style>')
       .replace(/<link[^>]*>/g,'');
     async function create(width){
       const page=await browser.newPage({offline:true,viewport:{width,height:800}});

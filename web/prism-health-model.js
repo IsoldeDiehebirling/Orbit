@@ -218,7 +218,13 @@
       if(tone('https')==='warn')return warn('验证未通过','最近的 HTTPS 或转发检查未通过。先查看检测详情，再比较候选线路。',rule?'ruleLab':'smart');
       if(fault('listener'))return unknown('等待内核','请先核对星轨内核与本机端口。','readiness');
       if(r.ruleTicket>0||s.trial?.phase==='checking')return info('验证中','正在验证本次 HTTPS 目标。');
-      const verified=current&&!r.webExpired&&fresh(r.webAt,600000)&&!r.webFailedAt&&
+      // This model also runs standalone. Do not elevate a stale diagnostic
+      // row if the newer host evidence has been revoked or changed scope.
+      const scoped=!Object.hasOwn(r,'webScope')&&!Object.hasOwn(r,'proxyVerified')||
+        integer(r.revision)&&Object.hasOwn(r,'webScope')&&Object.hasOwn(r,'proxyVerified')&&
+        (globalMode?s.lease==='owned'&&r.webScope==='proxy'&&r.proxyVerified===true:
+          rule&&r.webScope==='rule'&&r.proxyVerified===false);
+      const verified=current&&scoped&&!r.webExpired&&fresh(r.webAt,600000)&&!r.webFailedAt&&
         (globalMode&&r.webMode==='global'&&tone('https')==='good'||
          rule&&r.webMode==='rule'&&r.ruleReady===true&&tone('https')==='info'&&report.get('https').action==='connections');
       const extra=ms?' 线路基准延迟 '+ms+'。':'';

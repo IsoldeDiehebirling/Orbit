@@ -201,6 +201,13 @@ namespace Orbit
             internal bool Continuous,Smart,Retrying,Recovery;
             internal int Mask76=-1;
             internal long At76;
+            // Only an explicitly confirmed session may schedule idle checks.
+            // Neither the consent nor measurements belong in a saved receipt.
+            internal bool OfferWarm;
+            internal int Dual7822=0;
+            internal bool WarmIncomplete;
+            internal long WarmNext,WarmAt;
+            internal int[] WarmMasks=new[]{-1,-1},WarmMs=new int[2];
             internal NativeEngine.RecoveryWatch76 Watch76;
             internal byte[] Receipt769;
             internal PlanOptions Preferences769;
@@ -245,7 +252,7 @@ namespace Orbit
                 standbyProtected=active;
                 standbySequence++;
                 if(active){
-                    ForgetRecovery769();
+                    ForgetRecovery769(keepOrder:true);
                     CancelStandby(null);
                     if(standbyRun!=null)standbyRun.Revoke();
                 }
@@ -253,6 +260,7 @@ namespace Orbit
         }
         private StandbyPlan standby;
         private StandbyRun standbyRun;
+        private StandbyRun warmRun;
         private long standbyAt,smartAfter;
         private long SmartRemaining(){return Math.Max(0L,Interlocked.Read(ref smartAfter)-StandbyClock());}
         private int standbyReads,standbySequence,standbyEpoch=-1;
@@ -362,21 +370,40 @@ namespace Orbit
                 bool verifying=recovery&&!stale&&standbyPhase=="verifying"&&standbyRun!=null&&
                     standbyRun.Committed&&!standbyRun.Verified;
                 var verified=verifying?standby.Watch76.Retained:routed;
-                bool remembered=HasRemembered769();
-                bool rememberActive=remembered&&recovery&&!stale&&standby.Receipt769!=null&&OwnRecovery769();
+                bool grant=HasRemembered769();
+                bool orderOnly=!grant&&!enabled&&HasOrder7824();
+                bool remembered=grant||orderOnly;
+                bool rememberActive=grant&&recovery&&!stale&&standby.Receipt769!=null&&OwnRecovery769();
                 bool rememberAvailable=!remembered&&!enabled&&recoveryReason=="ready"&&OwnRecovery769()&&StandbyNetwork(s)>0;
+                bool warm=recovery&&!stale&&standby.WarmNext>0&&OwnRecovery769();
+                long nowWarm=warm?StandbyClock():0L;
+                bool fresh=warm&&standby.WarmAt>0&&nowWarm<standby.WarmNext;
                 var review=observing&&!stale?
                     new {kind=standby.Review,first=standby.First,second=standby.Second,
                         remainingMs=Math.Max(0L,standby.Next-StandbyClock())}:null;
                 return new{enabled,reason,smartReason,smart,smartRemainingMs=remaining,
                     recoveryReason,recovery,recoverySlot=routed==null?0:routed.Slot,
                     recoveryActiveSlot=verified==null?0:verified.Slot,
+                    recoveryTransport=verified==null?"":verified.Engine.Alternate7822?"mihomo":"native",
                     recoveryCandidateSlot=verifying&&routed!=null?routed.Slot:0,
                     recoveryFailed=current&&!stale&&recoveryFailed769,
                     recoveryFailedAt=current&&!stale&&recoveryFailed769?standbyAt:0L,
                     remembered,rememberAvailable,rememberActive,
-                    rememberDetail=RememberDetail769(remembered,rememberActive,rememberAvailable),
+                    orderOnly,rememberPaused=orderOnly||grant&&hold7820!=0,
+                    rememberManualPause=grant&&hold7820==2,
+                    rememberCanResume=remembered&&s!=null&&(orderOnly?OwnRecovery769()&&Live(s):CanResume7820(s))&&
+                        recoveryReason=="ready"&&StandbyNetwork(s)>0&&Volatile.Read(ref busy)==0,
+                    rememberDetail=orderOnly?"仅保留备用顺序。设置已变化，重新核对并确认前不会检测或换线。":
+                        RememberDetail769(remembered,rememberActive,rememberAvailable),
                     recoveryMask=recovery&&!stale?standby.Mask76:-1,
+                    warmEnabled=warm,warmBusy=warm&&warmRun!=null&&warmRun.Plan==standby&&!warmRun.Cancelled,
+                    warmNextMs=warm?Math.Max(0L,standby.WarmNext-nowWarm):0L,
+                    warmIncomplete=warm&&standby.WarmIncomplete,
+                    warmAt=fresh?standby.WarmAt:0L,
+                    warmMasks=fresh?(int[])standby.WarmMasks.Clone():new[]{-1,-1},
+                    warmMs=fresh?(int[])standby.WarmMs.Clone():new int[2],
+                    warmCross=new[]{warm&&standby.Choices[0].Id!=s.ProfileId,
+                                    warm&&standby.Choices.Length>1&&standby.Choices[1].Id!=s.ProfileId},
                     phase=stale?"paused":current?standbyPhase:"off",
                     detail=stale?"网络变化中，已暂停备用检测。":current?standbyDetail:"",
                     smartReview=review,
@@ -395,6 +422,7 @@ namespace Orbit
         {
             lock(standbySync){
                 if(standby==null||(owner!=null&&standby.Owner!=owner))return;
+                if(warmRun!=null)warmRun.Revoke();
                 if(standbyRun!=null)standbyRun.Revoke();
                 if(standby.Recovery){
                     standby.Owner.Native.StopRecovery76(standby.Watch76);
@@ -409,6 +437,7 @@ namespace Orbit
         partial void CancelPendingStandby()
         {
             lock(standbySync){
+                if(warmRun!=null)warmRun.Revoke();
                 if(standbyRun!=null)standbyRun.Revoke();
                 standbySequence++;
             }
@@ -434,15 +463,22 @@ namespace Orbit
             switch(action){
                 // Startup and the normal lease acquisition may precede a
                 // remembered grant. Neither operation grants consent itself.
-                case "start":case "takeover":
-                    if(proxy!="off"||touchedProxy)ForgetRecovery769();
+                case "start":
+                    if(proxy!="off"||touchedProxy)PauseRecovery7820();
                     CancelStandby(null);break;
-                case "stop":case "mode":case "pick":case "policy":case "applyProfile":
-                case "network":case "tun":case "restore":case "recover":
-                case "retireLocal":case "remove":case "commitChanges":case "engineChoice":
-                case "trialStart":case "archiveProxy":
+                case "takeover":case "trialStart":case "archiveProxy":
+                case "stop":case "restore":case "recover":
+                    PauseRecovery7820();
+                    CancelStandby(null);break;
+                case "retireLocal":
+                    // The active route does not change. Rebind the exact lease
+                    // after a verified exit-only replacement, never revoke here.
+                    break;
+                case "mode":case "pick":case "policy":case "applyProfile":
+                case "network":case "tun":
+                case "remove":case "commitChanges":case "engineChoice":
                 case "edit":case "rename":case "schedule":case "revokeSources":case "backupApply":
-                    ForgetRecovery769();
+                    ForgetRecovery769(keepOrder:true);
                     CancelStandby(null);break;
             }
         }
@@ -464,7 +500,7 @@ namespace Orbit
                 (plan.Receipt769==null||(OwnRecovery769()&&PreferencesCurrent769(plan)&&
                     (plan.Watch76==null||ReceiptCurrent769())));
         }
-        private StandbyPlan PrepareStandbyGrant(Session s,Map msg)
+        private StandbyPlan PrepareStandbyGrant(Session s,Map msg,bool allowDual7822=true)
         {
             bool smart=msg.ContainsKey("smart"),recovery=msg.ContainsKey("recovery");
             bool remember=Get(msg,"remember",false);
@@ -489,6 +525,16 @@ namespace Orbit
                 if(p.Revision!=entry.Revision||!StandbyPolicy.Text(p.Name,80))return null;
                 var list=p.Id==s.ProfileId?s.Nodes:new NodeList(p);
                 if(!StandbyPolicy.CanChoose(list,entry.Node))return null;
+#if ORBIT_COMPAT && ORBIT_MIHOMO
+                if(recovery&&allowDual7822&&OwnRecovery769()&&ForwardingPolicy.EnvironmentIssue(s.Applied)==""){
+                    // Session startup deliberately clears credential-bearing
+                    // rows. Reparse only the selected profile, never retain it.
+                    var data=list.Proxies.Count==list.Names.Length?list:new NodeList(p);
+                    int index=Array.IndexOf(data.Names,entry.Node);
+                    if(index>=0&&index<data.Proxies.Count&&
+                       NativeEngine.AllowsAlternate7822(data.Proxies[index],s.Port))plan.Dual7822|=1<<n;
+                }
+#endif
                 if(remember)positions.Add(Array.IndexOf(list.Names,entry.Node));
                 names+="\n备用 "+(++n)+"  "+p.Name+"  /  "+entry.Node+"  ["+p.Id.Substring(0,8)+"]";
             }
@@ -520,12 +566,21 @@ namespace Orbit
                 "\n\n连接连续失败、多次长时间无回应或手动检查时，"+
                 "经受检线路访问 Google、Cloudflare 和 GitHub。网站可见出口。"+
                 (s.Applied.Dns=="system"?"沿用系统 DNS。":"")+
-                "\n同两站连续两轮不通才试备线。三站全通才切换，复核失败就撤回。"+
+                "\n同两站连续两轮不通才试备线。三站全通才切换。最后一条备线只差一站时可整轮重测一次，复核不全就撤回。"+
                 "\n只接替一个故障分组的新 TCP 连接，可能消耗其他订阅流量。直连、拒绝和 UDP 不变。"+
                 (remember?
                  "\n仅为本机当前 Windows 账户加密保存线路标识和配置摘要。重启、换网后，星轨已接管且设置一致时自动恢复守护。"+
-                 "手动改线、开启应用保护、停止或忘记即撤销。":
+                 "改线或开启应用保护后撤销授权，保留顺序供核对。忘记会删除两者。":
                  "\n换网、手动改线、开启应用保护、停止或退出即撤销授权，断开借用的连接。");
+            const string warmDisclosure="\n仅本次联网且星轨接管时，约 30 秒后及每 10 分钟经所选备线预检这三站。预检不换线，重启或换网后不再预检。";
+            if(recovery&&OwnRecovery769()&&plan.Prompt.Length+warmDisclosure.Length<=1000){
+                plan.Prompt+=warmDisclosure;
+                plan.OfferWarm=true;
+            }
+            const string disclosure7822="\n仅在原生备线都未通过时，允许随附的 Mihomo 经同一普通 HTTP 或 SOCKS5 备线复核三站。全通过才试用，仍须复核。";
+            if(plan.Dual7822!=0&&OwnRecovery769()&&plan.Prompt.Length+disclosure7822.Length<=1000)
+                plan.Prompt+=disclosure7822;
+            else plan.Dual7822=0;
             if(plan.Prompt.Length>1000)return null;
             if(remember)plan.Receipt769=MakeReceipt769(plan,positions);
             return plan;
@@ -571,12 +626,26 @@ namespace Orbit
             if(!Live(s)||s.Epoch!=generation)return;
             if(op=="list"){await ListStandbyNodes(msg,s,generation,present);return;}
             try{
+                if(op=="pause"&&msg.Count==3){
+                    lock(standbySync)if(standby!=null&&standby.Owner==s&&standby.Receipt769!=null)
+                        PauseRecovery7820(true);
+                    return;
+                }
+                if(op=="resume"&&msg.Count==3){RequestResume7820(s,present,confirm);return;}
                 if(op=="try"&&msg.Count==3){BeginStandby(s,true);return;}
-                if(op!="arm"||(msg.Count!=9&&msg.Count!=10&&msg.Count!=11)||confirm==null)return;
+                object review;
+                bool reviewing=op=="resume"&&msg.Count==4&&msg.TryGetValue("reviewOrder",out review)&&Object.Equals(review,true);
+                if(confirm==null||(!reviewing&&(op!="arm"||(msg.Count!=9&&msg.Count!=10&&msg.Count!=11))))return;
                 int sequence;
                 lock(standbySync){
                     if(standbyProtected||standby!=null||standbyRun!=null||HasRemembered769())return;
+                    if(reviewing&&(!HasOrder7824()||!OwnRecovery769()))return;
                     sequence=++standbySequence;
+                }
+                byte[] order=null;
+                if(reviewing){
+                    order=RecoveryReceipt769.ReadOrder7824(root);
+                    msg=await Task.Run(()=>ReviewOrder7824(s,order));
                 }
                 var plan=await Task.Run(()=>PrepareStandbyGrant(s,msg));
                 if(plan==null||!present()||!StandbyCurrent(plan)||Volatile.Read(ref busy)!=0)
@@ -594,7 +663,9 @@ namespace Orbit
                     throw new InvalidOperationException();
                 lock(standbySync){
                     if(standbyProtected||sequence!=standbySequence||standby!=null||standbyRun!=null||!Live(s)||HasRemembered769())return;
+                    if(reviewing&&!order.SequenceEqual(RecoveryReceipt769.ReadOrder7824(root)))return;
                     ActivateStandby769(plan,false);
+                    if(plan.OfferWarm&&OwnRecovery769())plan.WarmNext=StandbyClock()+30000;
                     StandbyNote(generation,"armed",plan.Receipt769!=null?
                         "已记住备用线路。重启或换网后，连接稳定且设置一致时自动恢复守护。":plan.Recovery?
                         "自动恢复已开启。连续失败或多次长时间无回应时检查，换网或退出后停止。":plan.Smart&&plan.Continuous?
@@ -609,9 +680,8 @@ namespace Orbit
             }finally{if(!ended&&!exiting)State();}
         }
 
-        // Existing 2.5 s heartbeat. On a healthy route inspect only bounded
-        // in-memory counters. Do not query adapters, reopen the proxy lease,
-        // launch a worker or send a request until a fresh outage qualifies.
+        // Existing 2.5 s heartbeat. Idle checks require a separate, freshly
+        // confirmed schedule. Restored grants still use only failure signals.
         private void CheckSmartPulse(Session s)
         {
             if(s==null||ended||exiting||Volatile.Read(ref busy)!=0)return;
@@ -626,7 +696,7 @@ namespace Orbit
                     // also needs one state refresh for the disabled button.
                     bool revoke=StandbyNetwork(s)!=plan.Network||RelayStopped76(plan)||
                         !((proxy=="owned"&&touchedProxy)||(proxy=="off"&&!touchedProxy));
-                    if(!revoke&&(!due||(!plan.Retrying&&plan.Cooldown==0&&
+                    if(!revoke&&!WarmDue76(plan)&&(!due||(!plan.Retrying&&plan.Cooldown==0&&
                         s.Native.Trace.RecoverySelector769(plan.Since,Now(),plan.Watch76.Generation)==0)))return;
                 }else if(!due||plan.Cooldown>0||plan.Retrying||plan.Review!=""||
                     StandbyNetwork(s)!=plan.Network||!s.Native.Trace.StandbyFailures(plan.Since,Now(),plan.Stamp))return;
@@ -705,7 +775,10 @@ namespace Orbit
                 }
             }
             if(changed){State();return;}
-            if(current>0)BeginStandby(s,false);
+            if(current>0){
+                BeginStandby(s,false);
+                BeginWarm76(plan);
+            }
         }
         private void BeginStandby(Session s,bool manual)
         {
@@ -739,6 +812,7 @@ namespace Orbit
                     Source=source,Token=source.Token};
                 run.Early769=pair!=null&&pair[0]!=null;
                 if(run.Early769)run.Pair769=pair;
+                if(warmRun!=null)warmRun.Revoke();
                 standbyRun=run;
                 plan.Next=StandbyClock()+StandbyPolicy.RetryMs;
                 StandbyNote(s.Epoch,"checking",plan.Recovery?"正在核对这条线路能否打开三个网站。":"正在通过主线路检查两个 HTTPS 目标。");
@@ -782,7 +856,7 @@ namespace Orbit
         {
             if(!StandbyUnbound()){
                 if(run.Plan.Receipt769!=null)lock(standbySync)if(standby==run.Plan)
-                    ForgetRecovery769("检测到其他虚拟网卡或无法确认网络，已停止守护。");
+                    ForgetRecovery769("检测到其他虚拟网卡或无法确认网络，已停止守护。",true);
                 throw new OperationCanceledException();
             }
             if(String.IsNullOrEmpty(run.Uplink)||StandbyUplink()!=run.Uplink)

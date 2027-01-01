@@ -38,7 +38,7 @@ namespace Orbit
             } catch (ProfileStoreException) { return fallback; }
         }
 
-        internal void AddMigration(IList<OrbitProfile> batch,bool commit)
+        internal void AddMigration(IList<OrbitProfile> batch,bool commit,bool fromVerge=false)
         {
             lock(sync) {
                 CheckOpen();
@@ -47,8 +47,12 @@ namespace Orbit
                 var next=new List<OrbitProfile>(profiles);
                 for (int i=0;i<batch.Count;i++) {
                     var p=batch[i];
-                    if (p==null || p.Revision!=0 || p.HasPrevious || p.Interval!=0 || Find(p.Id)!=null)
+                    if (p==null || p.Revision!=0 || p.HasPrevious || Find(p.Id)!=null ||
+                        (p.Interval!=0 && (!fromVerge || p.Interval!=24 || p.UsesExternal || !p.CanSchedule)))
                         throw Error("本次迁移已失效。请重新选择配置。");
+                    // Recheck at commit in case the library changed after preview.
+                    if (fromVerge && !String.IsNullOrEmpty(p.Url) && next.Any(x=>x.Url==p.Url))
+                        throw Error("第 "+(i+1)+" 份订阅链接已存在。请取消勾选，或仅保存本地副本。");
                     if (next.Any(x=>x.Content==p.Content && x.Url==p.Url))
                         throw Error("已选的第 "+(i+1)+" 份配置与库中或本次其他配置重复。请取消勾选重复项。");
                     next.Add(p.Copy());
@@ -374,8 +378,12 @@ namespace Orbit
                 var index=LoadIndex(null,ct);
                 for (int i=0;i<index.Items.Count;i++) state.Index.Add(index.Items[i].Key,i);
                 state.Stamp=index.Stamp;
+                var existing=new HashSet<string>(store.List().Select(p=>p.Url),StringComparer.Ordinal);
+                var seen=new HashSet<string>(StringComparer.Ordinal);
                 var rows=index.Items.Select(x=>new {key=x.Key,name=x.Name,remote=x.Remote,
-                    active=x.Active,updated=x.Updated,canKeep=x.Url.Length!=0}).ToArray();
+                    active=x.Active,updated=x.Updated,canKeep=x.Url.Length!=0,
+                    existing=x.Url.Length!=0 && existing.Contains(x.Url),
+                    duplicate=x.Url.Length!=0 && !seen.Add(x.Url)}).ToArray();
                 lock(sync) {
                     ct.ThrowIfCancellationRequested();
                     Require(state.Ticket,epoch,false);
@@ -509,7 +517,7 @@ namespace Orbit
         }
 
         internal async Task<object> PreviewAsync(string ticket,int epoch,int requestId,IList picks,CancellationToken ct,
-            Action<int,int> progress=null)
+            Action<int,int> progress=null,bool autoUpdate=false)
         {
             Stage state;
             lock(sync) state=Require(ticket,epoch,false);
@@ -530,6 +538,7 @@ namespace Orbit
             var pending=new Stage {Epoch=epoch,Stamp=state.Stamp,Drafts=new List<OrbitProfile>(),
                 Files=new Dictionary<string,string>(StringComparer.Ordinal)};
             var results=new List<object>();
+            bool quickSafe=original.Skipped==0;
             int rawBytes=0,cleanBytes=0;
             foreach (var pick in selected) {
                 ct.ThrowIfCancellationRequested();
@@ -569,7 +578,7 @@ namespace Orbit
                     // copy no longer contains absent members or source options.
                     var groups=Value(config,"proxy-groups") as IList;
                     var providers=Value(config,"rule-providers") as Map;
-                    audit=new {
+                    var report=new {
                         groupTotal=groups!=null?groups.Count:config!=null&&config.ContainsKey("proxy-groups")?-1:0,
                         groupPartial=list.Graph.Items.Count(g=>g.Incomplete),
                         groupAuto=list.AutoCount,
@@ -579,10 +588,14 @@ namespace Orbit
                         script=row.Script,merge=row.Merge,patches=row.Patches,network,
                         ruleSources=providers!=null&&providers.Count>0,remote=row.Remote,active=row.Active
                     };
+                    audit=report;
                     clean=list.CleanCopy(p);
                     totalRules=clean.Routes.Total;
                     acceptedRules=clean.Routes.Accepted;
                     canRoute=clean.Routes.Usable;
+                    quickSafe &= pick.Value && !row.Script && !row.Merge && !row.Patches &&
+                        !network && !report.ruleSources && notes==0 && report.groupPartial==0 &&
+                        report.groupTotal==clean.Groups.Count && report.choiceTotal==savedChoices;
                     p.Selected=clean.Initial;
                 } catch (OperationCanceledException) { throw; }
                 catch {
@@ -596,19 +609,27 @@ namespace Orbit
                 try { await validate(p,clean,ct).ConfigureAwait(false); }
                 catch (OperationCanceledException) { throw; }
                 catch { throw new FormatException("已选的第 "+ordinal+" 份缓存没有通过独立内核校验，未保存。"); }
+                // Never inherit Verge timers or consent. Only schedule a retained,
+                // supported subscription after local validation and explicit opt-in.
+                bool eligible=p.CanSchedule && !p.UsesExternal && !unsupported && clean.ReadyCount>0;
+                if (autoUpdate && eligible) p.Interval=24;
+                // A partial import always needs review even if the user can
+                // schedule updates for the working entries after confirmation.
+                quickSafe &= eligible && skipped==0 && clean.ReadyCount==clean.Names.Length &&
+                    (totalRules==0 || (canRoute && acceptedRules==totalRules));
                 pending.Drafts.Add(p);
                 pending.Files.Add(row.File,digest);
-                results.Add(new {name=p.Name,link=pick.Value,count=clean.Names.Length,groups=clean.Groups.Count,
+                results.Add(new {name=p.Name,link=pick.Value,autoUpdate=p.Interval==24,count=clean.Names.Length,groups=clean.Groups.Count,
                     choices=savedChoices,skipped,notes,external=p.UsesExternal,
                     totalRules,acceptedRules,canRoute,ready=clean.ReadyCount,unsupported,audit});
             }
-            store.AddMigration(pending.Drafts,false);
+            store.AddMigration(pending.Drafts,false,true);
             lock(sync) {
                 ct.ThrowIfCancellationRequested();
                 Require(ticket,epoch,false);
                 pending.Issued=clock();
                 current=pending;
-                return new {type="vergePreview",epoch,requestId,ticket=pending.Ticket,rows=results.ToArray()};
+                return new {type="vergePreview",epoch,requestId,ticket=pending.Ticket,quickSafe,rows=results.ToArray()};
             }
         }
 
@@ -634,7 +655,7 @@ namespace Orbit
                 ct.ThrowIfCancellationRequested();
                 Require(ticket,epoch,true);
                 current=null;
-                store.AddMigration(state.Drafts,true);
+                store.AddMigration(state.Drafts,true,true);
                 return state.Drafts.Count;
             }
         }

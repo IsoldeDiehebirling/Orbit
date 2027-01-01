@@ -64,7 +64,8 @@ async function pageFor(browser,width,height,theme) {
   await page.clock.install({time:now});
   await page.clock.pauseAt(new Date(now.getTime()+500));
   const shell = read('index.html');
-  const css = Array.from(shell.matchAll(/<link rel="stylesheet" href="([\w.-]+\.css)/g),m=>read(m[1])).join('\n');
+  // Inlining CSS must not activate stylesheets disabled with media="not all".
+  const css = Array.from(shell.matchAll(/<link\b(?![^>]*\bmedia\s*=\s*["']\s*not\s+all\s*["'])[^>]*\bhref="([\w.-]+\.css)(?:\?[^"]*)?"/gi),m=>read(m[1])).join('\n');
   const icons = shell.match(/<svg[^>]+class="symbols"[\s\S]*?<\/svg>/)[0];
   const head = shell.match(/<header id="top"[\s\S]*?<\/header>/)[0].replace('class="active"','')
     .replace('id="connectionsNav"','id="connectionsNav" class="active"');

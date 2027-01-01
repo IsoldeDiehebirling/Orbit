@@ -299,8 +299,21 @@ namespace Orbit
             if (guard != null) guard.Dispose();
         }
 
-        private void ForgetReview()
+        // A waiting handoff permits exactly one observed change, from the
+        // reviewed external proxy to a particular disabled snapshot. Retain
+        // only the sequence number and digest, never a second set of settings.
+        private long handoffRevision;
+        private byte[] handoffSuccessor;
+
+        private bool OnlyReviewChange(long revision, byte[] digest)
         {
+            return handoffRevision==revision+1 && SameBlob(handoffSuccessor,digest);
+        }
+
+        private void ForgetReview(byte[] successor=null)
+        {
+            ++handoffRevision;
+            handoffSuccessor=successor;
             handoffKey=null;
             handoffState=null;
         }
@@ -309,12 +322,21 @@ namespace Orbit
         // have the same coarse status ("off" or "external"). Once we
         // observe that change, going back to A must not revive a pending
         // handoff that was authorized for A before the change.
+        private void ObserveReview(byte[] digest)
+        {
+            // Between invalidation and minting the next key we must still
+            // remember every real transition, including off -> on -> off.
+            var prior=handoffState??handoffSuccessor;
+            if(prior!=null&&!SameBlob(prior,digest))ForgetReview(digest);
+        }
+
         private State ReadForReview()
         {
             try {
                 var state=host.Read();
-                if(handoffState!=null && (!state.Matches(state.Values) ||
-                    !SameBlob(handoffState,StateDigest(state,null))))ForgetReview();
+                if(handoffState!=null||handoffSuccessor!=null){
+                    ObserveReview(state.Matches(state.Values)?StateDigest(state,null):null);
+                }
                 return state;
             } catch { ForgetReview(); throw; }
         }
@@ -722,16 +744,21 @@ namespace Orbit
             Acquire(port,true);
         }
 
-        private byte[] ReviewDigest(string expected)
+        private byte[] ReviewDigest(string expected,bool displayOnly=false)
         {
             try{
                 using(vault.Lock(false)){
                     if(vault.Read()!=null)throw new Rejected(Pending);
                     var state=host.Read();
                     if(!state.Matches(state.Values))throw new Rejected(Blocked);
-                    if((Raw.Flag(state.Values[Enable])==1)!=(expected=="external"))throw new Rejected(Changed);
                     var digest=StateDigest(state,null);
-                    if(handoffState!=null&&!SameBlob(digest,handoffState))ForgetReview();
+                    ObserveReview(digest);
+                    if((Raw.Flag(state.Values[Enable])==1)!=(expected=="external")){
+                        // Stale render request. Refuse the reader without
+                        // erasing a newer review of the exact same state.
+                        if(displayOnly)return null;
+                        throw new Rejected(Changed);
+                    }
                     return digest;
                 }
             }catch{ForgetReview();throw;}
@@ -746,7 +773,8 @@ namespace Orbit
             lock(sync){
                 try{
                     if(held==null&&!lost&&(expected=="external"||expected=="off")){
-                        var digest=ReviewDigest(expected);
+                        var digest=ReviewDigest(expected,true);
+                        if(digest==null)return "";
                         if(handoffState==null){
                             handoffKey=Guid.NewGuid().ToString("N");
                             handoffState=digest;

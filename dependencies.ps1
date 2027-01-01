@@ -146,6 +146,39 @@ function Copy-OrbitTun([string]$Destination){
     }
 }
 
+# An optional, recovery-only worker. Never place it in the primary engine discovery path.
+function Resolve-OrbitRecoveryArchive([string]$Archive) {
+    if(!$Archive){return}
+    $zip=Get-Item -LiteralPath $Archive -Force
+    if($zip.PSIsContainer -or ($zip.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+       (Get-FileHash -LiteralPath $zip.FullName).Hash -ne '4C454CFFACED327EA48A27DE9F157A325840B53493EA3510CD4624E59C9C74E4'){
+        throw 'Unexpected recovery archive'
+    }
+    return $zip.FullName
+}
+function Copy-OrbitRecovery([string]$Destination,[string]$Archive){
+    $dir=Join-Path $Destination 'recovery'
+    $target=Join-Path $dir 'mihomo.exe'
+    if(!$Archive){
+        if(Test-Path -LiteralPath $dir){throw 'Use a fresh output folder for a build without the recovery component'}
+        return
+    }
+    $zip=Resolve-OrbitRecoveryArchive $Archive
+    [void][IO.Directory]::CreateDirectory($dir)
+    if((Get-Item -LiteralPath $dir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Unexpected recovery directory link'}
+    $hash='C6CDCF09149A1A7F7B367B6AFC329A97E2D80E53BBC58AFC227EF02D63D09D6F'
+    $pkg=[IO.Compression.ZipFile]::OpenRead($zip)
+    try{
+        $entry=$pkg.GetEntry('mihomo-windows-amd64-v2.exe')
+        if(!$entry -or $entry.Length -ne 46440448 -or $pkg.Entries.Count -ne 1){throw 'Unexpected recovery component'}
+        $inputFile=$entry.Open()
+        try{if((Get-FileHash -InputStream $inputFile).Hash -ne $hash){throw 'Unexpected recovery component digest'}}
+        finally{$inputFile.Dispose()}
+        if(!(Test-Path -LiteralPath $target)){[IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$target,$false)}
+        if(((Get-Item -LiteralPath $target -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+           (Get-FileHash -LiteralPath $target).Hash -ne $hash){throw 'Unexpected installed recovery component'}
+    } finally {$pkg.Dispose()}
+}
 function Get-OrbitExternalInputs {
     $geo = 'https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/4f81db400b04d08fc61fe1c525f1cc432fc00fb7'
     [ordered]@{

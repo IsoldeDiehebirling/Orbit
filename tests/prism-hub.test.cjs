@@ -52,9 +52,9 @@ async function homeAndData(b){
   const p=await live(b);
   const defaults=['ruleLab','appTraffic','lineCheck','profileCompare'];
   try{
-    eq(await body(p,'.pm-brand span'),'7.7.9','header version');
+    eq(await body(p,'.pm-brand span'),'7.8.31','header version');
     eq(await body(p,'.pm-status'),'其他代理生效','external ownership clear');
-    ok(await visible(p,'.pm-tabs [data-act=activity] + [data-act=advanced] + [data-act=toolsToggle]'),'user requested sidebar order');
+    ok(await visible(p,'.pm-tabs [data-act=activity] + [data-act=advanced] + [data-act=mobileLink] + button.pm-duet + [data-act=toolsToggle]'),'user requested sidebar order');
     await see(p,'home');await click(p,'hub');await frame(p);await see(p,'hub');
     eq(await keys(p),defaults,'default tools');eq(await body(p,'.ph-presence h3'),'其他代理生效','hub state');
     eq(await body(p,'.ph-name'),'远程配置 1');ok((await body(p,'.ph-meta')).includes('57.4 GB / 160 GB'));

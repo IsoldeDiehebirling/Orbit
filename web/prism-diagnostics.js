@@ -30,6 +30,16 @@ window.PrismDiagnostics=(()=>{
   let linkChangedAt=0;
   const standbyEvidence=(s,now)=>window.PrismHealthModel?.standbyEvidence?.(s,now,linkChangedAt);
   const ruleObservation='Cloudflare 按规则可达，可能直连。尚未验证代理线路。';
+  // Older hosts only supplied webAt and webMode. Once either scope field
+  // arrives, never downgrade an incomplete or conflicting pair to that format.
+  // The caller additionally checks the timestamp, link generation and session.
+  function webProof(r,mode,lease){
+    if(!r||r.webExpired||r.webFailedAt||r.webMode!==mode||
+       !(mode==='global'||mode==='rule'&&r.ruleReady===true))return false;
+    if(!Object.hasOwn(r,'webScope')&&!Object.hasOwn(r,'proxyVerified'))return true;
+    return count(r.revision)&&Object.hasOwn(r,'webScope')&&Object.hasOwn(r,'proxyVerified')&&
+      (mode==='global'?lease==='owned'&&r.webScope==='proxy'&&r.proxyVerified===true:r.webScope==='rule'&&r.proxyVerified===false);
+  }
   // A lease can survive a temporary leaf replacement. A check of the
   // configured route must not stand in for a check of the active relay.
   const borrowed=s=>s?.lease==='owned'&&s.standby?.enabled===true&&s.standby.recovery===true&&
@@ -44,7 +54,7 @@ window.PrismDiagnostics=(()=>{
        ['paused','waiting','checking','attention'].includes(n.phase)||
        s.worker?.available&&['attention','retry','recovering'].includes(s.worker.phase))return '';
     const at=r.webExpired?r.previousWebAt:r.webAt,mode=r.webExpired?r.previousWebMode:r.webMode;
-    if(mode!==s.mode||!(mode==='global'||mode==='rule'&&r.ruleReady===true)||
+    if(!r.webExpired&&!webProof(r,s.mode,s.lease)||mode!==s.mode||!(mode==='global'||mode==='rule'&&r.ruleReady===true)||
        !count(at)||!at||at<linkChangedAt||!count(now)||now-at<routeWindow||now-at>=86400000||
        count(s.startedAt)&&at<s.startedAt)return '';
     const minutes=Math.floor((now-at)/60000);
@@ -92,7 +102,7 @@ window.PrismDiagnostics=(()=>{
     const standby=standbyEvidence(s,now);
     if(!standby&&n?.phase==='attention'&&(!linkChangedAt||n.updatedAt>=linkChangedAt)){
       const listener=n.detail==='本机混合端口未响应，请检查内核。';
-      const verified=!r?.webExpired&&r?.generation===n.generation&&r?.webMode===s.mode&&fresh(r?.webAt)&&r.webAt>n.updatedAt&&!r.webFailedAt;
+      const verified=webProof(r,s.mode,s.lease)&&r.generation===n.generation&&fresh(r.webAt)&&r.webAt>n.updatedAt;
       if(!verified||listener)return mark('网络待检查','warn',n.carried?'上次检查未通过。网络已稳定，请重新核对。':listener?'本机端口未响应，请检查内核。':'当前网络或线路需要检查。',true);
     }
     if(s.mode==='direct')return mark('系统代理 · 直连','idle','直连模式只检查本机端口。');
@@ -109,7 +119,7 @@ window.PrismDiagnostics=(()=>{
     if(current&&!r.webExpired&&r.webMode===s.mode&&(s.mode==='global'||s.mode==='rule'&&r.ruleReady===true)){
       if(fresh(r.webFailedAt))return mark('联网检查未通过','warn','Cloudflare HTTPS 未通过。可重新检查，或切换线路。',true);
       if(borrowed(s))return mark('备用线路待检查','idle','暂无当前备用线路的三站复核结果，可在自动恢复中重新检查。',true);
-      if(!r.webFailedAt&&fresh(r.webAt))return s.mode==='rule'?
+      if(webProof(r,s.mode,s.lease)&&fresh(r.webAt))return s.mode==='rule'?
         mark('系统代理 · 规则分流','idle','已按当前规则访问 Cloudflare，可能直连。请核对常用网站的实际线路。'):
         mark('已连接 · 系统代理','ok','当前全局线路已通过 Cloudflare HTTPS 检查。其他网站仍需单独确认。');
     }
@@ -281,6 +291,7 @@ window.PrismDiagnostics=(()=>{
         if(clean&&trial.active&&size(trial.failures)&&trial.failures>0&&fresh(trial.checkedAt,routeWindow))
           return warn('试运行中有 '+trial.failures+' 次连续检查未通过，请核对线路。','readiness');
         const scoped=clean&&!r.webExpired&&(rule&&r.webMode==='rule'&&r.ruleReady===true||global&&r.webMode==='global');
+        const verified=scoped&&webProof(r,s.mode,s.lease)&&r.webAt>=linkChangedAt&&fresh(r.webAt,routeWindow);
         const retry=canCompare?'lineCheck':'readiness';
         if(w.available===true&&w.phase==='attention')
           return warn('部分转发组件或节点地址需核对，请查看代理页。','profiles');
@@ -291,13 +302,13 @@ window.PrismDiagnostics=(()=>{
           return action(standby.tone,standby.detail,standby.tone==='info'?'':rule?'connections':retry);
         if(scoped&&r.webFailedAt>=linkChangedAt&&fresh(r.webFailedAt,routeWindow)&&!superseded(s,standby))return warn(rule?'Cloudflare 目标未通过，请核对分流规则或稍后重试。':'当前线路未通过目标检查，请复核线路。',rule?'connections':retry);
         if(!standby&&clean&&global&&recentIssue&&n.detail==='当前线路未通过 HTTPS 检查。可重新检查或选择备用节点。'&&
-          !(scoped&&fresh(r.webAt,routeWindow)&&r.webAt>n.updatedAt))
+          !(verified&&r.webAt>n.updatedAt))
           return warn('当前线路未通过 HTTPS 复核，可对比其他线路。',retry);
-        if(!standby&&attention&&(!recentIssue||!fresh(r.webAt,routeWindow)||n.updatedAt>=r.webAt))
+        if(!standby&&attention&&(!recentIssue||!verified||n.updatedAt>=r.webAt))
           return unknown('网络恢复尚未确认，请重新验证目标。','readiness');
         if(standby)return good(standby.detail,'connections');
         if(borrowed(s))return unknown('暂无当前备用线路的三站复核结果。可在自动恢复中重新检查。','connections');
-        if(scoped&&r.webAt>=linkChangedAt&&fresh(r.webAt,routeWindow))
+        if(verified)
           return rule?info(ruleObservation,'connections'):good('当前线路通过了 Cloudflare 目标检查。');
         const previous=clean&&previousHttps(s,now);
         if(previous)return unknown(previous+'通过了 HTTPS 检查。结果已过期，可重新验证。','readiness');
@@ -382,6 +393,8 @@ window.PrismDiagnostics=(()=>{
     return result;
   }
   inspect.previousHttps=previousHttps;
+  inspect.borrowed=borrowed;
+  inspect.webProof=webProof;
   inspect.ruleObservation=ruleObservation;
   inspect.connection=connection;
   inspect.fallbackKind=fallbackKind;
@@ -486,7 +499,7 @@ window.PrismHandoffSummary=(()=>{
       const text=!live&&style==='good'?'待核实':details.get(id)||tones.get(style);
       return {id,title,text,tone:style};
     });
-    const text=['星轨 7.7.9 · 诊断摘要',conclusion,reason,'',...items.map(x=>x.title+'　'+x.text),'',
+    const text=['星轨 7.8.31 · 诊断摘要',conclusion,reason,'',...items.map(x=>x.title+'　'+x.text),'',
       '仅反映检查时的状态，未验证所有应用的实际出口。'].join('\n');
     return {title:conclusion,reason,items,tone,text,live};
   };

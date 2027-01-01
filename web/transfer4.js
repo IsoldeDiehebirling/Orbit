@@ -30,7 +30,7 @@ window.OrbitTransfer=(()=>{
     const title=el('strong','',r.name);
     row.setAttribute('aria-label',r.name);
     const source=a.remote===true?'订阅缓存':a.remote===false?'本地文件':'';
-    const subtitle=[a.active?'原客户端当前配置':'',source,r.link?'保留 HTTPS 来源':'仅副本'].filter(Boolean).join(' · ');
+    const subtitle=[a.active?'原客户端当前配置':'',source,r.link?(r.autoUpdate?'保留 HTTPS 来源 · 每 24 小时更新':'保留 HTTPS 来源 · 手动更新'):'仅副本'].filter(Boolean).join(' · ');
     caption.append(title,el('small','',subtitle));
     top.append(caption);row.append(top);
     const grid=el('dl','tv-grid');
@@ -98,7 +98,7 @@ window.OrbitTransfer=(()=>{
       this.entry.disabled=!!this.c.state?.busy;
       if(this.dialog?.open){
         if(!this.allowed()||this.c.private||this.c.state.private||!this.c.visible||this.c.state.epoch!==this.epoch||this.c.page!==this.page)this.close();
-        else this.controls();
+        else {this.controls();this.advance()}
       }
     }
     open(){
@@ -129,7 +129,8 @@ window.OrbitTransfer=(()=>{
       this.status=el('span','tv-status');this.status.setAttribute('role','status');
       this.back=button('tv-back','取消',()=>this.close());
       this.ok=button('tv-accept','',()=>this.accept());
-      foot.append(this.status,this.back,this.ok);
+      this.quick=button('tv-quick','一键迁移订阅',()=>this.accept(true));
+      foot.append(this.status,this.back,this.ok,this.quick);
       modal.append(head,this.steps,this.body,this.error,foot);document.body.append(modal);
       this.consent();modal.showModal();this.back.focus({preventScroll:true});
       return true;
@@ -142,7 +143,7 @@ window.OrbitTransfer=(()=>{
       if(!this.dialog)return;
       clearTimeout(this.timer);this.timer=0;
       if(!this.saving)this.discard();
-      this.ticket='';this.pending=null;this.rows=[];this.picked=0;
+      this.ticket='';this.pending=null;this.quickMode=false;this.rows=[];this.picked=0;
       this.dialog.close();this.dialog.remove();this.dialog=null;
       this.content.replaceChildren();this.error.textContent='';this.filter=null;
       if(this.c.visible&&this.lastFocus?.isConnected&&!this.lastFocus.disabled)this.lastFocus.focus({preventScroll:true});
@@ -160,16 +161,19 @@ window.OrbitTransfer=(()=>{
       if(this.dialog.open)this.body.focus({preventScroll:true});
     }
     consent(){
-      this.setStep(0,'先查看本机清单，选择配置后才会读取对应缓存。原客户端和现有配置保持不变。');
+      this.quickMode=false;this.omitted=0;this.daily=false;
+      this.setStep(0,'一键迁移本机可用的订阅，保留原 HTTPS 链接。已有的链接会跳过。');
       const list=el('ul','tv-checks');
       for(const [sym,title,text] of [
-        ['list','挑选要复制的配置','预览节点、策略组、分流规则和已保存的选线，单独标出需要复查的项目。'],
-        ['shield','按需保留订阅地址','默认只复制配置内容。也可单独勾选 HTTPS 来源，稍后在星轨中手动更新。'],
-        ['switch','保持当前网络','迁移不会启动代理或接管系统代理，也不会执行原客户端的脚本。']
+        ['shield','原来的网络保持不变','读取本机缓存，校验后加密保存。不会更改 Clash Verge、执行脚本或切换代理。需要复查时会先让你确认。']
       ]){
         const row=el('li'),group=el('div');group.append(el('b','',title),el('p','',text));
         row.append(icon(sym),group);list.append(row);
       }
+      const row=el('li'),choice=el('label','tv-daily'),copy=el('div');
+      this.schedule=el('input');this.schedule.type='checkbox';this.schedule.checked=true;this.schedule.setAttribute('aria-label','每 24 小时自动检查更新');
+      copy.append(el('b','','每 24 小时自动检查更新'),el('p','','仅用于一键迁移的新订阅。到期时星轨会访问原链接，已到期的可能立即检查。'));
+      choice.append(this.schedule,copy);row.append(choice);list.append(row);
       this.content.append(list);
       this.alt=button('tv-alt','仅导入当前配置或手动选文件',()=>{
         if(this.pending||this.c.state.busy)return;
@@ -190,7 +194,7 @@ window.OrbitTransfer=(()=>{
       },120000);
     }
     select(m){
-      this.setStep(1,'勾选要复制的配置。保留 HTTPS 来源后可手动更新，定时更新默认关闭。');
+      this.setStep(1,'选择要复制的配置。勾选「保留来源」后可手动更新。');
       this.ticket=m.ticket;this.capacity=m.capacity;
       this.filter=null;
       if(m.rows.length>8){
@@ -221,12 +225,12 @@ window.OrbitTransfer=(()=>{
         cols.append(line,el('p','',subtitle));
         name.append(box,cols);item.append(name);
         let keep;
-        if(row.canKeep){
+        if(row.canKeep&&!row.existing&&!row.duplicate){
           const label=el('label','tv-link');
           keep=el('input');keep.type='checkbox';keep.setAttribute('aria-label','保留 '+row.name+' 的 HTTPS 来源');
           keep.addEventListener('change',()=>this.controls());
           label.append(keep,'保留来源');item.append(label);
-        }else item.append(el('span','tv-only','仅副本'));
+        }else item.append(el('span','tv-only',row.existing?'已在星轨':row.duplicate?'链接重复':'仅副本'));
         box.addEventListener('change',()=>{if(keep&&!box.checked)keep.checked=false;this.controls()});
         this.rows.push({item,box,keep,key:row.key,name:row.name});list.append(item);
       }
@@ -234,6 +238,20 @@ window.OrbitTransfer=(()=>{
       if(m.skipped)this.content.append(el('p','tv-note',m.skipped+' 项无法安全识别或超出上限，未列入清单。'));
       if(!this.rows.length||!m.capacity){
         this.content.append(el('p','tv-note',m.capacity?'清单中没有可迁移的本地配置或订阅。':'配置库已满，释放位置后再试。'));
+      }
+      if(this.quickMode){
+        const available=this.rows.filter((r,i)=>r.keep&&m.rows[i].remote===true&&
+          m.rows[i].canKeep===true&&m.rows[i].existing===false&&m.rows[i].duplicate===false);
+        if(available.length&&available.length<=this.capacity){
+          for(const r of available)r.box.checked=r.keep.checked=true;
+          this.omitted=this.rows.length-available.length+(count(m.skipped)?m.skipped:0);
+          this.help.textContent='正在核对新订阅和原始链接…';
+        }else{
+          this.quickMode=false;this.daily=false;
+          this.help.textContent=available.length?'剩余位置不足，尚未保存。请手动选择要保留的订阅和来源。':
+            m.rows.length&&m.rows.every(r=>r.existing)?'所有订阅都已在星轨中，无需重复迁移。':
+            '没有可一键迁移的新链接。如需保存本地副本，请手动选择。';
+        }
       }
       this.controls();this.deadline();
     }
@@ -254,7 +272,12 @@ window.OrbitTransfer=(()=>{
         clearTimeout(this.timer);this.discard();this.consent();this.accept();
       });
       tally.append(this.reselect);
-      const reminder=links?'保留的订阅地址仅用于手动更新。':'仅保存本地副本，未保留订阅地址。';
+      const scheduled=m.rows.filter(r=>r.autoUpdate).length;
+      const reminder=scheduled?scheduled+' 份订阅每 24 小时检查更新。':links?'保留的订阅地址仅用于手动更新。':'仅保存本地副本，未保留订阅地址。';
+      if(this.quickMode){
+        this.quickMode=m.quickSafe===true&&!risk&&m.rows.every(r=>r.link===true&&r.autoUpdate===this.daily&&r.ready>0&&r.ready===r.count);
+        if(!this.quickMode)this.help.textContent='已选好 '+links+' 份订阅，原链接会保留。请核对下方详情后确认保存。'+(this.omitted?'另跳过 '+this.omitted+' 项。':'');
+      }
       this.content.append(tally);
       if(risk){
         const tip=el('div','tv-caution');
@@ -277,7 +300,8 @@ window.OrbitTransfer=(()=>{
       const busy=!!this.pending||!!this.c.state?.busy;
       this.dialog.setAttribute('aria-busy',String(!!this.pending));
       this.back.disabled=this.exit.disabled=this.saving;
-      if(!this.stage)this.alt.disabled=busy;
+      this.quick.hidden=this.stage!==0;
+      if(!this.stage)this.quick.disabled=this.schedule.disabled=this.alt.disabled=busy;
       if(this.stage===2)this.reselect.disabled=busy;
       if(selected){
         this.picked=this.rows.filter(x=>x.box.checked).length;
@@ -298,21 +322,35 @@ window.OrbitTransfer=(()=>{
       }
       const retry=this.expired||selected&&(!this.rows.length||!this.capacity);
       this.status.textContent=this.pending?(this.pending.progress||verbs[this.pending.action]+'…'):retry?'等待重新读取':
-        selected?(this.picked===this.capacity?'已达到配置库上限':'还可选择 '+(this.capacity-this.picked)+' 份'):this.stage===2?'预览有效期 2 分钟':'本地读取 · 无需联网';
+        selected?(this.picked===this.capacity?'已达到配置库上限':'还可选择 '+(this.capacity-this.picked)+' 份'):this.stage===2?'预览有效期 2 分钟':'仅在本机迁移';
       this.ok.disabled=busy||(!retry&&selected&&!this.picked);
-      this.ok.textContent=retry?'重新读取清单':this.stage===0?'允许读取清单':
+      this.ok.textContent=retry?'重新读取清单':this.stage===0?'手动选择':
         selected?'预览所选配置':'确认保存 '+this.rows.length+' 份';
       this.ok.dataset.role=this.stage===2&&!this.expired?'save':'next';
     }
-    accept(){
+    // Wait for both the validated native reply and the matching operation result.
+    // A closed or superseded dialog must never advance to the next write.
+    advance(){
+      const p=this.pending;
+      if(!p?.complete||!p.data||this.c.state.busy||!this.dialog?.open)return;
+      if(!this.allowed()||this.c.private||this.c.state.private||!this.c.visible||
+         this.c.state.epoch!==this.epoch||this.c.page!==this.page){this.close();return}
+      this.pending=null;
+      if(this.expired){this.discard(p.data.ticket);this.controls();return}
+      if(p.action==='scanVerge')this.select(p.data);else this.review(p.data);
+      if(this.quickMode)this.accept();
+    }
+    accept(quick=false){
       if(!this.allowed()||this.c.private||this.c.state.private||this.pending||this.c.state.busy||!this.dialog?.open)return;
       const retry=this.expired||this.stage===1&&(!this.rows.length||!this.capacity);
-      if(retry){clearTimeout(this.timer);this.discard();this.consent()}
+      if(retry){clearTimeout(this.timer);this.discard();this.consent();if(quick)return}
+      if(!this.stage){this.quickMode=quick;this.daily=quick&&this.schedule.checked}
       let verb='scanVerge',body={};
       if(this.stage===1){
         const picks=this.rows.filter(r=>r.box.checked).map(r=>({key:r.key,link:!!r.keep?.checked}));
         if(!picks.length||picks.length>this.capacity)return;
         verb='previewVerge';body={ticket:this.ticket,picks};
+        if(this.daily)body.autoUpdate=true;
       }
       if(this.stage===2){verb='saveVerge';body={ticket:this.ticket}}
       this.pending={action:verb,requestId:++this.c.serial};
@@ -341,23 +379,39 @@ window.OrbitTransfer=(()=>{
           Number.isInteger(m.capacity)&&m.capacity>=0&&m.capacity<=16&&m.rows.length<=256&&m.rows.every(r=>validKey(r?.key)&&typeof r.name==='string')&&
           new Set(m.rows.map(r=>r.key)).size===m.rows.length:
           m.rows.length===this.picked&&accepted.length===this.picked&&this.picked>0&&m.rows.every((r,i)=>r&&typeof r.name==='string'&&count(r.count)&&
-            r.link===!!accepted[i].keep?.checked));
+            r.link===!!accepted[i].keep?.checked&&(!r.autoUpdate||this.daily&&r.link===true)));
+        if(this.quickMode&&good&&!this.expired&&!this.pending.data){
+          this.pending.data=m;this.ticket=m.ticket;this.advance();return true;
+        }
         this.pending=null;
-        if(!good||this.expired){
-          this.discard(m.ticket);this.expired=true;this.controls();
+        if(!good||this.expired||this.quickMode){
+          this.quickMode=false;this.discard(m.ticket);this.expired=true;this.controls();
           this.showError('清单已变化，请重新读取。');return true;
         }
         if(catalog)this.select(m);else this.review(m);
         return true;
       }
+      if(this.quickMode&&op!=='saveVerge'&&m.ok){
+        if(!this.pending.data){
+          this.quickMode=false;this.pending=null;this.discard();this.expired=true;
+          this.controls();this.showError('未收到完整清单，请重新读取。');return true;
+        }
+        this.pending.complete=true;this.advance();return true;
+      }
       if(op==='saveVerge'&&m.ok){
-        const text=m.message||'配置已保存。';this.close();
+        const scheduled=this.rows.filter(r=>r.autoUpdate).length;
+        const text=(m.message||'配置已保存。')+(scheduled?'已开启 '+scheduled+' 份订阅的每日更新。':'')+(this.omitted?'已跳过 '+this.omitted+' 项。':'');this.close();
         if(this.c.returnToMigration?.()!==true)this.c.navigate('profiles');
         this.c.record(text);this.c.notify(text,'ok');return true;
       }
       if(!m.ok){
-        this.pending=null;
-        if(op==='saveVerge'||/已失效|已变化|已过期|已结束/.test(m.message||'')){
+        if(this.pending.data)this.expired=true;
+        if(this.quickMode&&this.stage===1){
+          this.daily=false;this.omitted=0;
+          this.help.textContent='一键迁移未保存任何配置。可以取消勾选有问题的订阅，再手动预览。手动保存后不会定时更新。';
+        }
+        this.quickMode=false;this.pending=null;
+        if(this.expired||op==='saveVerge'||/已失效|已变化|已过期|已结束/.test(m.message||'')){
           this.discard();this.expired=true;
         }
         this.controls();this.showError(m.message||'读取失败。请检查已选配置。');
@@ -367,4 +421,3 @@ window.OrbitTransfer=(()=>{
   }
   return Object.freeze({attach:client=>new Transfer(client)});
 })();
-

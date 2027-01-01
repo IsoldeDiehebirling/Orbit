@@ -9,7 +9,7 @@ const read=file=>fs.readFileSync(path.resolve(__dirname,'..','web',file),'utf8')
   try{
     const template=read('index.html').replace(/<meta [^>]*Content-Security-Policy[^>]*>/gi,'')
       .replace(/<script[^>]*>[\s\S]*?<\/script>/g,'')
-      .replace(/<link[^>]*href="([\w.-]+\.css)[^"]*"[^>]*>/g,(_,file)=>'<style>'+read(file)+'</style>')
+      .replace(/<link[^>]*href="([\w.-]+\.css)[^"]*"[^>]*>/g,(link,file)=>'<style'+(link.match(/\smedia\s*=\s*(?:"[^"]*"|'[^']*')/i)?.[0]||'')+'>'+read(file)+'</style>')
       .replace(/<link[^>]*>/g,'');
     const p=await browser.newPage({offline:true,viewport:{width:990,height:700}});
     p.setDefaultTimeout(3000);

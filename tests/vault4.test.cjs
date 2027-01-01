@@ -6,7 +6,8 @@ const {chromium}=require('../build/qa/node_modules/playwright-core');
 const root=path.resolve(__dirname,'..'),out=path.join(root,'build','vault4');
 const source=file=>fs.readFileSync(path.join(root,'web',file),'utf8');
 const html=source('index.html');
-const styles=[...html.matchAll(/href="([\w-]+\.css)(?:\?[^"]*)?"/g)].map(m=>m[1]);
+// Inlining CSS must not activate stylesheets disabled with media="not all".
+const styles=[...html.matchAll(/<link\b(?![^>]*\bmedia\s*=\s*["']\s*not\s+all\s*["'])[^>]*\bhref="([\w.-]+\.css)(?:\?[^"]*)?"/gi)].map(m=>m[1]);
 if(!styles.includes('vault4.css'))styles.push('vault4.css');
 fs.mkdirSync(out,{recursive:true});
 const profiles=[

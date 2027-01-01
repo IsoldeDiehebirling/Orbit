@@ -1027,7 +1027,7 @@ function placeArt(code,dark=false,icon=false){
   for(let x of [173,230]){dot(x,47,3.8,soil);dot(x,47,2.8,face)}
   for(let x of [161,219]){
    panel(x,68,22,44,sand,soil);box(x-1,68,24,5,soil);box(x-1,69,24,1.4,lit);
-   box(x+4,76,10,22,soil);box(x+5,77,8,20,face);
+   box(x+4,76,10,22,soil);box(x+5,77,8,21,face);
    box(x-3,102,27,10,wine);box(x-3,102,27,3,soil)
   }
   path('M0 105H157V114H0ZM243 105H400V114H243Z',pine);

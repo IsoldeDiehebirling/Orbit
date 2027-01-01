@@ -135,12 +135,13 @@ window.OrbitOverview43=(()=>{
     setStatus(ui.tun,'TUN '+(Object.hasOwn(tunNames,t)?tunNames[t]:'待确认'),t==='on'?'on':t==='attention'?'warn':'');
     setStatus(ui.ipv6,'IPv6 '+ipv,config?.ipv6===true?'on':'');
     text(ui.dns,Object.hasOwn(dnsNames,config?.dns)?dnsNames[config.dns]:'DNS 待确认');
-    context={rescue,ownership,attention:!!attention,uncertain:s.uncertain||s.pending,readiness:s.readiness,
+    context={rescue,ownership,lease:s.lease,borrowed:window.PrismDiagnostics?.borrowed?.(s),
+      attention:!!attention,uncertain:s.uncertain||s.pending||s.changedProfile,readiness:s.readiness,
       generation:rec?.generation??0,d:s.udpCheck,tun:s.tun};
     renderChecks(Date.now(),animate);
   }
   function renderChecks(now,animate){
-    const {rescue,ownership,attention,uncertain,readiness:r,generation,d,tun}=context;
+    const {rescue,ownership,lease,borrowed,attention,uncertain,readiness:r,generation,d,tun}=context;
     nextChange=Infinity;
     lastCheck=now;
     const fresh=(at,limit)=>{
@@ -153,8 +154,13 @@ window.OrbitOverview43=(()=>{
       (!fresh(r.checkedAt,localWindow)||r.current===false||uncertain||
         r.generation!=null&&r.generation!==generation||summary==='ok'&&r.webAt!=null&&!fresh(r.webAt,routeWindow)))
       summary='stale';
+    if(summary==='ok'&&(Object.hasOwn(r,'webScope')||Object.hasOwn(r,'proxyVerified'))&&
+       (borrowed||r.listener!==true||!fresh(r.webAt,routeWindow)||window.PrismDiagnostics?.afterLink?.(r.webAt)!==true||
+        window.PrismDiagnostics?.webProof?.(r,mode,lease)!==true))summary='unknown';
     const state=attention?'attention':rescue?'checking':ownership?'unknown':summary;
-    const detail=ownership||(state==='checking'?'正在核对网络':summaryNames[state]);
+    const detail=ownership||(state==='checking'?'正在核对网络':
+      state==='unknown'&&borrowed?'备用线路请查看自动恢复中的三站检查':
+      state==='ok'&&mode==='rule'&&r.webScope==='rule'?'检查目标按规则可达，可能直连':summaryNames[state]);
     // UDP samples represent the last two specific endpoints, not a guarantee
     // of general connectivity or the capability flag of the selected node.
     const fixed=mode==='global'&&d?.reason==='ready'&&!uncertain&&Number.isSafeInteger(d.generation)&&

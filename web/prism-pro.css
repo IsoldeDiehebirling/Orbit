@@ -117,7 +117,7 @@ body[data-pro-ui="1"] #shell #top {
   & .pp-back{height:34px;padding:0 11px 0 7px;gap:5px;display:flex;align-items:center;
     color:var(--pp-blue);font-size:14px;border-radius:12px;font-weight:550}
   & .pp-back svg.pm-icon{transform:rotate(180deg);width:16px;height:16px;stroke-width:2.35}
-  & .title-buttons :is(#ppHub,#ppCenter) .pp-label{display:none}
+  & .title-buttons :is(#ppHub,#ppCenter,#ppMobile) .pp-label{display:none}
   & #ppSidebar{color:light-dark(#49566a,#c4cbe1);height:34px;width:34px;border-radius:12px;z-index:4}
   & #ppSidebar svg.pm-icon{width:21px;height:21px}
   & .pp-controls{display:flex;gap:0;align-items:center;flex:none;position:relative;z-index:4;
@@ -148,7 +148,7 @@ body[data-pro-ui="1"] #shell #top {
     content:"";position:absolute;left:-1px;height:15px;width:1px;background:var(--pp-stroke)
   }
   & .title-buttons :is(#openCommands,.pp-round):enabled:hover{color:var(--pp-blue);background:var(--pp-card)}
-  & .title-buttons :is(#openCommands,#ppHub,#ppCenter) svg.pm-icon{width:18px;height:18px}
+  & .title-buttons :is(#openCommands,#ppHub,#ppCenter,#ppMobile) svg.pm-icon{width:18px;height:18px}
   & .title-buttons #openCommands{font-size:13px;width:auto;min-width:35px;justify-content:center;gap:7px;
     color:var(--pp-sub);border-radius:30px;padding:0 11px 0 13px}
   & .title-buttons #openCommands .pp-hotkey{font:500 11px/1.35 var(--pp-font);color:inherit;padding:2px 6px;
@@ -157,9 +157,9 @@ body[data-pro-ui="1"] #shell #top {
 }
 @media(min-width:1120px){
   body[data-pro-ui="1"] #shell #top .title-buttons {
-    & :is(#ppHub,#ppCenter){width:auto;border-radius:22px;padding:0 13px;font-size:13px;font-weight:550}
-    & :is(#ppHub,#ppCenter) svg.pm-icon{color:var(--pp-blue)}
-    & :is(#ppHub,#ppCenter) .pp-label{display:inline}
+    & :is(#ppHub,#ppCenter,#ppMobile){width:auto;border-radius:22px;padding:0 13px;font-size:13px;font-weight:550}
+    & :is(#ppHub,#ppCenter,#ppMobile) svg.pm-icon{color:var(--pp-blue)}
+    & :is(#ppHub,#ppCenter,#ppMobile) .pp-label{display:inline}
     & #openCommands{min-width:clamp(175px,15vw,242px);justify-content:flex-start}
     & #openCommands .pp-hotkey{margin-left:auto}
   }

@@ -268,8 +268,13 @@ namespace Orbit {
             check(calls==0&&!UdpBusy&&ruleRequest==null,"invalid and stale consent must not start");
             run(verify);
             check(calls==1&&port==s.Port&&passed()&&(string)snapshot()["webMode"]=="rule","scoped port and rule proof");
+            check((string)snapshot()["webScope"]=="rule"&&!(bool)snapshot()["proxyVerified"],
+                "a rule that can go direct never proves a proxy exit");
             recentWeb.At-=HandoffCheck.RouteMs;
             check(!passed()&&(bool)snapshot()["webExpired"],"rule proof expired");
+            recentWeb.At+=HandoffCheck.RouteMs;
+            check(!passed(),"clock changes cannot revive an expired proof");
+            recentWeb.At-=HandoffCheck.RouteMs;
             string savedOwner=proxy;proxy="owned";
             check(Convert.ToInt64(snapshot()["previousWebAt"])==recentWeb.At&&
                 (string)snapshot()["previousWebMode"]=="rule"&&!passed(),"same route keeps display time only");
@@ -337,6 +342,41 @@ namespace Orbit {
             once(verify);
             check(calls==before+1&&port==s.Port&&passed()&&(string)snapshot()["webMode"]=="global",
                 "one mixed-port check with a global proof");
+            check((string)snapshot()["webScope"]=="proxy"&&(bool)snapshot()["proxyVerified"],
+                "only a current global HTTPS proof on an owned lease verifies a proxy");
+            proxy="external";
+            check(!passed()&&!(bool)snapshot()["proxyVerified"],"losing ownership revokes a pass");
+            proxy="owned";
+            check(!passed()&&(string)snapshot()["webScope"]=="","ownership changes need a fresh proof");
+            once(verify);
+            s.Native.UdpVersion=new object();
+            check(!passed()&&!(bool)snapshot()["proxyVerified"],"worker or route changes revoke a pass");
+            once(verify);
+            check(passed(),"a fresh pass is possible after route replacement");
+            var watch=s.Native.WatchRecovery76(s.Native.NetworkRevision,()=>true);
+            try{
+                check(!passed(),"an earlier proof cannot cross a recovery generation");
+                once(verify);
+                check(passed(),"a new proof belongs to this generation");
+                // A revert changes the forwarding generation while keeping
+                // the same selector and transport. No actual relay is needed.
+                s.Native.ReplaceRecovery76(watch,1,null,null,true);
+                check(!passed(),"a recovery rollback revokes a proof even with the same selector");
+                watch.Current=new NativeEngine.RecoveryRoute76(null,"synthetic",1);
+                once(verify);
+                check(!passed(),"an original-route pass cannot vouch for an active relay");
+            }finally{
+                watch.Current=null;
+                s.Native.StopRecovery76(watch);
+            }
+            check(!passed(),"a relay result cannot reappear when the relay stops");
+            once(verify);
+            var previous=localCheck;
+            localCheck=new HandoffCheck{Epoch=s.Epoch,Generation=NetworkGeneration(s),Revision=s.Native.NetworkRevision,
+                Port=s.Port,Lease=proxy,At=Now(),Heard=false};
+            check(!passed(),"a later listener failure revokes a pass");
+            localCheck=previous;
+            check(!passed(),"a listening port cannot revive a revoked pass");
             once((p,ct)=>{throw new IOException("never show details");});
             check(!passed()&&Convert.ToInt64(snapshot()["webFailedAt"])>0&&!ReadFixture().Contains("never show details"),
                 "a global failure replaces the pass and strips errors");

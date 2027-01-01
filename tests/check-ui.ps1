@@ -15,7 +15,7 @@ try{
         'tun4','owned4','close4','connect4','native4','routebook','vault4','trace4',
         'map-rest','lan-share','proxy-watch','rule-link','panel-action','rule-merge','udp-check',
         'live-earth','overview43','readiness','standby','scores','process-rules','prism-update','prism-independence','prism-memory51','prism-verge-filter','prism-verge-traffic','prism-linecheck','prism-engine','prism-professional','prism-storage','prism-center','prism-diagnostics',
-        'prism-ruleedit','prism-apptraffic','prism-rulelab','prism-compare','prism-connectionlab','prism-report','prism-hub','prism-overview','prism-motion','prism-settings','prism-routes','prism-subs','prism-quick','prism-activity','prism-connect','prism-recovery','prism-recovery769','prism-everyday','prism-globe','prism-mini','prism-smart','prism-trend','prism-health','prism-migration','prism-handoff','prism-ranking','prism-ways','prism-crystal','prism-privacy','prism-clarity','prism-genesis','prism-design77')
+        'prism-ruleedit','prism-apptraffic','prism-rulelab','prism-compare','prism-connectionlab','prism-report','prism-hub','prism-overview','prism-motion','prism-settings','prism-routes','prism-subs','prism-quick','prism-activity','prism-connect','prism-recovery','prism-recovery769','prism-everyday','prism-globe','prism-mini','prism-smart','prism-trend','prism-health','prism-migration','prism-handoff','prism-ranking','prism-ways','prism-crystal','prism-privacy','prism-clarity','prism-genesis','prism-design77','prism-proof7822','prism-exit7820','prism-exit7821','prism-standby7820','prism-preflight7815')
     $run=$units
     if($Browser -or $Only){$run+=$browserTests}
     if($Only){$run=$run|Where-Object {$_ -in $Only.Split(',')}}

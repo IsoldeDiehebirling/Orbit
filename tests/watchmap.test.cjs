@@ -249,13 +249,26 @@ async function returnToHome(browser,width,height){
   const {p,$,click,key,done}=await fixture(browser,{width,height});
   try{
     const home=$('#o5prism'),watch=$('#o5prism [data-act=observer]:visible').first();
+    async function openWatch(){
+      // This host-only fixture has no runtime or subscription library. The
+      // rail may hide its shortcuts, but global search also offers Observer.
+      await home.locator('.pm-quick [data-act=observer]').waitFor({state:'attached'});
+      if(await watch.isVisible()){await watch.click();return}
+      console.log('Observer via global search',width,height,await home.locator('.pm-quick').evaluate(el=>({
+        height:el.clientHeight,visibility:getComputedStyle(el.querySelector('.pm-faves')).visibility
+      })));
+      await home.locator('[data-act=extras]').click();
+      await home.locator('.pm-menu [data-act=commands]').click();
+      await $('#commandQuery').fill('只读监控');
+      await $('#commandResults [role=option]').filter({hasText:'只读监控 Clash Verge'}).click();
+    }
     await click('overview');await home.waitFor();
-    await watch.click();await $('#observerDialog .ob-pipe').waitFor();
+    await openWatch();await $('#observerDialog .ob-pipe').waitFor();
     assert.deepEqual(await commands(p),[]);
     await key('Escape');await home.waitFor();
     assert.equal(await $('#observerDialog').count(),0);
     assert.deepEqual(await commands(p),[]);
-    await watch.click();await $('.ob-actions .primary').click();
+    await openWatch();await $('.ob-actions .primary').click();
     await p.evaluate(()=>ref.init());await $('#observerDialog .ob-summary h3').waitFor();
     assert.equal(await home.isVisible(),false);
     assert.equal(await $('.ob-summary h3').innerText(),'美国 03');

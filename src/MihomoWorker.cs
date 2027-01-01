@@ -30,15 +30,17 @@ namespace Orbit
         internal readonly int LocalPort;
 
         internal static string Executable {
-            get {
+            get {return Component(false);}
+        }
+        internal static string Component(bool recovery)
+        {
                 // An optional sidecar belongs to this installation only.
                 // Never borrow an executable from a different desktop client.
-                string path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"mihomo","mihomo.exe");
+                string path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,recovery?"recovery":"mihomo","mihomo.exe");
                 var file=new FileInfo(path);
                 if (!file.Exists || file.Length!=46440448 || (file.Attributes&FileAttributes.ReparsePoint)!=0 ||
                     (file.Directory.Attributes&FileAttributes.ReparsePoint)!=0) throw new IOException();
                 return path;
-            }
         }
         internal static bool Verified(Stream file)
         {
@@ -302,12 +304,12 @@ namespace Orbit
         {
             return Launch(new[]{proxy},0,ct);
         }
-        internal static MihomoWorker Launch(Map[] rows,int reserved,CancellationToken ct)
+        internal static MihomoWorker Launch(Map[] rows,int reserved,CancellationToken ct,bool recovery=false)
         {
             ct.ThrowIfCancellationRequested();
             var instance=new MihomoWorker(rows,reserved);
             using(var probe=new Readiness(instance,reserved))
-                instance.process=CompatWorker.StartMihomo(()=>instance.Configuration(probe),instance.LocalPort,probe.Verify,ct);
+                instance.process=CompatWorker.StartMihomo(()=>instance.Configuration(probe),instance.LocalPort,probe.Verify,ct,recovery);
             return instance;
         }
         internal Task<Stream> ConnectAsync(string host,int port,CancellationToken ct)

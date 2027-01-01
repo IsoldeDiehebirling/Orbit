@@ -1,3 +1,6 @@
+#if ORBIT_NATIVE && ORBIT_TUN_NATIVE && (ORBIT_MOBILE_LINK || DUET_ROUTES_QA)
+#define ORBIT_DUET_POLICY
+#endif
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -34,6 +37,10 @@ namespace Orbit
             internal object Generation73;
             internal PrivacyFlow.Client Guarded;
             internal bool Unknown73;
+#endif
+#if ORBIT_APPS_7829
+            internal Binding29 Application29;
+            internal bool ViaApp29;
 #endif
             internal long DialCompleted;
 #if ORBIT_NATIVE && ORBIT_TUN_NATIVE
@@ -261,6 +268,9 @@ namespace Orbit
             if(route.Worker!=null&&(interop==null||(!interop.Owns(route.Worker)&&
                (interop.Draining==null||!interop.Draining.Owns(route.Worker)))))return false;
 #endif
+#if ORBIT_APPS_7829
+            if(!AppCurrent29(route.Application29))return false;
+#endif
             if(revision==route.Revision)return true;
             if(!udp&&modeTcpChange>route.Revision)return false;
             for(int i=1;i<route.Chain.Length;i++){
@@ -382,7 +392,12 @@ namespace Orbit
                     if(value=="rule")CheckRuleChoices();
                     token.ThrowIfCancellationRequested();
                 }catch{group.Current=before;throw;}
-                if(mode!=value){mode=value;old=Changed(null);}
+                if(mode!=value){
+#if ORBIT_DUET_POLICY
+                    githubPolicy=claudePolicy=null;
+#endif
+                    mode=value;old=Changed(null);
+                }
                 else if(group.Current!=before)old=Changed(new HashSet<string>(StringComparer.Ordinal){group.Name});
             }
             FinishSwitch(old);
@@ -406,6 +421,123 @@ namespace Orbit
             visited.Add(selector);visited.Reverse();
             return new Outlet {Name=selector,Host=host,Node=node,Chain=visited.ToArray(),Udp=udp,Revision=revision};
         }
+#if ORBIT_DUET_POLICY
+        // Only per-session values. The signed-in phone may send a service code,
+        // never a domain pattern, executable path, rule text or node name.
+        private sealed class ServicePolicy
+        {
+            internal readonly string Service, Mode, Leaf;
+            internal ServicePolicy(string service,string mode,string leaf)
+            {
+                Service=service;Mode=mode;Leaf=leaf;
+            }
+        }
+        private ServicePolicy githubPolicy,claudePolicy;
+        private bool AllowServicePolicy()
+        {
+            if(!Running||(mode!="global"&&mode!="rule")||pin!=null||NativeTunRoute.Active)return false;
+#if ORBIT_PRIVACY_FLOW
+            if(PrivacyFlow.Current!=null)return false;
+#endif
+#if ORBIT_LAN
+            if(lan!=null)return false;
+#endif
+#if ORBIT_COMPAT && ORBIT_MIHOMO
+            if(UsesMihomo)return false;
+#endif
+            return true;
+        }
+        internal bool DuetPolicyReady { get { lock(gate)return AllowServicePolicy(); } }
+        internal void ResetDuetPolicies()
+        {
+            lock(gate)githubPolicy=claudePolicy=null;
+        }
+        internal string GetDuetPolicy(string service,out string node)
+        {
+            lock(gate){
+                if(!AllowServicePolicy())githubPolicy=claudePolicy=null;
+                var value=service=="github"?githubPolicy:service=="claude"?claudePolicy:null;
+                node=value==null?"":value.Leaf;
+                return value==null?"base":value.Mode;
+            }
+        }
+        internal string SetDuetPolicy(string service,string policy,string node)
+        {
+            if((service!="github"&&service!="claude")||
+                (policy!="base"&&policy!="rule"&&policy!="global"&&policy!="pin"&&policy!="pause")||
+                (policy=="pin"?String.IsNullOrEmpty(node):!String.IsNullOrEmpty(node)))return "blocked";
+            lock(gate){
+                if(policy!="base"&&!AllowServicePolicy())return "blocked";
+                if(policy=="pin"&&(PolicyGraph.IsBuiltin(node)||groups.ContainsKey(node)||!CanEgress(node)))
+                    return "stale";
+                // No worker launch or DNS lookup in response to a remote setting.
+#if ORBIT_COMPAT
+                if(interop!=null&&interop.CompatDeferred&&
+                    (policy=="rule"||policy=="pin"&&CompatRoutes.Matches(nodes[node])))return "blocked";
+#endif
+                if(policy=="rule"){
+                    try{CheckRuleChoices();}catch(FormatException){return "blocked";}
+                }
+                if(policy=="global"){
+                    var active=groups[mode=="rule"?"ORBIT":"GLOBAL"].Current;
+                    if(PolicyGraph.IsBuiltin(active)||!Compatible(active,0))return "blocked";
+                }
+                var before=service=="github"?githubPolicy:claudePolicy;
+                if(before==null?policy=="base":before.Mode==policy&&before.Leaf==(node??""))return "same";
+                var after=policy=="base"?null:new ServicePolicy(service,policy,node??"");
+                if(service=="github")githubPolicy=after;
+                else claudePolicy=after;
+                return "ok";
+            }
+        }
+        private static bool IsServiceDomain(string host,string suffix)
+        {
+            return host==suffix||host.EndsWith("."+suffix,StringComparison.Ordinal);
+        }
+        private static ServicePolicy ServiceForDomain(string host,ServicePolicy github,ServicePolicy claude)
+        {
+            if(String.IsNullOrEmpty(host))return null;
+            if(github!=null&&(IsServiceDomain(host,"github.com")||IsServiceDomain(host,"githubassets.com")||
+                IsServiceDomain(host,"githubusercontent.com")||IsServiceDomain(host,"githubcopilot.com")||
+                IsServiceDomain(host,"ghcr.io")))return github;
+            if(claude!=null&&(IsServiceDomain(host,"claude.ai")||IsServiceDomain(host,"claude.com")||
+                IsServiceDomain(host,"anthropic.com")||IsServiceDomain(host,"claudeusercontent.com")))return claude;
+            return null;
+        }
+        private static ServicePolicy ServiceForProcess(string image,ServicePolicy github,ServicePolicy claude)
+        {
+            if(String.Equals(image,"GitHubDesktop.exe",StringComparison.OrdinalIgnoreCase))return github;
+            if(String.Equals(image,"Claude.exe",StringComparison.OrdinalIgnoreCase))return claude;
+            // Never classify a shared browser, runtime or arbitrary git host by process.
+            return null;
+        }
+        private ServicePolicy ServiceForConnection(string host,int destination,string network,IPEndPoint source,
+            ServicePolicy github,ServicePolicy claude)
+        {
+            if(source==null||source is NativeTunOrigin||source.Port<=0||
+                !IPAddress.IsLoopback(source.Address.IsIPv4MappedToIPv6?source.Address.MapToIPv4():source.Address))
+                return null;
+            RoutingRules.Query query;
+            try{query=new RoutingRules.Query(host,destination,"",network);}
+            catch(FormatException){return null;}
+            if(query.Builtin!=null)return null;
+            var domain=ServiceForDomain(query.Host,github,claude);
+            // A recognized hostname usually avoids the process lookup. Pause
+            // applies to both the destination and an explicitly named client.
+            if(domain!=null&&(domain.Mode=="pause"||
+               ((github==null||github.Mode!="pause")&&(claude==null||claude.Mode!="pause"))))return domain;
+            string process;
+#if ORBIT_PRIVACY_FLOW
+            if(network=="tcp"){
+                var path=PrivacyFlow.Image(source,port);
+                process=String.IsNullOrEmpty(path)?"":Path.GetFileName(path);
+            }else
+#endif
+            process=NativeRules.ProcessOf(network,source,port);
+            var app=ServiceForProcess(process,github,claude);
+            return app!=null&&app.Mode=="pause"?app:(domain??app);
+        }
+#endif
         internal readonly NativeTrace Trace=new NativeTrace();
         private async Task<Outlet> Decide(string host,int destination,string network,IPEndPoint local,CancellationToken ct,NativeTrace.Attempt probe=null)
         {
@@ -417,6 +549,9 @@ namespace Orbit
             }
             string selectedMode;
             string policyHost=host;
+#if ORBIT_DUET_POLICY
+            ServicePolicy github,claude;
+#endif
 #if ORBIT_TUN_NATIVE
             var origin=local as NativeTunOrigin;
             IPAddress known=null;
@@ -424,6 +559,10 @@ namespace Orbit
 #endif
             lock(gate){
                 selectedMode=mode;
+#if ORBIT_DUET_POLICY
+                if((githubPolicy!=null||claudePolicy!=null)&&!AllowServicePolicy())githubPolicy=claudePolicy=null;
+                github=githubPolicy;claude=claudePolicy;
+#endif
 #if ORBIT_TUN_NATIVE
                 if(origin!=null){
                     if(!origin.Valid||origin.Owner!=pin||origin.Destination.Port!=destination)throw new IOException();
@@ -450,7 +589,34 @@ namespace Orbit
             if(owner73!=null&&!snapshot73.Bound(this))throw PrivacyHold();
 #endif
             NativeRules.Decision decision=null;
-            if(selectedMode=="rule"){
+            bool useRules=selectedMode=="rule";
+#if ORBIT_DUET_POLICY
+            var service=github==null&&claude==null?null:
+                ServiceForConnection(policyHost,destination,network,local,github,claude);
+            if(service!=null){
+                if(service.Mode=="pause")throw new UnauthorizedAccessException("共轨已暂停该服务的新连接。");
+                useRules|=service.Mode=="rule";
+            }
+#endif
+#if ORBIT_APPS_7829
+            var binding29=BindApp29(network,local);
+            var app29=binding29==null?null:binding29.Rule;
+            if(app29!=null){
+                if(app29.mode=="pause")throw HoldApp29();
+                if(service!=null&&binding29.Explicit&&app29.mode!="base"){
+                    // Never weaken a conflicting explicit pin, and keep service pause authoritative.
+                    if(service.Mode=="pin"||(service.Mode=="global"&&app29.mode!="global"))throw HoldApp29();
+                    service=null;
+                }
+                if(app29.mode=="base"||service!=null)app29=null;
+                else if(owner73!=null){
+                    if(binding29.Independent||app29.mode=="direct")throw HoldApp29();
+                    app29=null;
+                }
+                else if(app29.mode=="rule")useRules=true;
+            }
+#endif
+            if(useRules){
 #if ORBIT_TUN_NATIVE
                 if(known!=null){
                     filtered=await rules.DecideFilteredAsync(policyHost,destination,network,local,port,ct,known).ConfigureAwait(false);
@@ -471,6 +637,56 @@ namespace Orbit
             lock(gate) {
                 if(!Running||selectedMode!=mode)throw new IOException("分流模式已更改。");
                 string kind=decision==null?(selectedMode=="global"?"Global":"Direct"):decision.Type;
+                string target73=decision!=null?decision.Action:selectedMode=="global"?"GLOBAL":"DIRECT";
+#if ORBIT_DUET_POLICY
+                bool forceProxy=service!=null&&(service.Mode=="global"||service.Mode=="pin");
+                if(service!=null){
+                    if(!AllowServicePolicy()||service!=(service.Service=="github"?githubPolicy:claudePolicy))
+                        throw new IOException("共轨服务策略已变更，请重试。");
+                    string selector=selectedMode=="rule"?"ORBIT":"GLOBAL";
+                    if(forceProxy){
+                        // Keep explicit, indirect and local-address protections
+                        // before choosing the proxy. Preview never advances a group.
+                        if(decision!=null){
+                            Exit(decision.Action,policyHost,network=="udp",local.Address,true);
+                            if(decision.Resolved!=null&&
+                               new RoutingRules.Query(decision.Resolved.ToString(),destination,"",network).Builtin!=null)
+                                throw new UnauthorizedAccessException("本次服务连接无法核实公开目标地址。");
+                        }
+                        target73=service.Mode=="pin"?service.Leaf:selector;
+                        kind="Global";
+                    }else if(target73=="ORBIT"&&selectedMode=="global"){
+                        // ORBIT may still reference a previous rule-mode choice.
+                        target73=selector;
+                    }
+                }
+#endif
+#if ORBIT_APPS_7829
+                if(!AppCurrent29(binding29))throw HoldApp29();
+                bool appRelay29=false;
+                if(app29!=null){
+                    process=binding29.Image;
+                    bool udp29=network=="udp";
+                    if(app29.mode=="rule"){
+                        if(target73=="ORBIT"&&selectedMode!="rule")target73="GLOBAL";
+                    }else{
+                        // A user exception must never turn a rejected destination into an allowed one.
+                        if(decision!=null)Exit(decision.Action,policyHost,udp29,local.Address,true);
+                        if(app29.mode=="direct"){
+                            target73="DIRECT";kind="Direct";
+                        }else if(app29.mode=="global"){
+                            var q29=new RoutingRules.Query(policyHost,destination,"",network);
+                            if(q29.Builtin!=null||decision!=null&&decision.Resolved!=null&&
+                               new RoutingRules.Query(decision.Resolved.ToString(),destination,"",network).Builtin!=null)
+                                throw HoldApp29();
+                            appRelay29=binding29.Independent;
+                            if(appRelay29&&(udp29||origin!=null||NativeTunRoute.Active))throw HoldApp29();
+                            target73=selectedMode=="rule"?"ORBIT":"GLOBAL";
+                            kind="Global";
+                        }else throw HoldApp29();
+                    }
+                }
+#endif
                 if(probe!=null)probe.Rule=kind;
 #if ORBIT_TUN_NATIVE
                 if(origin!=null&&(!origin.Valid||origin.Owner!=pin))throw new IOException("虚拟网卡已切换，请重试。");
@@ -492,7 +708,6 @@ namespace Orbit
                     if(snapshot73!=null&&(path73==null||snapshot73.Resolve(path73)!=null))throw PrivacyHold();
                 }
                 Outlet result;
-                string target73=decision!=null?decision.Action:selectedMode=="global"?"GLOBAL":"DIRECT";
                 if(owner73!=null){
                     // Keep explicit and indirect (named selector) rejections.
                     // A preview does not advance an unrelated balancing group.
@@ -503,14 +718,30 @@ namespace Orbit
                     result=Exit(selectedMode=="rule"?"ORBIT":"GLOBAL",policyHost,false,local.Address,true);
                     kind="Protected";
                     if(probe!=null)probe.Rule=kind;
-                }else result=Exit(target73,policyHost,network=="udp",local==null?null:local.Address);
+                }
+#if ORBIT_APPS_7829
+                else if(appRelay29){
+                    // No lookup via a default group. This sentinel may only reach OpenApp29.
+                    result=new Outlet{Name="应用专线",Host=policyHost,Chain=new[]{"应用专线"},
+                        Node=new Map{{"type","app-route"}},Revision=revision,ViaApp29=true};
+                }
+#endif
+                else result=Exit(target73,policyHost,network=="udp",local==null?null:local.Address);
+#if ORBIT_APPS_7829
+                result.Application29=binding29;
+                if(app29!=null&&app29.mode=="global"&&result.Node==null)throw HoldApp29();
+#endif
                 result.PrivacyPeer=peer73;
                 result.Generation73=snapshot73==null?null:snapshot73.Token;
                 result.Guarded=owner73;
                 result.Unknown73=snapshot73!=null&&path73==null;
                 if(!AdmissionValid(result))throw PrivacyHold();
 #else
-                var result=Exit(decision!=null?decision.Action:selectedMode=="global"?"GLOBAL":"DIRECT",policyHost,network=="udp",local==null?null:local.Address);
+                var result=Exit(target73,policyHost,network=="udp",local==null?null:local.Address);
+#endif
+#if ORBIT_DUET_POLICY
+                if(forceProxy&&(result.Node==null||service.Mode=="pin"&&result.Name!=service.Leaf))
+                    throw new UnauthorizedAccessException("共轨要求代理线路，禁止回退为直连。");
 #endif
 #if ORBIT_COMPAT && ORBIT_MIHOMO
                 // Only a literal DIRECT rule may bypass the worker. Neither a
@@ -518,6 +749,9 @@ namespace Orbit
                 if(UsesMihomo){
                     if(network!="tcp")throw new IOException("Mihomo 转发仅支持 TCP。");
                     result.ExplicitDirect=result.Node==null&&decision!=null&&decision.Action=="DIRECT"&&result.Chain.Length==1;
+#if ORBIT_APPS_7829
+                    if(app29!=null&&app29.mode=="direct"&&binding29.Explicit)result.ExplicitDirect=true;
+#endif
                 }
 #endif
 #if ORBIT_TUN_NATIVE
@@ -527,15 +761,25 @@ namespace Orbit
                 // must send exactly the original authenticated destination IP.
                 result.Host=host;
 #endif
-                #if ORBIT_NATIVE && ORBIT_TUN_NATIVE
-                if(probe!=null&&network=="tcp"&&recoveryWatch76!=null)
+#if ORBIT_DUET_POLICY
+                // Service-specific policy is authoritative even when it
+                // resolves to the very same group as the default route.
+                bool defaultRecovery=service==null;
+#if ORBIT_APPS_7829
+                if(appRelay29)defaultRecovery=false;
+#endif
+#else
+                const bool defaultRecovery=true;
+#endif
+#if ORBIT_NATIVE && ORBIT_TUN_NATIVE
+                if(defaultRecovery&&probe!=null&&network=="tcp"&&recoveryWatch76!=null)
                     ObserveRoute76(result,probe);
 #endif
                 if(probe!=null){
                     probe.Protocol=result.Node==null?"direct":(string)result.Node["type"];
                     // Eligibility for a default-exit health trigger. Store no
                     // rule payload, server, host or node name in the journal.
-                    if(result.Node!=null&&result.Chain.Length==2&&
+                    if(defaultRecovery&&result.Node!=null&&result.Chain.Length==2&&
                        ((selectedMode=="rule"&&result.Chain[1]=="ORBIT")||
                         (selectedMode=="global"&&result.Chain[1]=="GLOBAL")))
                         probe.DefaultRevision=result.Revision;
@@ -543,6 +787,12 @@ namespace Orbit
                 if(network=="udp"&&result.Node!=null&&!udpReady.Contains(result.Name))throw new IOException("所选协议没有可用的 UDP 出口。");
                 result.Rule=kind;
                 result.Payload=decision==null?"":decision.Payload;
+#if ORBIT_DUET_POLICY
+                if(forceProxy)result.Payload="";
+#if ORBIT_APPS_7829
+                if(app29!=null&&app29.mode!="rule")result.Payload="";
+#endif
+#endif
 #if ORBIT_PRIVACY_FLOW
                 if(owner73!=null)result.Payload="";
 #endif
@@ -557,6 +807,9 @@ namespace Orbit
         private Task<Stream> Connect(Outlet to,int destination,CancellationToken ct)
         {
 #if ORBIT_COMPAT && ORBIT_MIHOMO
+#if ORBIT_NATIVE && ORBIT_TUN_NATIVE
+            if(Alternate7822)return AlternateConnect7822(to,destination,ct);
+#endif
             if(UsesMihomo){
                 if(to.Node!=null)return OpenForwarded(to,destination,ct);
                 // Probe outlets can also enter here without passing Decide.
@@ -575,6 +828,10 @@ namespace Orbit
             Trace.BeginDial769(probe);
             try{
 #if ORBIT_NATIVE && ORBIT_TUN_NATIVE
+#if ORBIT_APPS_7829
+                if(!AppCurrent29(to.Application29))throw HoldApp29();
+                if(to.ViaApp29)return await OpenApp29(to,destination,ct).ConfigureAwait(false);
+#endif
                 if(to.Recovery!=null)return await DialRecovery76(to,destination,ct).ConfigureAwait(false);
 #endif
                 return await Connect(to,destination,ct).ConfigureAwait(false);
@@ -590,7 +847,7 @@ namespace Orbit
             var probe=new NativeTrace.Attempt();
             try{
                 var flow=await OpenStream(host,destination,local,ct,probe).ConfigureAwait(false);
-                Trace.Record(false,probe,null);
+                if(!probe.WaitForResponse7822)Trace.Record(false,probe,null);
                 return flow;
             }catch(Exception e){
                 // A caller abandoning an in-flight open is not a failed route.
@@ -627,6 +884,13 @@ namespace Orbit
                 var relay=new Flow(this,to,stream,"tcp");
 #if ORBIT_NATIVE && ORBIT_TUN_NATIVE
                 relay.Relay76=to.Recovery;
+                if(to.Recovery!=null&&to.Recovery.Engine.Alternate7822){
+                    probe.Protocol=(string)to.Node["type"];
+                    relay.AwaitResponse7822(probe);
+                }
+#endif
+#if ORBIT_COMPAT && ORBIT_MIHOMO
+                if(UsesMihomo&&to.Node!=null)relay.AwaitResponse7822(probe);
 #endif
                 lock(gate){
                     if(!Running)throw new IOException();
@@ -643,7 +907,7 @@ namespace Orbit
 #endif
                     live.Add(relay.Key,relay);
                 }
-                CountAppDial(to.Process,to.DialCompleted-began,null);
+                if(!probe.WaitForResponse7822)CountAppDial(to.Process,to.DialCompleted-began,null);
                 return relay;
             } catch {stream.Dispose();throw;}
         }
@@ -742,6 +1006,9 @@ namespace Orbit
             foreach(var item in active)try{item.Dispose();}catch{}
 #if ORBIT_COMPAT
 #if ORBIT_MIHOMO
+#if ORBIT_NATIVE && ORBIT_TUN_NATIVE
+            if(alternate7822!=null)alternate7822.Dispose();
+#endif
             if(forwarder!=null)forwarder.Dispose();
 #endif
             if(interop!=null)interop.Dispose();

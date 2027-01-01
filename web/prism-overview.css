@@ -368,6 +368,9 @@
   & .cl-handoff-recheck:enabled:hover {background:var(--chosen)}
   & .cl-handoff-note:not([hidden]) {display:block;color:var(--sub);font-size:13px;padding-block:4px}
   & .cl-handoff-help {display:grid;gap:8px}
+  & .cl-wait-exit:not([hidden]) {display:flex;align-items:center;justify-content:center;align-self:start;min-height:36px;padding:7px 14px;border-radius:12px;background:var(--soft);color:var(--cyan);border:1px solid var(--cl-line);box-shadow:none;font:inherit;font-weight:600}
+  & .cl-wait-exit:enabled:hover {background:var(--chosen)}
+  & .cl-wait-exit:focus-visible {outline:2px solid var(--cyan);outline-offset:2px}
   @media(max-width:420px) {
     & .cl-dialog-head h2 {font-size:17px}
     & :is(.cl-dialog-head,.cl-dialog-foot,.cl-dialog-scroll) {padding-inline:15px}

@@ -8,7 +8,8 @@ const root=path.resolve(__dirname,'..'),web=path.join(root,'web'),out=path.join(
 fs.mkdirSync(out,{recursive:true});
 const local=name=>pathToFileURL(path.join(web,name)).href;
 const source=fs.readFileSync(path.join(web,'index.html'),'utf8');
-const styles=Array.from(source.matchAll(/href="([\w-]+\.css)(?:\?[^"]*)?"/g),m=>m[1]);
+// Inlining CSS must not activate stylesheets disabled with media="not all".
+const styles=Array.from(source.matchAll(/<link\b(?![^>]*\bmedia\s*=\s*["']\s*not\s+all\s*["'])[^>]*\bhref="([\w.-]+\.css)(?:\?[^"]*)?"/gi),m=>m[1]);
 if(!styles.includes('transfer4.css'))styles.push('transfer4.css');
 const markup=styles.map(name=>'<link rel="stylesheet" href="'+local(name)+'">').join('\n');
 const pageFile=path.join(out,'fixture.html');

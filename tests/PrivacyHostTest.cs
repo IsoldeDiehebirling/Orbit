@@ -31,6 +31,7 @@ namespace Orbit {
         internal bool MemoryOnly {get{return true;}}
         internal List<string> records=new List<string>();
         internal PrivacyJournal(string _){}
+        internal PrivacyJournal(string _,bool network){}
         internal bool Add(string key){records.Add(key);return true;}
         internal string LatestId(string key){return records.Contains(key)?"test-id":"";}
         internal object[] Items(){return records.ToArray();}

@@ -21,7 +21,8 @@ async function run(browser,width,height,theme,reducedMotion) {
     await page.clock.install({time});
     await page.clock.pauseAt(new Date(time.getTime()+1500));
     const html = read('index.html');
-    const css = Array.from(html.matchAll(/<link rel="stylesheet" href="([\w.-]+\.css)/g),m => read(m[1])).join('\n');
+    // Inlining CSS must not activate stylesheets disabled with media="not all".
+    const css = Array.from(html.matchAll(/<link\b(?![^>]*\bmedia\s*=\s*["']\s*not\s+all\s*["'])[^>]*\bhref="([\w.-]+\.css)(?:\?[^"]*)?"/gi),m => read(m[1])).join('\n');
     const icons = html.match(/<svg[^>]+class="symbols"[\s\S]*?<\/svg>/)[0];
     const top = html.match(/<header id="top"[\s\S]*?<\/header>/)[0].replace('class="active"','')
       .replace('id="connectionsNav"','id="connectionsNav" class="active"');

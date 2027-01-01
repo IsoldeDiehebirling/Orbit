@@ -80,6 +80,13 @@ namespace Orbit
         {
             int expected=Get(msg,"epoch",-1),request=Get(msg,"requestId",0);
             int fields=action=="scanVerge"?6:action=="previewVerge"?8:7;
+            bool autoUpdate=false;
+            object option;
+            if (action=="previewVerge" && msg.TryGetValue("autoUpdate",out option)) {
+                if (!(option is bool)) throw new FormatException("请重新选择是否自动更新。");
+                autoUpdate=(bool)option;
+                fields++;
+            }
             if (test || auto || msg.Count!=fields || request<=0 || !LibraryAccessible ||
                 expected!=epoch || Get(msg,"tray",false) || !Get(msg,"confirmed",false) ||
                 S(msg,"type")!="client" || S(msg,"action")!=action)
@@ -116,7 +123,7 @@ namespace Orbit
                     }
                     try {
                         var reply=await transfer.PreviewAsync(ticket,expected,request,Get<IList>(msg,"picks",null),check.Token,
-                            (step,total)=>Post(new {type="vergeProgress",epoch=expected,requestId=request,step,total}))
+                            (step,total)=>Post(new {type="vergeProgress",epoch=expected,requestId=request,step,total}),autoUpdate)
                             .ConfigureAwait(false);
                         check.Token.ThrowIfCancellationRequested();
                         Post(reply);

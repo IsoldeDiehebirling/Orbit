@@ -193,6 +193,11 @@ namespace Orbit
                                     ;
                             };
                         }
+#if ORBIT_TUN_NATIVE
+                        // This attempt must earn a new proof. A timeout, a
+                        // cancellation or a failed commit cannot reuse one.
+                        recentWeb=null;
+#endif
                         var current=await s.Native.CheckProxyRoute(mode,selected,cap.Token,retry).ConfigureAwait(false);
                         Func<bool> unchanged=()=>listener==s.Port && current()
 #if ORBIT_TUN_NATIVE
@@ -210,11 +215,14 @@ namespace Orbit
                                 retry==null?null:new Func<bool>(()=>retry()&&unchanged())).ConfigureAwait(false);}
                             catch(FormatException){
 #if ORBIT_TUN_NATIVE
-                                if(!cap.IsCancellationRequested&&unchanged())RememberRuleHandoff(s,proofNetwork,proofRevision,true);
+                                if(!cap.IsCancellationRequested)RememberHandoff(s,proofNetwork,proofRevision,mode,Now(),true,unchanged);
 #endif
                                 throw;
                             }
                         }
+#if ORBIT_TUN_NATIVE
+                        long verifiedAt=Now();
+#endif
                         lock(changes){
                             RequireProxyReady(s,generation,mode,selected);
                             if(!unchanged() || touchedProxy || lease.Status!=expected)
@@ -247,14 +255,18 @@ namespace Orbit
                                 RequireProxyReady(s,generation,mode,selected);
                                 if(!touchedProxy || !unchanged() || !lease.Owned)
                                     throw new FormatException("复核时网络或系统代理已变化，请核对当前设置。");
+#if ORBIT_TUN_NATIVE
+                                if((mode=="global"||mode=="rule")&&!HandoffCheck.Fresh(verifiedAt,Now(),17000))
+                                    throw new FormatException("线路检查已过期，已撤销本次接管。");
+#endif
                                 authorize();
                                 if(attempt!=null)attempt.Finish();
 #if ORBIT_TUN_NATIVE
                                 // A different session may reuse this listener
                                 // port, but cannot inherit TUN trial consent.
                                 s.AcquiredProxy=previousReady==null;
-                                if(mode=="global")RememberRouteHealth(s,proofNetwork,proofRevision);
-                                if(mode=="rule")RememberRuleHandoff(s,proofNetwork,proofRevision,false);
+                                if(mode=="global"||mode=="rule")
+                                    RememberHandoff(s,proofNetwork,proofRevision,mode,verifiedAt,false,unchanged);
 #endif
                             }
                         }catch{

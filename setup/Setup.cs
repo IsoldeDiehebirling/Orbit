@@ -14,22 +14,23 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 
 #if UNINSTALL
-[assembly: AssemblyTitle("星轨 7.7.9 · 卸载")]
+[assembly: AssemblyTitle("星轨 7.8.31 · 卸载")]
 #else
-[assembly: AssemblyTitle("星轨 7.7.9 · 离线安装")]
+[assembly: AssemblyTitle("星轨 7.8.31 · 离线安装")]
 #endif
 [assembly: AssemblyProduct(OrbitSetup.Package.DisplayName)]
-[assembly: AssemblyVersion("7.7.9.0")]
-[assembly: AssemblyFileVersion("7.7.9.0")]
+[assembly: AssemblyVersion("7.8.31.0")]
+[assembly: AssemblyFileVersion("7.8.31.0")]
 
 namespace OrbitSetup
 {
     internal static class Package
     {
-        internal const string Version="7.7.9", DisplayName="星轨 "+Version+" · 澄境", Shortcut="星轨.lnk", VersionedShortcut=DisplayName+".lnk";
+        internal const string Version="7.8.31", DisplayName="星轨 "+Version+" · 澄境", Shortcut="星轨.lnk", VersionedShortcut=DisplayName+".lnk";
         internal const string App="Orbit5.exe", Helper="Uninstall.exe", FolderName="Orbit5-"+Version;
         internal const string List="SHA256SUMS.txt";
         private static readonly UTF8Encoding Utf8=new UTF8Encoding(false,true);
+        private const string RecoveryCore="recovery/mihomo.exe";
         private static readonly string[] Required={"Orbit5.exe","Orbit5.exe.config","web/index.html",
             "geo/geoip.dat","geo/geosite.dat","tun/Orbit.Tun.exe","tun/wintun.dll","hy2/Orbit.Hy2.exe",
             "compat/sing-box.exe","compat/GPL-3.0.txt","hy2/THIRD_PARTY_NOTICES.txt","quic/Orbit.Quic.dll"};
@@ -91,15 +92,20 @@ namespace OrbitSetup
                     Require(Regex.IsMatch(line,@"\A[A-F0-9]{64}  .+\z"));
                     string key=line.Substring(66);
                     Require(SafeName(key)&&unique.Add(key)&&known.Count<512);
-                    // Only the four released user-mode binaries belong here.
+                    // Older packages omit Mihomo. If present, require its canonical path and pinned build.
                     Require(!Regex.IsMatch(key,@"\.(?:msi|msix|msp|bat|cmd|ps1|vbs|lnk|com|scr)\z",
                         RegexOptions.IgnoreCase|RegexOptions.CultureInvariant));
-                    if(key.EndsWith(".exe",StringComparison.OrdinalIgnoreCase))Require(Required.Contains(key));
+                    if(key==RecoveryCore)Require(line.Substring(0,64)=="C6CDCF09149A1A7F7B367B6AFC329A97E2D80E53BBC58AFC227EF02D63D09D6F");
+                    else if(key.EndsWith(".exe",StringComparison.OrdinalIgnoreCase))Require(Required.Contains(key));
                     known.Add(key,line.Substring(0,64));
                 }
             }
             Require(Required.All(known.ContainsKey));
             return known;
+        }
+        internal static bool ValidLength(string name,long length)
+        {
+            return name==RecoveryCore?length==46440448L:length>0&&length<=128L*1024*1024;
         }
         private static Dictionary<string,string> ReadList(ZipArchive zip)
         {
@@ -108,7 +114,7 @@ namespace OrbitSetup
             long bytes=0;
             foreach(var item in zip.Entries){
                 Require(SafeName(item.FullName)&&unique.Add(item.FullName)&&
-                    item.Length>0&&item.Length<=128L*1024*1024&&(bytes+=item.Length)<=384L*1024*1024);
+                    ValidLength(item.FullName,item.Length)&&(bytes+=item.Length)<=384L*1024*1024);
             }
             var list=zip.GetEntry(List);
             Require(list!=null&&list.Length<=128*1024);
@@ -143,7 +149,7 @@ namespace OrbitSetup
                 }else{
                     string hash;
                     if(!expected.TryGetValue(name,out hash))throw new IOException();
-                    using(var input=File.OpenRead(path))if(input.Length>128L*1024*1024||Hash(input)!=hash)throw new IOException();
+                    using(var input=File.OpenRead(path))if(!ValidLength(name,input.Length)||Hash(input)!=hash)throw new IOException();
                     files++;
                 }
             }
@@ -161,6 +167,66 @@ namespace OrbitSetup
         {
             string listHash,helperHash,appHash;
             switch(Path.GetFileName(directory)){
+                case "Orbit5-7.8.30":
+                    listHash="9BD0C429FA005891C617419EEA33BEF828DBB82E2BD8397744C9C4A4A0120A6D";
+                    helperHash="DD5B715E62412BA1D0DE2E62EBF412AD1AB66B7AF99CDC5DD941A31E233FB233";
+                    appHash=LoginMigration.Release7830;
+                    break;
+                case "Orbit5-7.8.29":
+                    listHash="06C74B974BB1CFA423F6B82AD9A7CCC7C742B29F44814E56F67E7BD9DBF855D3";
+                    helperHash="DBE5314BA6F198F715F2E8F1C2363F97556F64CEBE4CFCEDFF188E5E89BB16D4";
+                    appHash=LoginMigration.Release7829;
+                    break;
+                case "Orbit5-7.8.22":
+                    listHash="F23BC07D41A1BA3B45691A96031C620CEEDBDA8C5E5F0E104A9A3CA8BE167524";
+                    helperHash="7E0A76E14EF22DF8A623CD95BB08562B4B4B31DB64BB1665E1CFD539CC1D1BE3";
+                    appHash=LoginMigration.Release7822;
+                    break;
+                case "Orbit5-7.8.21":
+                    listHash="A70C9D0423AB54914A893E71E59848392A666C106DE762DA38CF44F6ECB08105";
+                    helperHash="585D67AF5117835D63E5B2F3F15E0E9A37FC74117F8C3645DEC5C7A3D14A1123";
+                    appHash=LoginMigration.Release7821;
+                    break;
+                case "Orbit5-7.8.20":
+                    listHash="3C97F871DA97B4E5745F0A57EE93E60565166201C4E3D23B8F4BEE5D997E21F5";
+                    helperHash="C3FC8C0265283B8029F48CA9B09917B61F3BA870EAEAFDFCEC3E1402AFB9C056";
+                    appHash=LoginMigration.Release7820;
+                    break;
+                case "Orbit5-7.8.15":
+                    listHash="9A52063F46EA77E3874ED5FCBF80C290734A647D9B5BB8D59454F3486FA02400";
+                    helperHash="97A80CEF77F5473FD083FFAE58E67848369983861ED0C1D82B5AF5AD3024DF7E";
+                    appHash=LoginMigration.Release7815;
+                    break;
+                case "Orbit5-7.8.10":
+                    listHash="A247F527F8D8E34FB98FCCA8E0BB93D306DCF4A93F014C4605682B0F2023C6B4";
+                    helperHash="913DB41C3657A8E81FA9B6B42456E2076FD5F58D1136A3DEE0CEC916D9DC5759";
+                    appHash=LoginMigration.Release7810;
+                    break;
+                case "Orbit5-7.8.9":
+                    listHash="40658491BDBD863819BF672F788B375C6EE2F8C4CCBEB6E544A7BA71EC9DBDF7";
+                    helperHash="BBA891C3A4D27C04ABDAF6DEF0F87FFDC0431F8060430449D1280D3046CA5B65";
+                    appHash=LoginMigration.Release789;
+                    break;
+                case "Orbit5-7.8.0":
+                    listHash="30021136F5F604564CDDE2718A6BFDDE2208CF9812694DD290B3C5D4103DA822";
+                    helperHash="BC3CF4D200F620210B0530805C91405668450E4968446EF9B61BCC702261F1D8";
+                    appHash=LoginMigration.Release780;
+                    break;
+                case "Orbit5-7.7.11":
+                    listHash="914009DDEA84C8B6B549BFD49716D64730627F22D2DDD4E6A321644A9A3BAD5A";
+                    helperHash="51CE3ED9C6AA75A40D84365CE4308D5B2ED92BD4F5000073831E402846124835";
+                    appHash=LoginMigration.Release7711;
+                    break;
+                case "Orbit5-7.7.10":
+                    listHash="A3B5D8608CA7C848ABFA1794C5B36A8DF565CB60C73A17CD5F7E6003FDB14974";
+                    helperHash="5497BBF09A749821205D7377082F7A0F5C36A9142B8D1752ECC9875EF5FAB2C4";
+                    appHash=LoginMigration.Release7710;
+                    break;
+                case "Orbit5-7.7.9":
+                    listHash="A467447078B0E4A00D31B40437BD046387F00DE174E6AED51D4BB5FB4F852C2A";
+                    helperHash="AC24898E77497AC593F119AA4E94363D9BF02F41398AB2D74EB8536888910031";
+                    appHash=LoginMigration.Release779;
+                    break;
                 case "Orbit5-7.6.11":
                     listHash="DB00C96CE16148FB9138EA3B4354702341029E6CDD85739DB1B3AF02E12B6858";
                     helperHash="EB82C5A4B612AF9193F4BCDEBA8D264AE4BC6C53C32831D228F3D1B3A9956B57";

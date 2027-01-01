@@ -766,11 +766,17 @@ namespace Orbit
                     }
                     if(key==""){
                         observer.LastLink=null;
+                        #if ORBIT_PRIVACY_HOST && ORBIT_NATIVE && ORBIT_TUN_NATIVE
+                        Connection7815("cmDefault");
+#endif
                         report("attention","未能确认稳定的默认出口。请检查本地网络或稍后重试。",false);
                         return;
                     }
                     settled=true;
                     bool reconnect=gap||observer.Queue.NeedsWake(sequence);
+#if ORBIT_PRIVACY_HOST && ORBIT_NATIVE && ORBIT_TUN_NATIVE
+                    if(signal.Reason=="network"&&(reconnect||key!=observer.LastLink))Connection7815("cmLink");
+#endif
                     if(NetworkRecoveryRun.ObserveOnly(signal.Reason,reconnect,observer.LastLink,key)){
                         // A duplicate local address observation cannot clear a
                         // failed listener or HTTPS check. Carry its original
@@ -886,12 +892,24 @@ namespace Orbit
                         case NetworkRecoveryRun.Outcome.Revoked:
                             report("paused",NetworkChanged,current()&&sampleUplink()==key);break;
                         case NetworkRecoveryRun.Outcome.Listener:
+                            #if ORBIT_PRIVACY_HOST && ORBIT_NATIVE && ORBIT_TUN_NATIVE
+                            if(current())Connection7815("cmListener");
+#endif
                             report("attention","本机混合端口未响应，请检查内核。",true);break;
                         case NetworkRecoveryRun.Outcome.Healthy:
+                            #if ORBIT_PRIVACY_HOST && ORBIT_NATIVE && ORBIT_TUN_NATIVE
+                            if(current())Connection7815("cmHealthy");
+#endif
                             report("restored","出口稳定，原线路 HTTPS 已通过。未切换节点。",true);break;
                         case NetworkRecoveryRun.Outcome.Refreshed:
+                            #if ORBIT_PRIVACY_HOST && ORBIT_NATIVE && ORBIT_TUN_NATIVE
+                            if(current())Connection7815("cmRefresh");
+#endif
                             report("restored","已刷新转发组件，原节点 HTTPS 通过。",true);break;
                         default:
+                            #if ORBIT_PRIVACY_HOST && ORBIT_NATIVE && ORBIT_TUN_NATIVE
+                            if(current())Connection7815("cmVerify");
+#endif
                             report("attention","当前线路未通过 HTTPS 检查。可重新检查或选择备用节点。",true);break;
                     }
                 }catch(OperationCanceledException){

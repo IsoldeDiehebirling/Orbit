@@ -134,7 +134,7 @@ namespace Orbit
                 var plan=await Task.Run(delegate{
                     run.Uplink=LineUplink();
                     return String.IsNullOrEmpty(run.Uplink)?null:
-                        LineCheck.Prepare(query,Need,run.Effective,run.Cancel.Token);
+                        LineCheck.Prepare(query,Need,run.Effective,run.Cancel.Token,run.Owner==null?0:run.Owner.Port);
                 });
                 if(run.Aborted){status("cancel","");return;}
                 if(plan==null){status("error","network");return;}

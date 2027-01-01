@@ -30,9 +30,9 @@ namespace Orbit
             using(var cap=CancellationTokenSource.CreateLinkedTokenSource(stop,ct)){
                 cap.CancelAfter(7000);
                 var token=cap.Token;
-                var google=(mask&1)==0?null:ProbeHttps(leaf,BaseTarget,false,false,token,stalled769);
-                var cloud=(mask&2)==0?null:ProbeHttps(leaf,AutoTarget,false,false,token,stalled769);
-                var github=(mask&4)==0?null:ProbeHttps(leaf,RecoveryGithub76,false,false,token,stalled769);
+                var google=(mask&1)==0?null:ProbeHttps(leaf,BaseTarget,false,false,token,stalled769,true);
+                var cloud=(mask&2)==0?null:ProbeHttps(leaf,AutoTarget,false,false,token,stalled769,true);
+                var github=(mask&4)==0?null:ProbeHttps(leaf,RecoveryGithub76,false,false,token,stalled769,true);
                 var skipped=Task.FromResult<ProbeReading>(null);
                 var results=await Task.WhenAll(google??skipped,cloud??skipped,github??skipped).ConfigureAwait(false);
                 lock(gate){
@@ -51,11 +51,14 @@ namespace Orbit
                 throw new OperationCanceledException();
 #if ORBIT_COMPAT
 #if ORBIT_MIHOMO
-            if(UsesMihomo)throw new OperationCanceledException();
+            if(UsesMihomo||AlternateDead7822)throw new OperationCanceledException();
 #endif
             if(interop==null||uncertainWorkers||refreshingWorkers||interop.Failed!=WorkerFamily.None||
                (CompatRoutes.Matches(nodes[leaf])&&!interop.CompatDeferred&&!interop.Routes.ContainsKey(leaf)))
                 throw new OperationCanceledException();
+#if ORBIT_MIHOMO
+            if(Alternate7822)return alternate7822;
+#endif
             return interop;
 #else
             return this;

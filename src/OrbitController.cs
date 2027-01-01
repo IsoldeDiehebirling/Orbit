@@ -114,6 +114,9 @@ namespace Orbit
         // messages on its UI thread, so no network I/O is performed under sync.
         private bool frozen;
         internal Func<long,long,bool,object> Meter { get; set; }
+        // Called from the selection worker, after the fresh route checks,
+        // never while holding the monitor's sync lock.
+        internal Func<string,CancellationToken,Action> BeginManualChoice { get; set; }
         internal bool CanFreeze
         {
             get { lock(sync) return !disposed && fallback==null && !selection.Active && !measurement.Active &&
@@ -199,7 +202,8 @@ namespace Orbit
             });
         }
 
-        public void Handle(string json)
+        public void Handle(string json) { Handle(json,null); }
+        internal void Handle(string json,Func<bool> admitFallback)
         {
             if (stop.IsCancellationRequested || string.IsNullOrEmpty(json) || json.Length > 3072) return;
             try {
@@ -236,7 +240,7 @@ namespace Orbit
                     if (type == "service") {
                         RequestSite(msg);
                     } else if (type == "failover") {
-                        ConfigureFallback(msg);
+                        ConfigureFallback(msg,admitFallback);
                     } else if (type == "refresh") {
                         if (refreshing) return;
                         double now = clock();
@@ -411,7 +415,7 @@ namespace Orbit
             return "";
         }
 
-        private void ConfigureFallback(Dictionary<string,object> msg)
+        private void ConfigureFallback(Dictionary<string,object> msg,Func<bool> admitFallback)
         {
             // Every enable needs a complete, explicit plan. Never inherit omitted
             // fields from an earlier authorization or infer a different target.
@@ -431,13 +435,19 @@ namespace Orbit
             else if (plan.Threshold != 2 && plan.Threshold != 3 && plan.Threshold != 5) error = "请选择连续失败 2、3 或 5 次";
             else error = FallbackError(plan, current, systemRoute);
             if (error.Length != 0) {
-                fallback = null;
+                if (plan.Generation == generation) fallback = null;
                 ReportFallback(error);
                 return;
             }
             if (fallback != null && plan.Previous == fallback.Previous && plan.Target == fallback.Target &&
                 plan.Threshold == fallback.Threshold && plan.Generation == fallback.Generation) {
                 if (fallback.Armed) ReportFallback("本次会话已启用一次故障转移");
+                return;
+            }
+            // Reserve only after validating the whole plan. The owner runs
+            // cancellation and storage work once this lock has been released.
+            if(admitFallback!=null&&!admitFallback()){
+                ReportFallback("正在处理代理操作，请稍后再选择。");
                 return;
             }
             plan.Choices = Choices(current);
@@ -549,7 +559,20 @@ namespace Orbit
                     return "系统代理已变化，已停止自动切换";
                 return FallbackError(plan, fresh, route);
             };
-            Start(selection, ct => service.SelectAsync(previous, target, ct, expected, validate), error => {
+            var begin = plan == null ? BeginManualChoice : null;
+            var submittedGeneration = generation;
+            Start(selection, async ct => {
+                Action release = null;
+                try {
+                    if (begin != null) validate = fresh => {
+                        if (ct.IsCancellationRequested || submittedGeneration != Volatile.Read(ref generation))
+                            return "线路已变化，请重新选择节点";
+                        release = begin(previous,ct);
+                        return release == null ? "正在处理代理操作，请稍后再选择。" : "";
+                    };
+                    return await service.SelectAsync(previous,target,ct,expected,validate).ConfigureAwait(false);
+                } finally { if (release != null) release(); }
+            }, error => {
                 selectionResult = error ?? "切换结果未确认，请检查当前节点";
                 selectionTarget = target;
                 Wake(true);

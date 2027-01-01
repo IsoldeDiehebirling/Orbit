@@ -9,7 +9,8 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'build','close4');
 fs.mkdirSync(out,{recursive:true});
 const read=file=>fs.readFileSync(path.join(root,'web',file),'utf8');
 const html=read('index.html');
-const css=Array.from(html.matchAll(/<link rel="stylesheet" href="([\w.-]+\.css)/g),m=>m[1])
+// Inlining CSS must not activate stylesheets disabled with media="not all".
+const css=Array.from(html.matchAll(/<link\b(?![^>]*\bmedia\s*=\s*["']\s*not\s+all\s*["'])[^>]*\bhref="([\w.-]+\.css)(?:\?[^"]*)?"/gi),m=>m[1])
   .filter(f=>f!=='trace4.css').concat('trace4.css').map(read).join('\n');
 const title=html.slice(html.indexOf('<dialog id="drawer"')).match(/<div class="drawer-title">[\s\S]*?<button id="dismiss"[\s\S]*?<\/button>\s*<\/div>/)[0]
   .replace('切换节点','监控记录');

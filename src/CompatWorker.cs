@@ -125,13 +125,13 @@ namespace Orbit
 
 #if ORBIT_COMPAT && ORBIT_MIHOMO
         private bool mihomo;
-        internal static CompatWorker StartMihomo(Func<byte[]> prepare,int port,Func<CancellationToken,bool> probe,CancellationToken ct)
+        internal static CompatWorker StartMihomo(Func<byte[]> prepare,int port,Func<CancellationToken,bool> probe,CancellationToken ct,bool recovery=false)
         {
             if(probe==null)throw new ArgumentNullException("probe");
-            return Launch(prepare,port,ct,false,probe);
+            return Launch(prepare,port,ct,false,probe,recovery);
         }
 #endif
-        private static CompatWorker Launch(Func<byte[]> prepare,int port,CancellationToken ct,bool hy,Func<CancellationToken,bool> probe=null)
+        private static CompatWorker Launch(Func<byte[]> prepare,int port,CancellationToken ct,bool hy,Func<CancellationToken,bool> probe=null,bool recovery=false)
         {
 #if ORBIT_COMPAT && ORBIT_MIHOMO
             bool useMihomo=probe!=null;
@@ -151,7 +151,7 @@ namespace Orbit
                     var binary=hy?HyBinary:Binary;
 #if ORBIT_COMPAT && ORBIT_MIHOMO
                     worker.mihomo=useMihomo;
-                    if (useMihomo) binary=MihomoWorker.Executable;
+                    if (useMihomo) binary=MihomoWorker.Component(recovery);
                     else
 #endif
                     if (!(hy?HyInstalled:Installed)) throw new IOException();
