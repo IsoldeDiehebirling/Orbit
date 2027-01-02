@@ -232,19 +232,19 @@ namespace Orbit
             var flags=System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static;
             var type=typeof(NativeTunProcess).GetNestedType("ServiceWorker",System.Reflection.BindingFlags.NonPublic);
             var method=type.GetMethod("IsValid",flags);
-            const string folder=@"C:\Program Files\Orbit5 Tun Service 7.8.31";
-            Check((string)type.GetField("Name",flags).GetRawConstantValue()=="Orbit5Tun7830","service version");
+            const string folder=@"C:\Program Files\Orbit5 Tun Service 7.8.32";
+            Check((string)type.GetField("Name",flags).GetRawConstantValue()=="Orbit5Tun7832","service version");
             Check(Path.GetFileName((string)type.GetField("DirectoryName",flags).GetValue(null))==Path.GetFileName(folder),"service directory");
-            Check(((string)type.GetField("Desktop",flags).GetValue(null)).EndsWith(@"\Programs\Orbit5-7.8.31\Orbit5.exe",StringComparison.Ordinal),"desktop version");
+            Check(((string)type.GetField("Desktop",flags).GetValue(null)).EndsWith(@"\Programs\Orbit5-7.8.32\Orbit5.exe",StringComparison.Ordinal),"desktop version");
             const string sid="S-1-5-21-9-8-7-1002";
             string digest=new string('9',64);
             string full="\""+folder+"\\Orbit.Tun.exe\" --orbit5-service "+sid+" "+digest;
-            foreach(string arg in new[]{full,full+" ",full.Replace("7.8.31","0.0.0"),full.Replace("Orbit.Tun.exe","other.exe"),
-                full.Replace("7.8.31","7.8.29"),full.Replace("7.8.31","7.8.22"),full.Replace("7.8.31","7.8.21"),full.Replace("7.8.31","7.8.20"),full.Replace("7.8.31","7.8.15"),full.Replace("7.8.31","7.8.10"),full.Replace("7.8.31","7.8.9"),full.Replace("7.8.31","7.8.0"),full.Replace("7.8.31","7.7.11"),full.Replace("7.8.31","7.7.10"),full.Replace("7.8.31","7.7.9"),full.Replace("7.8.31","7.6.11"),full.Replace("7.8.31","7.6.10"),full.Replace("7.8.31","7.6.9"),full.Replace("7.8.31","7.6.0"),full.Replace("7.8.31","7.5.9"),full.Replace("7.8.31","7.4.9"),full.Replace("7.8.31","7.3.9"),full.Replace("7.8.31","7.2.9"),full.Replace("7.8.31","7.1.9"),full.Replace("7.8.31","7.0.9"),full.Replace("7.8.31","6.9.10"),full.Replace("7.8.31","6.9.9"),full.Replace("7.8.31","6.8.9"),full.Replace("7.8.31","6.7.10"),full.Replace("7.8.31","6.7.9"),full.Replace("7.8.31","6.7.3"),full.Replace("7.8.31","6.7.2"),full.Replace("7.8.31","6.7.1"),full.Replace("7.8.31","6.7.0"),full.Replace("7.8.31","6.6.0"),full.Replace("7.8.31","6.5.0"),full.Replace("7.8.31","6.4.0"),full.Replace("7.8.31","6.3.0"),full.Replace("7.8.31","6.2.0"),full.Replace("7.8.31","6.1.0"),full.Replace("7.8.31","6.0.1"),full.Replace("7.8.31","6.0.0"),full.Replace("7.8.31","5.3.0"),full.Replace("7.8.31","5.2.2"),full.Replace("7.8.31","5.2.1"),
-                full.Replace("7.8.31","5.2.0"),full.Replace("7.8.31","5.1.0"),
-                full.Replace("7.8.31","5.0.1"),full.Replace("7.8.31","5.0.0"),
+            foreach(string arg in new[]{full,full+" ",full.Replace("7.8.32","0.0.0"),full.Replace("Orbit.Tun.exe","other.exe"),
+                full.Replace("7.8.32","7.8.29"),full.Replace("7.8.32","7.8.22"),full.Replace("7.8.32","7.8.21"),full.Replace("7.8.32","7.8.20"),full.Replace("7.8.32","7.8.15"),full.Replace("7.8.32","7.8.10"),full.Replace("7.8.32","7.8.9"),full.Replace("7.8.32","7.8.0"),full.Replace("7.8.32","7.7.11"),full.Replace("7.8.32","7.7.10"),full.Replace("7.8.32","7.7.9"),full.Replace("7.8.32","7.6.11"),full.Replace("7.8.32","7.6.10"),full.Replace("7.8.32","7.6.9"),full.Replace("7.8.32","7.6.0"),full.Replace("7.8.32","7.5.9"),full.Replace("7.8.32","7.4.9"),full.Replace("7.8.32","7.3.9"),full.Replace("7.8.32","7.2.9"),full.Replace("7.8.32","7.1.9"),full.Replace("7.8.32","7.0.9"),full.Replace("7.8.32","6.9.10"),full.Replace("7.8.32","6.9.9"),full.Replace("7.8.32","6.8.9"),full.Replace("7.8.32","6.7.10"),full.Replace("7.8.32","6.7.9"),full.Replace("7.8.32","6.7.3"),full.Replace("7.8.32","6.7.2"),full.Replace("7.8.32","6.7.1"),full.Replace("7.8.32","6.7.0"),full.Replace("7.8.32","6.6.0"),full.Replace("7.8.32","6.5.0"),full.Replace("7.8.32","6.4.0"),full.Replace("7.8.32","6.3.0"),full.Replace("7.8.32","6.2.0"),full.Replace("7.8.32","6.1.0"),full.Replace("7.8.32","6.0.1"),full.Replace("7.8.32","6.0.0"),full.Replace("7.8.32","5.3.0"),full.Replace("7.8.32","5.2.2"),full.Replace("7.8.32","5.2.1"),
+                full.Replace("7.8.32","5.2.0"),full.Replace("7.8.32","5.1.0"),
+                full.Replace("7.8.32","5.0.1"),full.Replace("7.8.32","5.0.0"),
                 full.Replace("1002","1003"),full.TrimStart('"'),full.Replace(digest,new string('b',64)),
-                full.Replace("--orbit5-service","--orbit4-service"),full.Replace("Orbit5 Tun Service 7.8.31","Orbit4 Tun Service 4.3.2")})
+                full.Replace("--orbit5-service","--orbit4-service"),full.Replace("Orbit5 Tun Service 7.8.32","Orbit4 Tun Service 4.3.2")})
             foreach(uint kind in new uint[]{16,32})foreach(uint start in new uint[]{2,3})
             foreach(string account in new[]{"LocalSystem","Other"}){
                 bool allow=(bool)method.Invoke(null,new object[]{arg,account,kind,start,folder,sid,digest});
@@ -311,10 +311,10 @@ namespace Orbit
         }
         private static void PackageMetadata()
         {
-            Check(PackageValue("Version")=="7.8.31"&&PackageValue("Service")=="Orbit5Tun7830","service package version");
-            Check(PackageValue("Folder")=="Orbit5 Tun Service 7.8.31","service package path");
-            Check(PackageValue("ShortFolder")=="ORBT7830","service package short path");
-            Check(PackageValue("Product")=="星轨 7.8.31 按需 TUN 服务 (x64)","service package name");
+            Check(PackageValue("Version")=="7.8.32"&&PackageValue("Service")=="Orbit5Tun7832","service package version");
+            Check(PackageValue("Folder")=="Orbit5 Tun Service 7.8.32","service package path");
+            Check(PackageValue("ShortFolder")=="ORBT7832","service package short path");
+            Check(PackageValue("Product")=="星轨 7.8.32 按需 TUN 服务 (x64)","service package name");
             var ids=new System.Collections.Generic.HashSet<Guid>();
             foreach(var previous in new[]{
                 "0F822DFF-C6D5-420B-928A-8B36017C8BB9","2B4DFF00-32FA-46F0-A360-4BF0C025564B","85F45D7A-C294-46AA-9FD1-098684CCB74C",

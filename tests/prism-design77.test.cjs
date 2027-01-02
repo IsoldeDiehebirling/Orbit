@@ -143,7 +143,7 @@ const {launch,open,shot,click,assert}=require('./prism-host.cjs');
     ok((await many.locator('.oc77-card').count())<=4,'bounded home list for large profile');
     ok(!many.errors.length,many.errors.join(' '));
     await many.close();
-    console.log('PASS Orbit 7.8.31 dashboard, '+n+' checks');
+    console.log('PASS Orbit 7.8.32 dashboard, '+n+' checks');
   }finally{await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
 

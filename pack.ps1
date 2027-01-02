@@ -6,7 +6,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $utf8=[Text.UTF8Encoding]::new($false)
 $root=$PSScriptRoot
 $sourceList=Join-Path $root 'release.files.txt'
-if((Get-FileHash -LiteralPath $sourceList).Hash -ne 'AC61DBE0269E2364EE4E8561AB6DB5130472832AE2222500B9BFFDF79055B4DA'){
+if((Get-FileHash -LiteralPath $sourceList).Hash -ne 'EA643C90BAA4092AEE08DC9C73221BB65EAAD8BCB2AFCC2DCBCDED315EBBB986'){
     throw 'The source list changed. Review all entries before updating its digest.'
 }
 $files=[IO.File]::ReadAllLines($sourceList)
@@ -26,7 +26,7 @@ foreach ($relativePath in $externalInputs.Keys) {
 $verifiedCompat=Resolve-OrbitCompatArchive -Archive $CompatArchive -Fetch:$FetchCompat
 $verifiedRecovery=Resolve-OrbitRecoveryArchive $RecoveryArchive
 if($PublishUpdate){throw '本地验收包不自动发布到正式更新渠道。'}
-$name='Orbit-7.8.31'
+$name='Orbit-7.8.32'
 $stamp=(Get-Date -Format 'yyyyMMdd-HHmmss')
 $destination=Join-Path $root "release\$stamp"
 $work=Join-Path $root ('build\r'+[Guid]::NewGuid().ToString('N').Substring(0,8))
@@ -113,7 +113,7 @@ $bin=Join-Path $work 'build\bin'
 if($built -ne (Join-Path $bin 'Orbit5.exe')){throw "Missing output $built"}
 $portable=@(Get-ChildItem -LiteralPath $bin -File -Recurse -Force |ForEach-Object {[IO.Path]::GetRelativePath($bin,$_.FullName).Replace('\','/')})
 foreach($required in 'web/prism-design77.js','web/prism-design77.css','web/prism-world77.css','web/prism-stats77.js','web/prism-stats77.css','web/prism-cities77.js','web/prism-cities77.css','web/prism-polish77.css',
-    'web/prism-genesis.js','web/prism-genesis.css','web/genesis/midnight.mp4','web/genesis/midnight.jpg','web/genesis/dawn.mp4','web/genesis/dawn.jpg','web/genesis/aurora.mp4','web/genesis/aurora.jpg','Orbit5.exe','Orbit5.exe.config','tun/Orbit.Tun.exe','quic/Orbit.Quic.dll','web/index.html','web/trace4.js','web/vault4.js','geo/geoip.dat','geo/geosite.dat','星轨7.8使用指南.md','星轨7.8.31.md','web/prism-engine.css','web/prism-engine.js','docs/legacy4/星轨使用指南.md','docs/legacy4/星轨版本说明.md','docs/legacy4/机场监控.md','docs/legacy4/功能对照.md','geo-data.md','web/prism-app.js','web/prism-update.js','web/prism-update.css','web/prism-independence.js','web/prism-independence.css','web/prism-linecheck.js','web/prism-linecheck.css','web/prism-art.js','web/prism-catalog.js','web/prism-core.css','web/prism-globe.css','web/prism-globe.js','web/prism-icons.js','web/prism-privacy.css','web/prism-privacy.js','web/prism-verge-traffic.js','web/prism-network.js','web/prism-verge-filter.js','web/prism-routes.js','web/prism-tools.css','web/prism.css',
+    'web/prism-genesis.js','web/prism-genesis.css','web/genesis/midnight.mp4','web/genesis/midnight.jpg','web/genesis/dawn.mp4','web/genesis/dawn.jpg','web/genesis/aurora.mp4','web/genesis/aurora.jpg','Orbit5.exe','Orbit5.exe.config','tun/Orbit.Tun.exe','quic/Orbit.Quic.dll','web/index.html','web/trace4.js','web/vault4.js','geo/geoip.dat','geo/geosite.dat','星轨7.8使用指南.md','星轨7.8.32.md','web/prism-engine.css','web/prism-engine.js','docs/legacy4/星轨使用指南.md','docs/legacy4/星轨版本说明.md','docs/legacy4/机场监控.md','docs/legacy4/功能对照.md','geo-data.md','web/prism-app.js','web/prism-update.js','web/prism-update.css','web/prism-independence.js','web/prism-independence.css','web/prism-linecheck.js','web/prism-linecheck.css','web/prism-art.js','web/prism-catalog.js','web/prism-core.css','web/prism-globe.css','web/prism-globe.js','web/prism-icons.js','web/prism-privacy.css','web/prism-privacy.js','web/prism-verge-traffic.js','web/prism-network.js','web/prism-verge-filter.js','web/prism-routes.js','web/prism-tools.css','web/prism.css',
     'web/duet-sky.js','web/orbit-duet.js','web/orbit-duet.css','web/prism-mobile.js','web/prism-mobile.css',
     'web/prism-center.js','web/prism-center.css','web/prism-storage.js','web/prism-storage.css','web/prism-diagnostics.js',
     'web/prism-ruleedit.js','web/prism-ruleedit.css',
@@ -126,7 +126,7 @@ foreach($required in 'web/prism-design77.js','web/prism-design77.css','web/prism
     if($required -cnotin $portable){throw "Missing release file $required"}
 }
 if($verifiedRecovery -and 'recovery/mihomo.exe' -cnotin $portable){throw 'Missing recovery component'}
-foreach($required in 'licenses/Orbit-Control-7.8.22.md','licenses/Orbit-7.8.31.md','licenses/GPL-3.0.txt','licenses/upstream-5.2.md','licenses/upstream-5.2.sha256','compat/sing-box.exe','compat/LICENSE','compat/NOTICE.md','compat/GPL-3.0.txt','hy2/Orbit.Hy2.exe','hy2/THIRD_PARTY_NOTICES.txt'){
+foreach($required in 'licenses/Orbit-Control-7.8.22.md','licenses/Orbit-7.8.32.md','licenses/GPL-3.0.txt','licenses/upstream-5.2.md','licenses/upstream-5.2.sha256','compat/sing-box.exe','compat/LICENSE','compat/NOTICE.md','compat/GPL-3.0.txt','hy2/Orbit.Hy2.exe','hy2/THIRD_PARTY_NOTICES.txt'){
     if($required -cnotin $portable){throw "Missing compatibility component $required"}
 }
 foreach($file in $portable){

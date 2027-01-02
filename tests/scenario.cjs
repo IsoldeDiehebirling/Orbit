@@ -104,7 +104,7 @@ async function setup(browser,options={}){
     return r.fulfill({path:path.join(root,url.pathname.startsWith('/earth/')?'assets':'web',url.pathname)});
   });
   await page.addInitScript(fixture,options);
-  await page.goto('https://orbit.local/index.html?v=7.8.31');
+  await page.goto('https://orbit.local/index.html?v=7.8.32');
   await page.waitForSelector('body.has-client');
   await enterProfessional(page);
   await page.waitForSelector('#earth[data-ready]');

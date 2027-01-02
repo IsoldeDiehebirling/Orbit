@@ -1045,6 +1045,17 @@ window.OrbitPrism=Object.freeze({mount(env){
       }
       item(system,'origin','地图起点','origin');
       updates.settings(item(system,'download','软件更新','softwareUpdate'));
+      const teaser=item(system,'orbitPath','下个版本预告 · 星域','domainTeaser','一个标签，一个应用，一个独立空间','purple');
+      const intro=make('div','pa-domain-intro');
+      intro.id='pa-domain-intro';intro.hidden=true;
+      teaser.setAttribute('aria-expanded','false');teaser.setAttribute('aria-controls',intro.id);
+      intro.append(
+        make('p','','星域是星轨正在开发的可选插件。每个标签只运行一个应用，分别保存配置和工作文件。'),
+        make('p','','切换标签时，原来的应用可以继续在后台运行。关闭时，你可以保留空间供下次使用，也可以删除空间和其中的文件副本。'),
+        make('p','','我们还计划让你为每个空间单独选择线路，断线时只暂停受影响空间的联网。'),
+        make('strong','','目前仅作预告，暂不开放下载或体验。')
+      );
+      system.append(intro);
       if(canStore)item(system,'disk','版本与存储','storage','管理已安装的版本、桌面入口和更新缓存','teal').setAttribute('aria-haspopup','dialog');
       item(system,'cog','更多设置','preferences','启动、托盘、快捷键、监测与地图','purple');
       item(system,navIcons.advanced,proLabel,'advanced','打开完整监控台和工具');
@@ -1054,7 +1065,7 @@ window.OrbitPrism=Object.freeze({mount(env){
       reset.onclick=e=>{e.stopPropagation();screen.querySelector('.pa-clear').click()};
       empty.append(glass,make('b','','没有找到相关设置'),make('span','','试试「更新」「测速」或「外观」'),reset);
       settingsToolbar(body);
-      body.append(empty,make('p','pm-endnote','星轨 7.8.31  ·  澄境 4.0'));filterSettings(body);
+      body.append(empty,make('p','pm-endnote','星轨 7.8.32  ·  澄境 4.0'));filterSettings(body);
       if(wasSearching){
         const input=screen.querySelector('.pa-in');input.focus({preventScroll:true});input.setSelectionRange(...selection);
       }
@@ -1215,6 +1226,13 @@ window.OrbitPrism=Object.freeze({mount(env){
     const windows={close:'close',expand:'maximize',minimize:'minimize'};
     if(Object.hasOwn(windows,a)){post({type:'window',action:windows[a]});return}
     switch(a){
+      case 'domainTeaser':{
+        const intro=screen.querySelector('#pa-domain-intro');
+        if(page!=='settings'||!intro||intro.previousElementSibling!==b)return;
+        intro.hidden=!intro.hidden;b.setAttribute('aria-expanded',String(!intro.hidden));
+        if(!intro.hidden)intro.scrollIntoView({block:'nearest'});
+        return;
+      }
       case 'toolsToggle':
         prefs.toolsOpen=!prefs.toolsOpen;save();drawTools();
         if(prefs.toolsOpen)toolsToggle.scrollIntoView({block:'nearest'});

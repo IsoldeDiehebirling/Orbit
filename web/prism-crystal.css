@@ -188,6 +188,11 @@ body.prism-ready[data-prism-still] :is(dialog,dialog::backdrop),body.prism-ready
  & .pa-group .pm-prefrow{min-height:56px}
  & .pa-group .pm-preficon{border-radius:9px;box-shadow:inset 0 1px #ffffff38,0 2px 4px #1434570b}
  & .pa-group .pa-reason{font-size:12px;line-height:1.25;white-space:normal}
+ & .pa-group [data-act=domainTeaser][aria-expanded=true]>.pm-i-chevron{transform:rotate(90deg)}
+ & .pa-group [data-act=domainTeaser][hidden]+.pa-domain-intro{display:none}
+ & .pa-domain-intro{padding:0 clamp(15px,3.4cqi,22px) 18px;font-size:14px;line-height:1.65;color:var(--pg-body);text-align:left}
+ & .pa-domain-intro p{margin:0 0 9px}
+ & .pa-domain-intro strong{font-size:13px;font-weight:550;color:var(--pg-accent)}
  & .pa-none{display:flex;flex-direction:column;align-items:center;gap:8px;font-size:14px;color:var(--pg-label);text-align:center;margin:clamp(32px,11vh,110px) auto 0}
  & .pa-none b{font-size:19px;color:var(--pg-body);font-weight:640}
  & .pa-empty-icon{height:60px;width:60px;display:grid;place-items:center;border-radius:50%;background:var(--pg-sky);color:var(--pg-accent);margin-bottom:6px}

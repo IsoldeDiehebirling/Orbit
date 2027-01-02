@@ -1,6 +1,6 @@
-# 星轨 Orbit 7.8.31 · 一键迁移订阅
+# 星轨 Orbit 7.8.32 · 星域预告
 
-**[下载 Windows x64 安装程序](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.8.31/Orbit-7.8.31-Setup-x64.exe)**　·　[便携版](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.8.31/Orbit-7.8.31-win-x64.zip)　·　[版本说明与全部附件](https://github.com/IsoldeDiehebirling/Orbit/releases/tag/v7.8.31)
+**[下载 Windows x64 安装程序](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.8.32/Orbit-7.8.32-Setup-x64.exe)**　·　[便携版](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.8.32/Orbit-7.8.32-win-x64.zip)　·　[版本说明与全部附件](https://github.com/IsoldeDiehebirling/Orbit/releases/tag/v7.8.32)
 
 星轨是一款 Windows 桌面代理客户端。添加自己的订阅或本地配置，选择「日常上网」即可按网站分流。也可以从 Clash Verge 导入本机配置，保存后独立使用星轨。
 
@@ -16,7 +16,7 @@
 
 目前，文本编辑、图片查看和 PDF 阅读已在本地开发环境中试运行。复杂应用兼容、异常恢复和独立联网仍在验证中。
 
-> **本次仅作预告，暂不提供下载或试用。** 当前正式版仍为星轨 7.8.31，星域的开放时间将另行公布。
+> **本次仅作预告，暂不提供下载或试用。** 更新至星轨 7.8.32 后，打开「设置 → 下个版本预告 · 星域」即可阅读介绍。
 
 ## 从 Clash Verge 迁移订阅
 
@@ -45,7 +45,7 @@
 
 截图使用演示数据。地球上的航线用于说明位置，不代表实际网络路径。今日用量仅统计当前配置当天有采样的流量。
 
-[本次更新](docs/星轨7.8.31.md) · [桌面版使用指南](docs/星轨7.6使用指南.md) · [历代界面](docs/screenshots/README.md) · [组件与数据来源](docs/upstream-5.2.md)
+[本次更新](docs/星轨7.8.32.md) · [桌面版使用指南](docs/星轨7.6使用指南.md) · [历代界面](docs/screenshots/README.md) · [组件与数据来源](docs/upstream-5.2.md)
 
 ## 从 6.x 升级
 
@@ -54,12 +54,12 @@
 | 当前版本 | 在「设置 → 软件更新」选择 GitHub 官方源 |
 | --- | --- |
 | 6.7.10 正式版、6.8.9、6.9.9 | 先安装 6.9.10，重新打开后再次检查更新 |
-| 6.9.10、7.1.9 及之后的兼容版本 | 直接检查并安装 7.8.31 |
+| 6.9.10、7.1.9 及之后的兼容版本 | 直接检查并安装 7.8.32 |
 | 早期 7.x | 如先收到 7.1.9，安装并重新打开后再检查一次 |
 
-在线检查失败时，可下载 [6.x 两阶段离线更新包](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.8.31/Orbit-6-to-7.8.31-InApp.zip)。将其中的 stable6 和 stable7 文件夹放入 `%LOCALAPPDATA%\Orbit5Updates`。保留已有的较新版本，选「使用本机更新」并保存，按提示依次安装，每步完成后重新打开星轨。
+在线检查失败时，可下载 [6.x 两阶段离线更新包](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.8.32/Orbit-6-to-7.8.32-InApp.zip)。将其中的 stable6 和 stable7 文件夹放入 `%LOCALAPPDATA%\Orbit5Updates`。保留已有的较新版本，选「使用本机更新」并保存，按提示依次安装，每步完成后重新打开星轨。
 
-已经使用统一更新通道的版本也可下载 [7.8.31 离线更新包](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.8.31/Orbit-7.8.31-Offline-Update.zip)，将其中的 latest.json 和安装程序放入本机更新目录 stable7。自定义源和本机源不会自动切回官方源。
+已经使用统一更新通道的版本也可下载 [7.8.32 离线更新包](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.8.32/Orbit-7.8.32-Offline-Update.zip)，将其中的 latest.json 和安装程序放入本机更新目录 stable7。自定义源和本机源不会自动切回官方源。
 
 
 ## 安装与许可
@@ -70,7 +70,7 @@
 
 ## 开发者构建
 
-[下载源码 ZIP](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.8.31/Orbit-7.8.31-source.zip) · [查看本次标签](https://github.com/IsoldeDiehebirling/Orbit/tree/v7.8.31)
+[下载源码 ZIP](https://github.com/IsoldeDiehebirling/Orbit/releases/download/v7.8.32/Orbit-7.8.32-source.zip) · [查看本次标签](https://github.com/IsoldeDiehebirling/Orbit/tree/v7.8.32)
 
 地理分类数据、Wintun DLL、sing-box 和用于恢复的 Mihomo 归档通过脚本按需获取。请使用 PowerShell 7.5 或更高版本在 Windows x64 上运行下列命令。恢复和打包流程都会核对固定的 SHA-256。
 

@@ -304,7 +304,7 @@ namespace Orbit
                 applied=(object)null,route=new string[0],choices=new object[0],pinsSupported=false,
                 qualityScoped=false,runtimeMissing=true,testing=false,libraryClosed=false,busy=false,
                 operation="",profileId="",preferred="",selected="",port=0,pending=false,uncertain=false,
-                automatic=false,changedProfile=false,balanced=false,version="7.8.31",canImportOrbit4=false,
+                automatic=false,changedProfile=false,balanced=false,version="7.8.32",canImportOrbit4=false,
                 fault="另一版本的星轨正在运行。当前窗口仅供查看。要使用配置或连接，请先从托盘退出另一版本，再重新打开星轨 7。"
             }};
         }
@@ -734,7 +734,7 @@ namespace Orbit
 
     internal sealed partial class OrbitWindow : Form
     {
-        internal const string Caption = "ORBIT 7 · 星轨 7.8.31 · 澄境";
+        internal const string Caption = "ORBIT 7 · 星轨 7.8.32 · 澄境";
         private const string Host = "orbit.local";
         // A fresh entry point per release, with the same origin for stored preferences.
         private static readonly string Page = "https://orbit.local/index.html?v=" +
@@ -928,7 +928,7 @@ namespace Orbit
                 // The viewer never offers engine, clipboard or proxy actions.
                 foreach (ToolStripItem item in menu.Items)
                     if (item!=trayStatus && item.Text!="显示星轨" && item.Text!="退出") item.Available=false;
-                trayStatus.Text="星轨 7.8.31 · 并行只读";
+                trayStatus.Text="星轨 7.8.32 · 并行只读";
             }
             menu.Opening += delegate { RefreshTray(); };
             // Native menus can outlive a parked WebView. Release expanded
@@ -1035,7 +1035,7 @@ namespace Orbit
         private void RefreshTray()
         {
             if (parallel) {
-                trayStatus.Text=parked ? "星轨 7.8.31 · 休眠中" : "星轨 7.8.31 · 并行只读";
+                trayStatus.Text=parked ? "星轨 7.8.32 · 休眠中" : "星轨 7.8.32 · 并行只读";
                 return;
             }
             bool ready = (isReady || parked) && !closing && controller != null;

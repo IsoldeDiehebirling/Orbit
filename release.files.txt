@@ -52,6 +52,7 @@ docs/星轨7.8.22.md
 docs/星轨7.8.29.md
 docs/星轨7.8.30.md
 docs/星轨7.8.31.md
+docs/星轨7.8.32.md
 docs/星轨7.8.9.md
 docs/星轨版本说明.md
 docs/星轨使用指南.md

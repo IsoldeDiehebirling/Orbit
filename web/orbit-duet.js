@@ -4,7 +4,7 @@
 (()=>{
 const mobile=!!window.OrbitBridge,role=mobile?'phone':'desk',other=id=>id==='desk'?'phone':'desk',remote=other(role);
 const device={desk:'电脑',phone:'手机'},color={desk:'#71eaff',phone:'#c3a1ff'},tau=Math.PI*2,SK=window.DuetSky;
-const css=mobile?'duet.css':'orbit-duet.css?v=7.8.31';
+const css=mobile?'duet.css':'orbit-duet.css?v=7.8.32';
 const countries=[
  ['jp','日本','JAPAN',139.7,35.68,'tokyo'],['hk','香港','HONG KONG',114.17,22.32,'hongkong'],
  ['sg','新加坡','SINGAPORE',103.85,1.29,'singapore'],['us','美国','UNITED STATES',-118.25,34.05,'losangeles'],

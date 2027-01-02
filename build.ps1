@@ -12,7 +12,7 @@ function Get-OrbitWebFiles([string]$Folder){
     [void]$names.Add('index.html')
     foreach($tag in [regex]::Matches($page,'<(?:script|link)\b[^>]*>','IgnoreCase')){
         $m=[regex]::Match($tag.Value,'(?:href|src)="([A-Za-z0-9_-]+\.(?:js|css))\?v=([^"]+)"')
-        if(!$m.Success -or $m.Groups[2].Value -cne '7.8.31'){throw "Invalid web asset reference: $($tag.Value)"}
+        if(!$m.Success -or $m.Groups[2].Value -cne '7.8.32'){throw "Invalid web asset reference: $($tag.Value)"}
         $name=$m.Groups[1].Value
         if(!$names.Add($name)){throw "Repeated web asset: $name"}
         $entry=Get-Item -LiteralPath (Join-Path $Folder $name) -Force
@@ -45,7 +45,7 @@ Push-Location -LiteralPath $PSScriptRoot
 try {
     $webFiles=@(Get-OrbitWebFiles (Join-Path $PSScriptRoot 'web'))
     $identity=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'src\app.manifest'))
-    if($identity -cnotmatch '<assemblyIdentity\s+version="7\.8\.31\.0"[^>]*\bname="Orbit\.Five\.Client"' -or
+    if($identity -cnotmatch '<assemblyIdentity\s+version="7\.8\.32\.0"[^>]*\bname="Orbit\.Five\.Client"' -or
        $identity -cnotmatch '<requestedExecutionLevel\s+level="asInvoker"\s+uiAccess="false"'){
         throw 'Unexpected application manifest identity or privilege level'
     }
@@ -111,7 +111,7 @@ try {
     }
     Copy-OrbitRecovery -Destination $output -Archive $RecoveryArchive
     Copy-Item -LiteralPath "$PSScriptRoot\docs\网络操作串行化7.8.22.md" -Destination "$output\licenses\Orbit-Control-7.8.22.md" -Force
-    Copy-Item -LiteralPath "$PSScriptRoot\docs\星轨7.8.31.md" -Destination "$output\licenses\Orbit-7.8.31.md" -Force
+    Copy-Item -LiteralPath "$PSScriptRoot\docs\星轨7.8.32.md" -Destination "$output\licenses\Orbit-7.8.32.md" -Force
     Copy-OrbitCompat -Destination $output -Archive $CompatArchive -Fetch:$FetchCompat
     $assets=[ordered]@{
         'bc\BouncyCastle.Cryptography.dll'='4F96977E9C67334742C683410B3A361258219F0D3084A5E0BC10FBA96CF23A0D'
@@ -136,7 +136,7 @@ try {
     Copy-Item -LiteralPath "$PSScriptRoot\docs\cities-sources.md" -Destination "$output\licenses" -Force
     $solar=[IO.File]::ReadAllText("$PSScriptRoot\docs\solar-sources.md").Replace('(../assets/earth/SOURCES.md)','(../web/earth/SOURCES.md)')
     [IO.File]::WriteAllText("$output\licenses\solar-sources.md",$solar,$utf8)
-    $sources=[IO.File]::ReadAllText("$PSScriptRoot\docs\geo-data.md").Replace('# 星轨 4.3.2 数据与组件来源','# 星轨 7.8.31 数据与组件来源')
+    $sources=[IO.File]::ReadAllText("$PSScriptRoot\docs\geo-data.md").Replace('# 星轨 4.3.2 数据与组件来源','# 星轨 7.8.32 数据与组件来源')
     $sources=$sources.Replace('(../assets/earth/SOURCES.md)','(web/earth/SOURCES.md)').Replace('(cities-sources.md)','(licenses/cities-sources.md)').Replace('(solar-sources.md)','(licenses/solar-sources.md)')
     [IO.File]::WriteAllText("$output\geo-data.md",$sources,$utf8)
     $guide=Get-Item -LiteralPath "$PSScriptRoot\docs\星轨7.6使用指南.md" -Force
@@ -144,10 +144,10 @@ try {
         throw 'Missing Orbit 7 desktop guide'
     }
     Copy-Item -LiteralPath $guide.FullName -Destination "$output\星轨7.8使用指南.md" -Force
-    $edition=Join-Path $PSScriptRoot 'docs\星轨7.8.31.md'
+    $edition=Join-Path $PSScriptRoot 'docs\星轨7.8.32.md'
     if(Test-Path -LiteralPath $edition -PathType Leaf){
         $doc=Get-Item -LiteralPath $edition -Force
-        if(!$doc.Length -or ($doc.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid Orbit 7.8.31 release notes'}
+        if(!$doc.Length -or ($doc.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid Orbit 7.8.32 release notes'}
         Copy-Item -LiteralPath $doc.FullName -Destination $output -Force
     }
     $legacy=Join-Path $output 'docs\legacy4'
@@ -218,7 +218,7 @@ try {
     $source+=Join-Path $PSScriptRoot 'quic\NativeQuicBridge.cs'
     & $csc @opt @source
     if($LASTEXITCODE -ne 0){throw 'Application build failed.'}
-    if([Diagnostics.FileVersionInfo]::GetVersionInfo("$output\Orbit5.exe").FileVersion -ne '7.8.31.0'){
+    if([Diagnostics.FileVersionInfo]::GetVersionInfo("$output\Orbit5.exe").FileVersion -ne '7.8.32.0'){
         throw 'Unexpected application file version'
     }
     Write-Output "$output\Orbit5.exe"

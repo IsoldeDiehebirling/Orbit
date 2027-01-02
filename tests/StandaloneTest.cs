@@ -471,7 +471,7 @@ namespace Orbit
                     return Get(data,"Mode")==mode && Get(data,"Node")==(mode=="global" ? selected : "");
                 }, "monitor snapshot of selected node", immediate ? 3500 : 22000);
                 Check(Get(data,"Error")=="" && (int)data["MixedPort"]==Port &&
-                    Get(data,"Version").TrimStart('v')=="7.8.31",
+                    Get(data,"Version").TrimStart('v')=="7.8.32",
                     "monitor disagrees with running core");
                 if (mode=="rule") Check(Get(data,"RuleSummary").Contains(selected), "rule targets wrong node");
                 if (mode!="global") return;
@@ -744,7 +744,7 @@ namespace Orbit
             phase = "ready";
             using (var ui = new Browser(root)) {
                 Check(!(bool)ui.State["running"] && ui.Profiles.Length==0, "unexpected initial configuration");
-                Check((bool)ui.State["testing"] && Get(ui.State,"version")=="7.8.31", "wrong test environment");
+                Check((bool)ui.State["testing"] && Get(ui.State,"version")=="7.8.32", "wrong test environment");
                 phase = "legacy migration unavailable in isolated clients";
                 Check(Object.Equals(ui.State["canImportOrbit4"],false),"test client offered a real user library");
                 ui.Run("importOrbit4",false,"confirmed",false);

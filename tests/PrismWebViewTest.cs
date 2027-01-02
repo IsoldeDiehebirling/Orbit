@@ -324,11 +324,11 @@ internal static partial class PrismWebViewTest
         Stage("professional workspace, appearance and return");
         int picks=Count("pick"),starts=Count("start"),stops=Count("stop");
         string scheme=await Script("document.body.dataset.prismTheme");
-        await Expect("document.querySelector('#o5prism .pm-brand span').textContent==='7.8.31'","home build number");
+        await Expect("document.querySelector('#o5prism .pm-brand span').textContent==='7.8.32'","home build number");
         await Click("#o5prism [data-act=extras]");
         await Click("#o5prism .pm-menu [data-act=advanced]");
         await Expect("document.body.dataset.proUi==='1'&&document.body.dataset.prismHome==='0'&&document.body.dataset.proPage==='overview'","professional view mounted");
-        await Expect("document.getElementById('ppOverview').getAttribute('aria-current')==='page'&&document.querySelector('#ppRail .pp-edition').textContent==='7.8.31'","professional navigation and build number");
+        await Expect("document.getElementById('ppOverview').getAttribute('aria-current')==='page'&&document.querySelector('#ppRail .pp-edition').textContent==='7.8.32'","professional navigation and build number");
         await Expect("[...document.querySelectorAll('#top [data-win]')].map(e=>e.dataset.win).join(',')==='close,minimize,maximize' && [...document.querySelectorAll('#top [data-win],#overview,#ppTheme,#ppSidebar,#pickNode,#expandMap')].every(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))})","professional workspace hit targets");
         await Expect("document.querySelector('#sky #earth')&&document.querySelectorAll('#earth').length===1&&document.querySelector('#chart').width>1","same renderer and live chart");
         await Expect("document.querySelectorAll('#regionRows .code img').length===5&&[...document.querySelectorAll('#regionRows .code img')].every(i=>i.complete&&i.naturalWidth>0)","city art loaded locally");
